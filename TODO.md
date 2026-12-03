@@ -18,10 +18,10 @@ Tracking known issues. Severity from the code review; line numbers are on
       `input_space_held` routine, and its scratch vars; keyboard space now
       reaches `_ip_paint` via the key queue.
 
-- [ ] **Disk loads retry forever on failure.** `src/assets.asm` (~line 14).
-      On real hardware a missing tileset/uitiles file or drive fault hangs at
-      boot with no visible error.
-      *Fix:* add a retry limit + visible error (border color / error screen).
+- [x] **Disk loads retry forever on failure.** Every boot asset now goes
+      through `boot_kload` (`src/assets.asm`): three attempts, then a red
+      border and "DISK ERROR LOADING <name>". The `$1600` trampoline's load of
+      `mega-simcity` does the same with its own message.
 
 - [ ] **UI tile index file is ignored by the loader.** The index exists in
       `src/assets/ui_tiles.asm` (~line 40), but the runtime loader DMAs using
@@ -77,21 +77,17 @@ when we cross either limit.
 
 ## Save / load
 
-- [ ] **In-game KERNAL I/O hardening for real hardware.** The save overlay
-      (`src/save_overlay.asm`) calls `KERNAL_OPEN` / `CHKOUT` / `CHROUT` /
-      `CLOSE` from inside the game loop. This codebase doesn't install a
-      custom MAP and doesn't touch `$00`/`$01`/`$D030`, so on Xemu the calls
-      go through fine. Real hardware may still hang HYPPO -- the pristine
-      boot environment isn't fully reconstructed (IRQ is in `sei` state).
-      Plan: build a tiny trampoline that captures the boot `$01`/`$D030` and
-      IRQ state at `app_init`, switches in for the duration of the OPEN/SAVE
-      chain, and restores afterwards. Test on metal.
+- [~] **In-game KERNAL I/O hardening for real hardware.** Done in code:
+      `kio_enter` / `kio_leave` (`src/lowram.asm`) restore the boot `$01` /
+      `$D030` captured at `main_entry`, the KERNAL keyboard DDRs and IRQs-on
+      around every `ovr-disk` KERNAL call. **Still needs a save / load test on
+      a real MEGA65** (SD card and, if available, a real drive).
 
-- [ ] **Save error reporting.** `sov_disk_save` silently bails on OPEN /
-      CHKOUT errors today. Should pop a "DISK ERROR" popup (reusing the
-      inspect popup style) and let the user retry.
+- [x] **Save error reporting.** `odv_do_save` returns an error for OPEN /
+      CHKOUT failures and for drive errors 20+ (read from channel 15 after
+      CLOSE); the result popup says "Save Error" and keeps the old filename.
 
-- [ ] **Load.** Symmetric overlay that reads a save file back into the map +
+- [x] **Load.** (Done in `ovr-disk`.) Symmetric overlay that reads a save file back into the map +
       funds + clock state. Same architecture as save (loaded from disk into
       Attic at boot, DMA'd to $A000 on demand, drives its own modal loop).
       Needs a filename picker that reads the disk directory rather than
