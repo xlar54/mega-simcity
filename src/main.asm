@@ -181,8 +181,15 @@ _md_main:
 
         lda mouse_buttons
         and #MOUSE_BUTTON_LEFT
+        bne +
+        ; Button up now, but mouse_update_click may have recovered a press
+        ; that a slow month-end frame hid from us (mouse_latched / mouse_slow
+        ; set mouse_left_click on release). Paint once for it, or a quick tap
+        ; on a yellow cursor silently does nothing. Normal clicks set
+        ; mouse_left_click while the button is still down, so no double paint.
+        lda mouse_left_click
         beq _md_done
-        lda mouse_ignore_left_until_release
++       lda mouse_ignore_left_until_release
         bne _md_done
         lda #INPUT_PAINT
         sta input_action
