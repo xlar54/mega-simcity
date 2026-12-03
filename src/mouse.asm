@@ -230,7 +230,14 @@ mouse_read_buttons:
 _mrb_settle:
         dex
         bne _mrb_settle
+        ; Buttons from BOTH ports (active low, so AND = pressed on either).
+        ; Xemu puts the 1351's buttons on its joystick-emulation port (port 2
+        ; unless toggled), not on the mouse's port: a port-1-only read sees the
+        ; pointer move but never a click. Both DDRs are inputs here, so PRA
+        ; reads port 2's lines. On real hardware a port-2 joystick's fire also
+        ; clicks. (Same as MOUSE_BUTTONS_BOTH in ~/repos/.template lib/mouse.asm.)
         lda CIA1_PORT_B
+        and CIA1_PORT_A
         eor #$FF
         and #MOUSE_BUTTON_LEFT      ; left button only; right (bit 0) unused
         sta mouse_buttons
