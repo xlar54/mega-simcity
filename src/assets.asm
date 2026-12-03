@@ -91,14 +91,8 @@ _bfd_name:
         cpx bkl_len
         beq _bfd_name_done
 _bfd_src:
-        lda $FFFF,x
-        cmp #'a'                        ; ASCII lower -> PETSCII upper
-        bcc +
-        cmp #'z'+1
-        bcs +
-        sec
-        sbc #$20
-+       stx bkl_tries                   ; CHROUT may clobber X
+        lda $FFFF,x                     ; already PETSCII (64tass -a), print as is
+        stx bkl_tries                   ; CHROUT may clobber X
         jsr KERNAL_CHROUT
         ldx bkl_tries
         inx
@@ -115,11 +109,11 @@ _bfd_park:
 
 bfd_msg1:
         .byte $0D
-        .text "DISK ERROR LOADING "
+        .text "disk error loading "         ; lower case: 64tass -a makes it PETSCII upper case
         .byte 0
 bfd_msg2:
         .byte $0D
-        .text "CHECK THE DISK, THEN RESET."
+        .text "check the disk, then reset."
         .byte $0D, 0
 
 ; KERNAL-LOAD a disk file into staging RAM, then DMA it up to an Attic bank.

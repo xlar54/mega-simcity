@@ -155,9 +155,9 @@ tr_tries:
         .byte 0
 tr_msg:
         .byte $0D
-        .text "DISK ERROR LOADING MEGA-SIMCITY"
+        .text "disk error loading mega-simcity" ; lower case: 64tass -a -> PETSCII upper
         .byte $0D
-        .text "CHECK THE DISK, THEN RESET."
+        .text "check the disk, then reset."
         .byte $0D, 0
 main_prg_name:
         .text "mega-simcity"

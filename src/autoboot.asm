@@ -14,6 +14,8 @@
         .word +                         ; link to the end marker
         .word 10                        ; line 10
         .byte $8A                       ; RUN token
-        .text ' "LOADER"'               ; ASCII upper case = PETSCII upper case
+        .text ' "loader"'               ; lower case: build.bat's 64tass -a turns it into
+                                        ; PETSCII upper case (ASCII upper case would come
+                                        ; out as shifted graphics characters)
         .byte 0
 +       .word 0                         ; end of program
