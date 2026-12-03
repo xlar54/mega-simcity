@@ -20,8 +20,16 @@ OVL_GRAPH               = 1
 OVL_NEWCITY             = 2
 OVL_SCEN                = 3
 
-SAVE_VERSION            = 10        ; ovr-disk writes this; load_fixup below it converts
-                                    ; old airports (< 7: 3x4, 7..8: 6x6, 9: 8x8) to 16x16
+SAVE_VERSION            = 11        ; ovr-disk writes this; load_fixup below it converts
+                                    ; old airports (< 7: 3x4, 7..8: 6x6, 9: 8x8) to 16x16.
+                                    ; v11 adds the eval / disaster trailer (ovr-disk)
+; ovr-sim keeps its persistent state (fire / flood lists, tornado, rng) in one
+; block at a fixed window address so ovr-disk can save and restore it straight
+; from ovr-sim's Attic slot (v11 saves). ovr-sim asserts it fits.
+AIRPORT16_SAVE_VERSION  = 10        ; first version with the 16x16 airport: ovr-sim2's
+                                    ; fixup converts files below this, not below SAVE_VERSION
+SIM_STATE_ADDR          = $AE00
+SIM_STATE_LEN           = $0200
 SIM2_FN_MONTHLY         = 0         ; ovr-sim2 entry points
 SIM2_FN_FIXUP           = 1
 

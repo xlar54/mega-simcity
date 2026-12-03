@@ -17,7 +17,15 @@
 ;   CATEGORY:           TOWN
 ;   OVERALL SCORE:            620
 ;
-; Everything is computed on open from live state; nothing here is resident.
+;   SINCE LAST YEAR:    +      15   (score now - score at the last year end;
+;                                    hidden until a year end has passed)
+;
+; Everything is computed on open from live state; the only resident inputs are
+; eval_pop_year and eval_score_last (evaluation.asm).
+;
+; Entry points (jump table at $A000): +0 open the window (eval_invoke),
+; +3 quiet year-end pass (eval_year_score): compute the score into
+; eval_score_last and return, no popup.
 ;
 ; Problems (severity 0..255 each, shown as % of citizens = sev * 100 / 255;
 ; all zero while the city has no residents):
@@ -101,6 +109,17 @@ EV_STRING .macro str, col, row
 ;---------------------------------------------------------------------------------------
 ; Entry
 ;---------------------------------------------------------------------------------------
+
+        jmp ovr_eval_main               ; +0
+        jmp ovr_eval_year_end           ; +3
+
+ovr_eval_year_end:
+        jsr ev_compute
+        lda ev_score
+        sta eval_score_last
+        lda ev_score+1
+        sta eval_score_last+1
+        rts
 
 ovr_eval_main:
         jsr ev_build_glyphs
@@ -876,7 +895,42 @@ _er_stats:
         lda #EV_CODE_SPACE
         ldy #15
         jsr ev_draw_value
+        jsr ev_draw_score_change
         #EV_STRING str_graphs, EV_GRAPHS_COL, EV_GRAPHS_ROW
+        rts
+
+; Row 16: change of the overall score since the last year end (score now -
+; eval_score_last), with + / -. Skipped while eval_score_last is $FFFF.
+ev_draw_score_change:
+        lda eval_score_last+1
+        cmp #$FF
+        beq _edsc_done
+        #EV_STRING str_score_change, EV_LABEL_COL, 16
+        sec
+        lda ev_score
+        sbc eval_score_last
+        sta ev_num
+        lda ev_score+1
+        sbc eval_score_last+1
+        sta ev_num+1
+        lda #EV_CODE_GLYPH + 1      ; +
+        bcs +
+        sec                         ; negative: negate the 16-bit difference
+        lda #0
+        sbc ev_num
+        sta ev_num
+        lda #0
+        sbc ev_num+1
+        sta ev_num+1
+        lda #EV_CODE_GLYPH + 2      ; -
++       pha
+        lda #0
+        sta ev_num+2
+        sta ev_num+3
+        pla
+        ldy #16
+        jmp ev_draw_value
+_edsc_done:
         rts
 
 ; Draw one code (text id, EV_CODE_SPACE or EV_CODE_GLYPH+n) at popup-relative
@@ -1108,6 +1162,7 @@ str_migration:  #EV_TEXT "NET MIGRATION:"
 str_assessed:   #EV_TEXT "ASSESSED VALUE:"
 str_category:   #EV_TEXT "CATEGORY:"
 str_score:      #EV_TEXT "OVERALL SCORE:"
+str_score_change: #EV_TEXT "SINCE LAST YEAR:"
 str_graphs:     #EV_TEXT "GRAPHS..."
 
 str_p_crime:    #EV_TEXT "CRIME"

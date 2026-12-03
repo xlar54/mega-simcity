@@ -159,6 +159,7 @@ ct_ph_res:
 ct_ph_yearend:
         lda ct_year_end
         beq +
+        jsr eval_year_score             ; this year's score, for next year's change
         jsr eval_year_end               ; net-migration baseline (evaluation.asm)
         jsr finance_invoke_annual_budget
 +       rts

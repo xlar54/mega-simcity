@@ -162,6 +162,9 @@ newcity_build:
         jsr landvalue_recompute
         jsr demand_compute
         jsr eval_year_end
+        lda #$FF                    ; no score history for a new city
+        sta eval_score_last
+        sta eval_score_last+1
         jmp render_mark_view_dirty
 
 nc_funds_lo:    .byte <40000, <20000, <10000

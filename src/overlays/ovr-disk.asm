@@ -49,6 +49,10 @@
 ;    4  finance_ytd_fire_expense
 ;    4  finance_ytd_park_expense
 ;48000  map (CELL_COLS * CELL_ROWS bytes via chunked DMA <-> CHROUT/CHRIN)
+;  v8+  trailer: SCN_STATE_BYTES scenario state + HIST_BYTES graph history
+;  v11+ trailer: 3 eval_pop_year + 2 eval_score_last + disaster_active +
+;       disaster_pending + SIM_STATE_LEN of ovr-sim state (running fires,
+;       floods, tornado / monster). Older files restart those from scratch.
 ;
 ; Existence check uses OPEN-for-read, one CHRIN, then reads KERNAL status
 ; byte $90. Non-zero ST after the first read = file not found (or some other
@@ -906,6 +910,8 @@ _odv_save_advance:
 _odv_save_trailer:
         lda #0                            ; v8: scenario state + graph history
         jsr odv_trailer_io
+        lda #0                            ; v11: evaluation + disaster state
+        jsr odv_trailer2_io
         lda #1
         jsr KERNAL_CLOSE
         jsr KERNAL_CLRCHN
@@ -1132,6 +1138,11 @@ _odv_load_dma:
         sta odv_remaining+1
         bra _odv_load_map_loop
 _odv_load_trailer:
+        lda #0                            ; pre-v11: no saved eval baseline
+        sta odv_have_eval
+        lda #$FF
+        sta eval_score_last
+        sta eval_score_last+1
         lda #0                            ; older files: free play, fresh history
         ldx #SCN_STATE_BYTES-1
 -       sta scn_state,x
@@ -1146,6 +1157,15 @@ _odv_load_trailer:
         jsr odv_trailer_io
         lda #SIM_RESET_SIM                ; keep the history we just loaded
         sta odv_reset_bits
+        lda odv_save_header+8
+        cmp #11
+        bcc _odv_load_ok_close
+        lda #1                            ; v11: evaluation + running disasters
+        jsr odv_trailer2_io
+        lda #0                            ; keep ovr-sim's restored lists too
+        sta odv_reset_bits
+        lda #1
+        sta odv_have_eval
 _odv_load_ok_close:
         lda #1
         jsr KERNAL_CLOSE
@@ -1182,7 +1202,10 @@ _odv_load_ok_close:
         jsr power_flush_if_dirty
         jsr landvalue_recompute
         jsr demand_compute
-        jsr eval_year_end                 ; net migration counts from the load
+        lda odv_have_eval                 ; v11 restored the real baseline;
+        bne +                             ; older files count net migration
+        jsr eval_year_end                 ; from the load
++
         lda #0                            ; success
         rts
 _odv_load_err_close:
@@ -1846,6 +1869,13 @@ _odv_tr_scn:
         sta odv_chunk_off
         lda #>ODV_HIST_ATTIC
         sta odv_chunk_off+1
+        ; fall through
+;---------------------------------------------------------------------------------------
+; odv_attic_stream: save (odv_tr_mode = 0, CHROUT) or load (1, CHRIN)
+; odv_remaining bytes at odv_chunk_off in Attic MB ATTIC_OVR_SIM2_MB bank 0,
+; 256 bytes at a time through odv_chunk_buf.
+;---------------------------------------------------------------------------------------
+odv_attic_stream:
 _odv_tr_loop:
         ldy #1                            ; full chunk: 256 (size_lo 0)
         lda #0
@@ -1924,6 +1954,71 @@ odv_tr_dma_from_attic:
         sta odv_dma_dst+1
         jmp odv_dma_run
 odv_tr_mode:    .byte 0
+
+;---------------------------------------------------------------------------------------
+; v11 trailer after the v8 one: ODV_T2_BYTES resident bytes (eval_pop_year,
+; eval_score_last, disaster_active, disaster_pending), then ovr-sim's
+; persistent state block (SIM_STATE_LEN bytes from its Attic slot: fire /
+; flood lists, tornado / monster, rng). A = 0 save, 1 load.
+;---------------------------------------------------------------------------------------
+ODV_SIM_STATE_ATTIC = ATTIC_OVR_SIM_ADDR + SIM_STATE_ADDR - OVR_WINDOW_ADDR
+        .cerror ATTIC_OVR_SIM_MB != ATTIC_OVR_SIM2_MB || ATTIC_OVR_SIM_BANK != 0, "odv_attic_stream assumes ovr-sim and ovr-sim2 share MB / bank 0"
+ODV_T2_BYTES = 7
+odv_trailer2_io:
+        sta odv_tr_mode
+        bne _odv_t2_load
+        ldx #2                            ; save: gather into odv_t2_buf
+-       lda eval_pop_year,x
+        sta odv_t2_buf,x
+        dex
+        bpl -
+        lda eval_score_last
+        sta odv_t2_buf+3
+        lda eval_score_last+1
+        sta odv_t2_buf+4
+        lda disaster_active
+        sta odv_t2_buf+5
+        lda disaster_pending
+        sta odv_t2_buf+6
+        ldx #0
+-       lda odv_t2_buf,x
+        jsr KERNAL_CHROUT
+        inx
+        cpx #ODV_T2_BYTES
+        bne -
+        bra _odv_t2_state
+_odv_t2_load:
+        ldx #0
+-       jsr KERNAL_CHRIN
+        sta odv_t2_buf,x
+        inx
+        cpx #ODV_T2_BYTES
+        bne -
+        ldx #2
+-       lda odv_t2_buf,x
+        sta eval_pop_year,x
+        dex
+        bpl -
+        lda odv_t2_buf+3
+        sta eval_score_last
+        lda odv_t2_buf+4
+        sta eval_score_last+1
+        lda odv_t2_buf+5
+        sta disaster_active
+        lda odv_t2_buf+6
+        sta disaster_pending
+_odv_t2_state:
+        lda #<SIM_STATE_LEN
+        sta odv_remaining
+        lda #>SIM_STATE_LEN
+        sta odv_remaining+1
+        lda #<ODV_SIM_STATE_ATTIC
+        sta odv_chunk_off
+        lda #>ODV_SIM_STATE_ATTIC
+        sta odv_chunk_off+1
+        jmp odv_attic_stream
+odv_t2_buf:     .fill ODV_T2_BYTES, 0
+odv_have_eval:  .byte 0
 odv_reset_bits: .byte 0
 
 ODV_SAVE_VERSION = SAVE_VERSION     ; 9: 8x8 airport (v8 trailer layout unchanged)

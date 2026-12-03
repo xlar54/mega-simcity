@@ -84,7 +84,7 @@ s2_fixup:
         sta fx_ver
         ldx #AIRPORT_COLS           ; current files: rebuild the side plane
         ldy #AIRPORT_ROWS
-        cmp #SAVE_VERSION
+        cmp #AIRPORT16_SAVE_VERSION
         bcs +
         ldx #OLD_AIRPORT_COLS
         ldy #OLD_AIRPORT_ROWS
@@ -132,7 +132,7 @@ _fx_cell:
 ; else rubble.
 fx_convert:
         lda fx_ver
-        cmp #SAVE_VERSION
+        cmp #AIRPORT16_SAVE_VERSION
         bcc +
         lda #$FF                    ; side-plane mode
         jmp fx_fill_old

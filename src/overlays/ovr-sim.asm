@@ -1609,8 +1609,13 @@ rnd:
         .include "firecov.asm"
 
 ;---------------------------------------------------------------------------------------
-; Persistent state (written back to Attic after every call)
+; Persistent state (written back to Attic after every call). Pinned at
+; SIM_STATE_ADDR so ovr-disk can save / load it from the Attic slot (v11); it
+; includes a few scratch bytes, which is harmless.
 ;---------------------------------------------------------------------------------------
+        .cerror * > SIM_STATE_ADDR, "ovr-sim code runs into SIM_STATE_ADDR; move the state block up"
+        .fill SIM_STATE_ADDR - *, 0
+sim_state:
 rng_seeded:     .byte 0
 rng:            .word $ACE1
 fire_n:         .byte 0
@@ -1669,5 +1674,6 @@ fire_x:         .fill FIRE_MAX, 0
 fire_y:         .fill FIRE_MAX, 0
 flood_x:        .fill FLOOD_MAX, 0
 flood_y:        .fill FLOOD_MAX, 0
+        .cerror * - sim_state > SIM_STATE_LEN, "ovr-sim persistent state outgrew SIM_STATE_LEN"
 
         .cerror * > OVR_WINDOW_ADDR + OVR_WINDOW_SIZE, "ovr-sim overflows the overlay window"
