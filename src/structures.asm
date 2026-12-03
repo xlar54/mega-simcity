@@ -18,6 +18,7 @@ STRUCT_FLAG_OVERWRITE_POWER = $01    ; may overwrite power-line cells (zone-like
 STRUCT_FLAG_IS_POWER_SOURCE = $02    ; register origin with power_register_plant
 STRUCT_FLAG_IS_POLICE       = $04    ; register origin with population_register_police
 STRUCT_FLAG_IS_FIRESTATION  = $08    ; register origin with population_register_firestation
+STRUCT_FLAG_NEEDS_WATER     = $10    ; footprint must touch water (seaport)
 
 ; Per-row tuning constants referenced from the table below.
 COAL_OUTPUT       = 40              ; zones powered per coal plant (docs/TILE_RULES.md)
@@ -29,20 +30,26 @@ NUCLEARPP_LIFESPAN_YEARS = 100      ; nuclear plants run twice as long as coal
 ; no age tracking.
 
 ; --- The table (parallel byte arrays; one column per row). ---
-struct_tool_id:        .byte TILE_COALPP,                    TILE_NUCLEARPP,                                                TILE_PARK,                                                    TILE_POLICE,                  TILE_FIRESTATION
-struct_cols:           .byte COALPP_COLS,                    NUCLEARPP_COLS,                                                PARK_COLS,                                                    POLICE_COLS,                  FIRESTATION_COLS
-struct_rows:           .byte COALPP_ROWS,                    NUCLEARPP_ROWS,                                                PARK_ROWS,                                                    POLICE_ROWS,                  FIRESTATION_ROWS
-struct_cell_base:      .byte COALPP_CELL_FIRST,              NUCLEARPP_CELL_FIRST,                                          PARK_CELL_FIRST,                                              POLICE_CELL_FIRST,            FIRESTATION_CELL_FIRST
-struct_cell_count:     .byte COALPP_CELL_COUNT,              NUCLEARPP_CELL_COUNT,                                          PARK_CELL_COUNT,                                              POLICE_CELL_COUNT,            FIRESTATION_CELL_COUNT
-struct_char_base_lo:   .byte <COALPP_CHAR_BASE,              <NUCLEARPP_CHAR_BASE,                                          <PARK_CHAR_BASE,                                              <POLICE_CHAR_BASE,            <FIRESTATION_CHAR_BASE
-struct_char_base_hi:   .byte >COALPP_CHAR_BASE,              >NUCLEARPP_CHAR_BASE,                                          >PARK_CHAR_BASE,                                              >POLICE_CHAR_BASE,            >FIRESTATION_CHAR_BASE
-struct_cost_lo:        .byte <COST_COALPP,                   <COST_NUCLEARPP,                                               <COST_PARK,                                                   <COST_POLICE,                 <COST_FIRESTATION
-struct_cost_hi:        .byte >COST_COALPP,                   >COST_NUCLEARPP,                                               >COST_PARK,                                                   >COST_POLICE,                 >COST_FIRESTATION
-struct_flags:          .byte STRUCT_FLAG_OVERWRITE_POWER | STRUCT_FLAG_IS_POWER_SOURCE, STRUCT_FLAG_OVERWRITE_POWER | STRUCT_FLAG_IS_POWER_SOURCE, $00, STRUCT_FLAG_IS_POLICE,        STRUCT_FLAG_IS_FIRESTATION
-struct_output:         .byte COAL_OUTPUT,                    NUCLEARPP_OUTPUT,                                              0,                                                            0,                            0
-struct_lifespan_years: .byte COAL_LIFESPAN_YEARS,            NUCLEARPP_LIFESPAN_YEARS,                                      0,                                                            0,                            0
+struct_tool_id:        .byte TILE_COALPP,                    TILE_NUCLEARPP,                                                TILE_PARK,                                                    TILE_POLICE,                  TILE_FIRESTATION, TILE_STADIUM, TILE_SEAPORT, TILE_AIRPORT
+struct_cols:           .byte COALPP_COLS,                    NUCLEARPP_COLS,                                                PARK_COLS,                                                    POLICE_COLS,                  FIRESTATION_COLS, STADIUM_COLS, SEAPORT_COLS, AIRPORT_COLS
+struct_rows:           .byte COALPP_ROWS,                    NUCLEARPP_ROWS,                                                PARK_ROWS,                                                    POLICE_ROWS,                  FIRESTATION_ROWS, STADIUM_ROWS, SEAPORT_ROWS, AIRPORT_ROWS
+struct_cell_base:      .byte COALPP_CELL_FIRST,              NUCLEARPP_CELL_FIRST,                                          PARK_CELL_FIRST,                                              POLICE_CELL_FIRST,            FIRESTATION_CELL_FIRST, STADIUM_CELL_FIRST, SEAPORT_CELL_FIRST, AIRPORT_CELL_FIRST
+struct_cell_count:     .byte COALPP_CELL_COUNT,              NUCLEARPP_CELL_COUNT,                                          PARK_CELL_COUNT,                                              POLICE_CELL_COUNT,            FIRESTATION_CELL_COUNT, STADIUM_CELL_COUNT, SEAPORT_CELL_COUNT, AIRPORT_CELL_COUNT
+struct_char_base_lo:   .byte <COALPP_CHAR_BASE,              <NUCLEARPP_CHAR_BASE,                                          <PARK_CHAR_BASE,                                              <POLICE_CHAR_BASE,            <FIRESTATION_CHAR_BASE, <STADIUM_CHAR_BASE, <SEAPORT_CHAR_BASE, <AIRPORT_CHAR_BASE
+struct_char_base_hi:   .byte >COALPP_CHAR_BASE,              >NUCLEARPP_CHAR_BASE,                                          >PARK_CHAR_BASE,                                              >POLICE_CHAR_BASE,            >FIRESTATION_CHAR_BASE, >STADIUM_CHAR_BASE, >SEAPORT_CHAR_BASE, >AIRPORT_CHAR_BASE
+struct_cost_lo:        .byte <COST_COALPP,                   <COST_NUCLEARPP,                                               <COST_PARK,                                                   <COST_POLICE,                 <COST_FIRESTATION, <COST_STADIUM, <COST_SEAPORT, <COST_AIRPORT
+struct_cost_hi:        .byte >COST_COALPP,                   >COST_NUCLEARPP,                                               >COST_PARK,                                                   >COST_POLICE,                 >COST_FIRESTATION, >COST_STADIUM, >COST_SEAPORT, >COST_AIRPORT
+struct_flags:          .byte STRUCT_FLAG_OVERWRITE_POWER | STRUCT_FLAG_IS_POWER_SOURCE, STRUCT_FLAG_OVERWRITE_POWER | STRUCT_FLAG_IS_POWER_SOURCE, $00, STRUCT_FLAG_IS_POLICE,        STRUCT_FLAG_IS_FIRESTATION, $00, STRUCT_FLAG_NEEDS_WATER, $00
+struct_output:         .byte COAL_OUTPUT,                    NUCLEARPP_OUTPUT,                                              0,                                                            0,                            0, 0, 0, 0
+struct_lifespan_years: .byte COAL_LIFESPAN_YEARS,            NUCLEARPP_LIFESPAN_YEARS,                                      0,                                                            0,                            0, 0, 0, 0
 
-struct_count           = 5
+; Rows 5..7: stadium, seaport, airport (art in src/assets/buildings.asm). They
+; consume power (power.asm is_power_node) and are counted monthly by
+; finance_scan_map_monthly_costs for the demand caps / news / evaluation.
+struct_count           = 8
+STRUCT_ROW_COAL        = 0
+STRUCT_ROW_NUCLEAR     = 1
+STRUCT_ROW_AIRPORT     = 7
 
 ; Carry SET if cell value A is in any structure's [cell_base, cell_base+count)
 ; range. A is preserved. Used by powerline orientation (zones/plants are
@@ -262,10 +269,58 @@ _scp_ok:
         lda cs_dy
         cmp struct_rows,x
         bne _scp_row
+        lda struct_flags,x
+        and #STRUCT_FLAG_NEEDS_WATER
+        bne structure_touches_water
         sec
         rts
 _scp_no:
         clc
+        rts
+
+; X = structure index. Carry SET if any cell of the one-cell ring around the
+; footprint at zone_org_x/y is water or shore (a seaport needs a quay). Ring
+; cells off the map edge are skipped (an origin of 0 wraps to $FF, which the
+; CELL_COLS / CELL_ROWS bounds test rejects).
+structure_touches_water:
+        lda #$FF
+        sta cs_dy
+_stw_row:
+        lda #$FF
+        sta cs_dx
+_stw_col:
+        clc
+        lda zone_org_y
+        adc cs_dy
+        cmp #CELL_ROWS
+        bcs _stw_next
+        sta city_ptr_y
+        clc
+        lda zone_org_x
+        adc cs_dx
+        cmp #CELL_COLS
+        bcs _stw_next
+        sta city_ptr_x
+        jsr city_cell_ptr               ; preserves X
+        ldz #0
+        lda [MAP_PTR],z
+        jsr is_water_value              ; preserves A; SET if water / shore
+        bcs _stw_yes
+_stw_next:
+        inc cs_dx
+        lda cs_dx
+        sec
+        sbc struct_cols,x
+        cmp #1
+        bne _stw_col                    ; dx runs -1 .. cols
+        inc cs_dy
+        lda cs_dy
+        sec
+        sbc struct_rows,x
+        cmp #1
+        bne _stw_row                    ; dy runs -1 .. rows
+        clc
+_stw_yes:
         rts
 
 ;---------------------------------------------------------------------------------------
@@ -303,6 +358,7 @@ _sts_col:
         clc
         lda MULTOUT
         adc cs_dx
+        jsr struct_layout_offset        ; airport: unique-tile layout (lowram.asm)
         clc
         adc struct_cell_base,x
         ldz #0
@@ -390,34 +446,10 @@ _sdc_found:
         sta sdc_offset
         sty sdc_row
 
-        ; (dx, dy) = (offset mod cols, offset / cols) by iterative subtract.
-        ; cols is small (3 today) so this runs at most rows-1 iterations.
-        ldz #0                          ; quotient = dy
-        lda sdc_offset
-_sdc_div:
-        cmp struct_cols,y
-        bcc _sdc_div_done
-        sec
-        sbc struct_cols,y
-        inz
-        bra _sdc_div
-_sdc_div_done:
-        sta sdc_dx                      ; remainder = dx
-        tza
-        sta sdc_dy                      ; quotient = dy
+        ; origin from the cell offset (airport: scan for its unique origin cell)
+        jsr struct_find_origin          ; lowram.asm: -> zone_org_x/y
 
-        ; origin = (city_ptr_x - dx, city_ptr_y - dy). The footprint is fully
-        ; on-map by construction (placement clamps origin), so no underflow.
-        sec
-        lda city_ptr_x
-        sbc sdc_dx
-        sta zone_org_x
-        sec
-        lda city_ptr_y
-        sbc sdc_dy
-        sta zone_org_y
-
-        ; cost = COST_BULLDOZE * cols * rows. cols*rows is up to 12 today,
+        ; cost = COST_BULLDOZE * cols * rows. cols*rows is up to 256 (airport),
         ; COST_BULLDOZE is $1, so this fits in a byte today -- but compute with
         ; the full 16-bit width so growing either constant doesn't bite later.
         ldx sdc_row
@@ -433,9 +465,11 @@ _sdc_div_done:
         sta MULTINB+1
         sta MULTINB+2
         sta MULTINB+3
+        lda MULTOUT+1                   ; (read both bytes first: writing MULTINA
+        pha                             ; changes MULTOUT at once)
         lda MULTOUT
         sta MULTINA                     ; cols*rows -> first input
-        lda MULTOUT+1
+        pla
         sta MULTINA+1
         lda #0
         sta MULTINA+2

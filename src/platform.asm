@@ -242,6 +242,10 @@ TILE_FIRESTATION        = 15    ; tool id for the fire department (3x3 cells, se
 TILE_SPEED              = 16    ; tool id for the speed-picker top-strip button (popup-only, no map cells)
 TILE_BUDGET             = 17    ; menu action: open the annual-budget popup for tax-rate adjustment
 TILE_DISASTER           = 18    ; menu action: open the disaster picker popup
+TILE_STADIUM            = 19    ; tool id for the stadium (4x4 cells, see STADIUM_CELL_*)
+TILE_SEAPORT            = 20    ; tool id for the seaport (4x4 cells, must touch water)
+TILE_AIRPORT            = 21    ; tool id for the airport (16x16 cells, see AIRPORT_CELL_*)
+TILE_EVAL               = 22    ; menu action: open the city evaluation window
 
 ; Game speed enum (sim_speed) + per-speed frames-per-month. The clock uses
 ; these to pick the rollover threshold. Lower frame counts mean faster months.
@@ -521,6 +525,61 @@ FIRESTATION_CELL_COUNT  = FIRESTATION_COLS * FIRESTATION_ROWS                 ; 
 FIRESTATION_CELL_FIRST  = COM_HEAVY_CELL_LAST + 1                              ; 234
 FIRESTATION_CELL_LAST   = FIRESTATION_CELL_FIRST + FIRESTATION_CELL_COUNT - 1  ; 242
 
+; --- Stadium / seaport (4x4 cells each) in the freed 28..59 gap ---
+; Values 27..70 stopped being literal chars when the old bit-7 encoding went
+; away (27 itself stays retired, see POWERLINE above), so the two 4x4
+; buildings take 28..59. cell_to_char reaches them through the structure-table
+; fallback (they sit below TREE_CELL_FIRST). Art: src/assets/buildings.asm.
+STADIUM_COLS            = 4
+STADIUM_ROWS            = 4
+STADIUM_CELL_COUNT      = STADIUM_COLS * STADIUM_ROWS                ; 16
+STADIUM_CELL_FIRST      = 28
+STADIUM_CELL_LAST       = STADIUM_CELL_FIRST + STADIUM_CELL_COUNT - 1    ; 43
+SEAPORT_COLS            = 4
+SEAPORT_ROWS            = 4
+SEAPORT_CELL_COUNT      = SEAPORT_COLS * SEAPORT_ROWS                ; 16
+SEAPORT_CELL_FIRST      = STADIUM_CELL_LAST + 1                      ; 44
+SEAPORT_CELL_LAST       = SEAPORT_CELL_FIRST + SEAPORT_CELL_COUNT - 1    ; 59
+; --- Airport (16x16 cells: X runways, taxiways, terminal + gates, tower, hangars,
+; fuel farm, parking lot) ---
+; Four times the stadium's width (stage 6; 8x8 in v9 saves, 6x6 in v7 / v8, 3x4
+; before). Only 12 map values are free here, so the map holds a class per cell
+; (origin / grass / tarmac / building -- the minimap colours them) and the art
+; comes from a per-cell Attic side plane (ATTIC_APAUX, render.asm). Only the
+; origin (AIRPORT_CELL_FIRST) is unique; struct_find_origin (lowram.asm) finds
+; it by scanning up-left.
+AIRPORT_COLS            = 16        ; stage 6: 16x16 (8x8 in v9 saves)
+AIRPORT_ROWS            = 16
+AIRPORT_CELL_COUNT      = 12                                         ; reserved range
+AIRPORT_CELL_FIRST      = FIRESTATION_CELL_LAST + 1                  ; 243
+AIRPORT_CELL_LAST       = AIRPORT_CELL_FIRST + AIRPORT_CELL_COUNT - 1    ; 254
+AIRPORT_CELL_GRASS      = AIRPORT_CELL_FIRST + 1                     ; 244 (classes; 247..254 unused)
+AIRPORT_CELL_TARMAC     = AIRPORT_CELL_FIRST + 2                     ; 245
+AIRPORT_CELL_BUILDING   = AIRPORT_CELL_FIRST + 3                     ; 246
+; --- Disaster cells (fire, flood, tornado) in the free 60..70 gap ---
+; Written only by the simulation overlay (overlays/ovr-sim.asm). They are not
+; structures: cell_to_char maps DISASTER_CELL_FIRST + n to disaster_char_tab[n]
+; (fire flicker A/B, flood water, tornado funnel; art in buildings.asm). A
+; newly lit fire is FIRE_CELL_NEW for one tick so it cannot spread again in
+; the pass that lit it.
+FIRE_CELL_A             = 60
+FIRE_CELL_B             = 61
+FIRE_CELL_NEW           = 62
+FLOOD_CELL              = 63
+TORNADO_CELL            = 64
+MONSTER_CELL            = 65        ; the monster (ovr-sim), drawn like the tornado
+RADIATION_CELL          = 66        ; nuclear fallout: unbuildable, decays slowly
+DISASTER_CELL_FIRST     = FIRE_CELL_A
+DISASTER_CELL_LAST      = RADIATION_CELL
+        .cerror DISASTER_CELL_FIRST <= SEAPORT_CELL_LAST, "disaster cells overlap the seaport range"
+        .cerror DISASTER_CELL_LAST >= COALPP_CELL_FIRST, "disaster cells overlap the coal plant range"
+; Stadium + seaport share one contiguous "special building" range so the power
+; flood / conductor tests need a single range check for both.
+SPECIAL_CELL_FIRST      = STADIUM_CELL_FIRST
+SPECIAL_CELL_LAST       = SEAPORT_CELL_LAST
+        .cerror SEAPORT_CELL_LAST >= COALPP_CELL_FIRST, "stadium/seaport cells overlap the coal plant range"
+        .cerror AIRPORT_CELL_LAST >= 255,               "airport cell range LAST is 255; cmp #LAST+1 idiom truncates"
+
 ; Encoding guards. cell_to_char checks each range in order, so the contiguous
 ; building/terrain ranges must stay below ZONE_CELL_FIRST (or each other), and
 ; the whole encoded space must stay inside a single byte.
@@ -577,6 +636,12 @@ ATTIC_POWER_BANK        = $00
 ATTIC_POWER_ADDR        = $0000
 ATTIC_POWER_PHYS        = $8300000
 ATTIC_PSTACK_PHYS       = $8400000
+; Airport side plane (stage 6): 1 byte per map cell, same offset as the map
+; cell; for airport cells it holds the art char index (AIRPORT_CHAR_BASE + n).
+; Not saved: ovr-sim2's fixup pass rebuilds it from the airport origins.
+ATTIC_APAUX_MB          = $83
+ATTIC_APAUX_BANK        = $01
+ATTIC_APAUX_PHYS        = $8310000
 
 ; Loader trampoline page. The boot loader (loader.asm) parks its tail
 ; KERNAL_LOAD routine here and JMPs to it so the subsequent KERNAL_LOAD of
@@ -634,6 +699,47 @@ ATTIC_OVR_DISASTER_MB    = $81
 ATTIC_OVR_DISASTER_BANK  = $00
 ATTIC_OVR_DISASTER_ADDR  = $1000
 ATTIC_OVR_DISASTER_PHYS  = $8101000
+ATTIC_OVR_EVAL_MB        = $81          ; city evaluation overlay (ovr-eval.asm)
+ATTIC_OVR_EVAL_BANK      = $00
+ATTIC_OVR_EVAL_ADDR      = $2000
+ATTIC_OVR_EVAL_PHYS      = $8102000
+; Simulation-services overlay (overlays/ovr-sim.asm): disasters, road wear,
+; fire coverage, news-bar goto. Called from the main loop when no popup is
+; open and written back to its slot afterwards, so its variables persist.
+ATTIC_OVR_SIM_MB         = $81
+ATTIC_OVR_SIM_BANK       = $00
+ATTIC_OVR_SIM_ADDR       = $3000
+ATTIC_OVR_SIM_PHYS       = $8103000
+; Minimap data-overlay renderer (overlays/ovr-mmap.asm), read-only.
+ATTIC_OVR_MMAP_MB        = $81
+ATTIC_OVR_MMAP_BANK      = $00
+ATTIC_OVR_MMAP_ADDR      = $4000
+ATTIC_OVR_MMAP_PHYS      = $8104000
+; Stage-4 overlays (loaded through the generic ovl_* stubs in lowram.asm):
+; ovr-sim2 (monthly history, random disasters, plant failure; written back),
+; ovr-graph (history graphs popup), ovr-newcity (Start New City popup).
+ATTIC_OVR_SIM2_MB        = $81
+ATTIC_OVR_SIM2_ADDR      = $5000
+ATTIC_OVR_GRAPH_MB       = $81
+ATTIC_OVR_GRAPH_ADDR     = $6000
+ATTIC_OVR_NEWCITY_MB     = $81
+ATTIC_OVR_NEWCITY_ADDR   = $7000
+ATTIC_OVR_SCEN_MB        = $81          ; scenario picker / result popup (stage 5)
+ATTIC_OVR_SCEN_ADDR      = $8000
+; Graph history: kept inside ovr-sim2's own (written-back) window at
+; SIM2_HIST_ADDR: count, head, then HIST_SERIES rings of HIST_LEN 16-bit
+; samples (one per game month). ovr-graph DMAs it out of the ovr-sim2 slot.
+SIM2_HIST_ADDR           = $A600
+HIST_LEN                 = 112
+HIST_SERIES              = 6
+HIST_BYTES               = 2 + HIST_LEN * HIST_SERIES * 2
+
+; Low-RAM resident segment: $1700-$1EFF is free once the loader has applied
+; the palette shadow (PALETTE_SHADOW_ADDR, boot only) and is outside the
+; $1600 trampoline page, so mega-simcity.prg loads a second code segment
+; there (section "lowram", see lowram.asm).
+LOWRAM_ADDR              = $1700
+LOWRAM_END               = $1F00
 
 UI_TOOL_COL_LEFT        = 0      ; left button column (cells 0-1)
 UI_TOOL_COL_RIGHT       = 2      ; right button column (cells 2-3)

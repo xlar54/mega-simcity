@@ -56,11 +56,16 @@ clock_init:
 ; sliding underneath them.
 clock_tick:
         lda overlay_active
+.if MINIMAP_PAUSES_SIM
+        ora mm_open                 ; optional: an open minimap freezes the clock like a popup
+.endif
         bne _ct_paused
         inc clock_frames
         bne +
         inc clock_frames+1
-+
++       jsr sim_tick_hook           ; disasters (disaster.asm / ovr-sim)
+        lda month_phase
+        bne _ct_phase               ; month-end work in progress
         ; Threshold lookup: sim_speed indexes sim_speed_fpm_lo/hi for the
         ; per-speed frames-per-month value. Slow = 2250, Normal = 1125,
         ; Fast = 563. Compare 16-bit clock_frames against threshold.
@@ -73,27 +78,123 @@ clock_tick:
         lda #0
         sta clock_frames
         sta clock_frames+1
+        lda #0
+        sta ct_year_end
         lda sim_month
         cmp #12
-        beq _ct_year_end
-        inc sim_month
-_ct_dirty:
-        jsr power_flush_if_dirty        ; growth should see the latest grid state
-        jsr population_monthly_tick     ; per-month growth pass on registered zones
-        jsr finance_monthly_tick        ; income/expense accounting for this month
+        bne +
+        sta ct_year_end                 ; December: this month end closes the year
+        bra ++                          ; (the year-end review advances the date)
++       inc sim_month
++
         lda #1
+        sta month_phase                 ; month-end work runs over the next frames
         sta clock_dirty
-        bra _ct_done
-_ct_year_end:
-        jsr power_flush_if_dirty        ; December growth should see fresh power too
-        jsr population_monthly_tick     ; December's final growth pass
-        jsr finance_monthly_tick        ; December's final budget entries
-        lda #1
-        sta clock_dirty
-        jsr finance_invoke_annual_budget
 _ct_done:
 _ct_paused:
         rts
+
+; Month-end work, one step per frame (month_phase 1..CT_PHASES) so the
+; monthly pass no longer freezes the game for ~33 frames in one go. Order is
+; the same as the old single-frame pass. Runs from clock_tick (only while no
+; popup is open), so a popup opened mid-way simply pauses it.
+_ct_phase:
+        jmp ct_phase_step
+
+        .section lowram
+ct_phase_step:
+        lda #2
+        sta mouse_slow                  ; let the next polls accept a short press
+        lda month_phase
+        inc month_phase
+        cmp #CT_PHASES
+        bcc +
+        ldx #0
+        stx month_phase
++       asl
+        tax
+        lda ct_phase_tab-1,x            ; hi byte of entry n-1
+        pha
+        lda ct_phase_tab-2,x
+        pha
+        rts                             ; -> step (its rts returns to clock_tick)
+
+CT_TRAFFIC_BAND = CELL_ROWS / 4
+ct_ph_traffic:
+        lda commercial_count            ; "any jobs?" for the R pass
+        ora industrial_count
+        sta pop_has_jobs_cache
+        lda #0
+        bra ct_ph_tband
+ct_ph_traffic2:
+        lda #CT_TRAFFIC_BAND
+        bra ct_ph_tband
+ct_ph_traffic3:
+        lda #CT_TRAFFIC_BAND * 2
+        bra ct_ph_tband
+ct_ph_traffic4:
+        lda #CT_TRAFFIC_BAND * 3
+ct_ph_tband:
+        ldx #CT_TRAFFIC_BAND
+        jmp traffic_recompute_rows
+ct_ph_lv2:
+        lda #LYR_POLL_RAW
+        ldx #LYR_POLL
+        jsr lv_blur
+        lda #LYR_TERR_RAW
+        ldx #LYR_TERR
+        jmp lv_blur
+ct_ph_lv3:
+        lda #LYR_DENS_RAW
+        ldx #LYR_DENS
+        jsr lv_blur
+        jmp lv_police_pass
+ct_ph_lv4:
+        jsr lv_find_downtown
+        jsr lv_value_crime_pass
+        jmp lv_city_averages
+ct_ph_res:
+        jsr demand_compute
+        jmp population_res_tick
+ct_ph_yearend:
+        lda ct_year_end
+        beq +
+        jsr eval_year_end               ; net-migration baseline (evaluation.asm)
+        jsr finance_invoke_annual_budget
++       rts
+
+ct_phase_tab:
+        .word power_flush_if_dirty-1    ; growth should see the latest grid
+        .word ct_ph_traffic-1           ; traffic in four 50-row bands
+        .word ct_ph_traffic2-1
+        .word ct_ph_traffic3-1
+        .word ct_ph_traffic4-1
+        .word lv_sample_pass-1          ; land value in four steps
+        .word ct_ph_lv2-1               ; (same order as landvalue_recompute)
+        .word ct_ph_lv3-1
+        .word ct_ph_lv4-1
+        .word ct_ph_res-1               ; demand valves + residential pass
+        .word industrial_monthly_tick-1
+        .word commercial_monthly_tick-1
+        .word finance_monthly_tick-1
+        .word sim_monthly_all-1         ; ovr-sim, news bar, ovr-sim2
+        .word ct_ph_yearend-1
+CT_PHASES = (* - ct_phase_tab) / 2
+; Called inside the slower month-end loops: remember a left press so a
+; click that starts and ends within one long step is not lost.
+mouse_latch:
+        phx
+        phy
+        jsr mouse_read_buttons
+        lda mouse_buttons
+        beq +
+        sta mouse_latched
++       ply
+        plx
+        rts
+month_phase:    .byte 0                 ; 0 = idle, else next step (1-based)
+ct_year_end:    .byte 0                 ; 12 = this month end closes the year
+        .send
 
 ; Called once per frame. Redraws if clock_dirty.
 clock_update:

@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Linux build, mirroring build.bat step for step (64tass + cc1541 instead of
+# 64tass.exe + c1541.exe). Needs: 64tass (>= 1.55) and cc1541 (>= 4.x, D81 support).
+# Output: target/mega-simcity.d81
+set -euo pipefail
+cd "$(dirname "$0")"
+mkdir -p target
+rm -f target/*.d81 target/*.lst target/*.lbl
+rm -f target/mega-simcity target/tile-edit target/loader target/tileset target/uitiles \
+      target/palette target/bldgart target/airport target/ovr-disk target/ovr-inspect target/ovr-budget target/ovr-disaster target/ovr-eval target/ovr-sim target/ovr-mmap target/ovr-sim2 target/ovr-graph target/ovr-newcity target/ovr-scenario
+
+asm() { # asm <source> <output> [label-file]
+    local src=$1 out=$2 lbl=${3:-}
+    local name; name=$(basename "$out")
+    if [ -n "$lbl" ]; then
+        64tass --cbm-prg -a "$src" -l "target/$lbl.lbl" -L "target/$name.lst" -o "target/$out"
+    else
+        64tass --cbm-prg -a "$src" -L "target/$name.lst" -o "target/$out"
+    fi
+}
+
+# Same order as build.bat (overlays and loader import main's label file).
+64tass --cbm-prg -a src/main.asm -l target/mega-simcity.lbl -L target/mega-simcity.lst -o target/mega-simcity
+64tass --cbm-prg -a src/tile-edit.asm -l target/tile-edit.lbl -L target/tile-edit.lst -o target/tile-edit
+64tass --cbm-prg -a src/assets/tileset.asm -l target/tileset.lbl -L target/tileset.lst -o target/tileset
+64tass --cbm-prg -a src/assets/ui_tiles.asm -l target/uitiles.lbl -L target/uitiles.lst -o target/uitiles
+64tass --cbm-prg -a src/assets/palette.asm -l target/palette.lbl -L target/palette.lst -o target/palette
+64tass --cbm-prg -a src/assets/buildings.asm -L target/bldgart.lst -o target/bldgart
+64tass --cbm-prg -a src/assets/airport.asm -L target/airport.lst -o target/airport
+for o in ovr-disk ovr-inspect ovr-budget ovr-disaster ovr-eval ovr-sim ovr-mmap ovr-sim2 ovr-graph ovr-newcity ovr-scenario; do
+    64tass --cbm-prg -a "src/overlays/$o.asm" -L "target/$o.lst" -o "target/$o"
+done
+64tass --cbm-prg -a src/loader.asm -L target/loader.lst -o target/loader
+
+# Disk image. Order matters (see build.bat): loader first for autoboot.
+cd target
+args=(-n simcity -i 01 -f loader -w loader -f mega-simcity -w mega-simcity -f tile-edit -w tile-edit)
+for f in ovr-disk ovr-inspect ovr-budget ovr-disaster ovr-eval ovr-sim ovr-mmap ovr-sim2 ovr-graph ovr-newcity ovr-scenario tileset uitiles palette bldgart airport; do args+=(-f "$f" -w "$f"); done
+rm -f mega-simcity.d81
+# Scenario cities (stage 5): ordinary v8 save files, written as SEQ so the
+# game's LOAD path (",S,R") opens them.
+for n in fire flood melt monster crime traffic; do
+    args+=(-f "scn-$n" -T SEQ -w "../src/assets/scenarios/scn-$n.sav")
+done
+cc1541 "${args[@]}" mega-simcity.d81 >/dev/null
+cd ..
+echo "Built target/mega-simcity.d81"

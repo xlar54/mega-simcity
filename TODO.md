@@ -32,11 +32,11 @@ Tracking known issues. Severity from the code review; line numbers are on
 
 ## Low
 
-- [ ] **World-gen seed is fixed at `$ACE1`.** `src/world_gen.asm` hardcodes a
-      deterministic seed so test maps are reproducible during development. Ship
-      a per-boot fresh seed sourced from the MEGA65 RTC seconds register
-      (`$D6:10` area) or a free-running CIA timer captured at first city_init.
-      Keep the dev seed as a `WORLDGEN_DEV_SEED` constant for repro tests.
+- [x] **World-gen seed is fixed at `$ACE1`.** *Done (better-worldgen):*
+      `world_gen_seed` mixes the MEGA65 RTC (`$D710-$D715`), both CIAs' TOD
+      clocks and timers and the raster into a 32-bit LFSR state at every boot.
+      `WORLDGEN_FIXED_SEED = 1` in `src/world_gen.asm` switches back to the
+      constant `WORLDGEN_DEV_SEED` for reproducible test maps.
 
 - [ ] **Map save-file format version + migration hook.** When load/save lands,
       stamp a small header on the saved map (magic + format version + zone
@@ -97,7 +97,119 @@ when we cross either limit.
       Needs a filename picker that reads the disk directory rather than
       typed entry.
 
-## Rail (deferred work)
+## Feature gaps (stage 2 follow-ups)
+
+- [x] Stadium / seaport / airport are buildable and drive demand caps; news bar
+      asks for them; industrial tax; police need power; meter refreshes after
+      a disk load; city evaluation window (`E`).
+- [~] **Bigger footprints.** Stage 4 made the airport 6x6 cells, stage 5 8x8,
+      stage 6 16x16 (art through an Attic side plane, so it is no longer
+      limited by its 12 cell values). Still open: classic SimCity uses
+      4x4 tiles (8x8 cells) for stadium/seaport. Here they reuse the park
+      (4x4 cells) and coal-plant (3x4 cells) cursor shapes because free map-cell
+      values are scarce (28..59 and 243..254 are now used). Bigger buildings
+      need the cell-encoding rework under "Encoding ceilings".
+- [ ] **Airport / seaport extras.** No planes, ships, crashes or flight paths;
+      seaports do not need a coastline orientation; no stadium game-day traffic.
+- [~] **Evaluation history.** Stage 4 adds the history graphs (112 months
+      of R/C/I, crime, pollution, cash), saved with the city since v8 (stage
+      5), but the score has no annual change, and `eval_pop_year` is not saved (a
+      loaded city counts net migration from the load).
+- [x] **Top-strip button for the evaluation.** (stage 4: report-card icon) It opens from the `E` key only;
+      a 2x2 icon in the top strip would match the other popups.
+- [x] **Save/load in the xemu harness.** Stage 4: the test ROM stubs OPEN /
+      CLOSE / CHKIN / CHKOUT / CLRCHN / CHRIN / CHROUT against one in-memory
+      file in Attic. A v7 save -> change -> load round trip and a v6 file with
+      an old 3x4 airport both pass. A check on a real drive / SD card is
+      still worth doing.
+
+## Stage 3 follow-ups (disasters, minimap overlays, funding)
+
+- [x] Minimap data overlays (click the minimap title), fire / flood /
+      tornado / earthquake, fire coverage from powered fire stations, budget
+      funding sliders with police / fire strength scaling and road / rail
+      wear, news-bar goto.
+- [x] **Riot and monster disasters.** (stage 4)
+- [x] **Random disasters** with the RANDOM toggle in the picker (stage 4).
+- [ ] **Monster is one cell.** It shares the tornado path; a bigger animated
+      sprite would read better.
+- [ ] **Fire engines / visible fire-fighting.** Coverage just raises the
+      chance a fire goes out; no dispatched trucks.
+- [x] **Disaster cleanup refreshes.** (stage 4: `reorient` / `reorient_cell`
+      in ovr-sim after every wrecked footprint or cell, wear included.)
+- [ ] **Disaster state is not saved.** A city saved mid-fire is reloaded with
+      static fire cells; the monthly pass adopts them into the fire list (and
+      clears stray flood / tornado cells), so they resume within a month.
+- [ ] **Funding is per-service, not per-month.** The sliders change what the
+      year-end bill pays; the monthly running total in finance.asm is still the
+      full request.
+- [ ] **Traffic overlay is road-only and coarse** (5 levels from the existing
+      per-cell traffic snapshot); no pollution-from-traffic yet.
+- [ ] **The minimap data overlays are rebuilt every 64 frames from the
+      overlay** (DMA 4 KB in + one pass); fine today, but it is the first
+      thing to optimise if the frame budget gets tight.
+
+## Stage 4 follow-ups
+
+- [x] **Graph history is saved** (stage 5, save v8 trailer).
+- [ ] **New City reuses the world generator seed path**; there is no map
+      preview or "generate again" button as in classic SimCity.
+- [ ] **Difficulty does not scale costs** (only starting funds, demand via
+      the effective tax and the random-disaster chance).
+- [ ] **Resident headroom is small**: after stage 6 about 785 bytes below
+      `$A000` (code ends near `$9CEE`) and about 770 bytes left in low RAM
+      (`$1BFF-$1EFF`; the airport cursor moved to the bank-5 asset). Bank 5
+      above `$5B500` (after the airport chars) is free for more art. Further
+      growth should go into overlays first.
+
+## Stage 5 follow-ups
+
+- [x] **Month-end freeze.** The ~33-frame stall is now 16 steps of 1-4
+      frames (`ct_phase_step`), traffic walks the map linearly, and long loops
+      latch mouse presses so a short click is not lost.
+- [x] **Scenarios** (six, from NEW CITY -> SCENARIO...), WIN / LOSE window,
+      scenario state and graph history in save v8.
+- [ ] **Scenario cities share one map spot.** All six were grown by a test
+      script on the fixed test terrain in the same corner with similar zone
+      grids; hand-built cities with their own terrain (a real river town for
+      FLOOD, a port for MONSTER) would make them more distinct.
+- [ ] **Scenario balance is a first pass.** Targets were set from a
+      do-nothing run in the emulator so that waiting loses: FIRE falls to
+      ~15,600 (goal 20,000), FLOOD grows to ~27,900 (goal 30,000; the flood
+      does little damage), MELTDN ends near 20,900 (goal 24,000), MONSTER
+      near 21,700 (goal 24,000), CRIME drifts down to ~57 (goal under 50),
+      TRAFFIC stays at 93% (goal under 60). Not play-tested by hand.
+- [x] **Airport 8x8** with a 64x64 cursor; save v9; v4..v8 airports are
+      converted on load (tested: v8 6x6, v6 3x4 incl. a shifted rebuild).
+- [x] **Zone art redrawn** top-down (`tools/art/gen_zones.py`).
+- [x] **Airport 16x16** (stage 6): X runways, terminal, gates, tower,
+      hangars, parking; save v10 converts 3x4 / 6x6 / 8x8 airports (tested:
+      v9 two airports -> one rebuilt, one boxed in -> rubble; v8 6x6 and v6
+      3x4 in the open -> rebuilt; v10 save -> New City -> load round trip).
+- [x] **Airport runways re-angled** (stage 7): main runway ~12 deg, shorter
+      crosswind at ~35 deg crossing near the west end, parallel taxiways;
+      buildings re-placed clear of the runways (art only, 211 chars, no code
+      change; v10 reload + minimap re-tested).
+- [ ] **Airport side effects at 16x16.** Every airport cell still counts as
+      factory-strength pollution in the land-value pass, so the bigger
+      footprint pollutes a bigger area; only the origin counts for demand.
+      A partly destroyed airport (tornado / monster) keeps its art, but a
+      save of one whose origin was destroyed loads with plain grass in the
+      remaining cells.
+- [ ] **More zone growth tiers.** C and I have one developed picture and R
+      two (houses, apartments); classic SimCity shows several densities.
+      Needs free cell values (see "Encoding ceilings").
+- [ ] **TRAFFIC goal and the traffic model.** Traffic is "active zones within
+      8 cells" (capped at 4), not trips over a network, so the cleanup goal
+      is about thinning dense blocks rather than adding capacity; there is
+      no mass transit. A real trip model would make it play like the classic
+      scenario.
+- [ ] **No scenario intro text or news.** The picker shows the goal line only;
+      the disaster announces itself on the news bar as usual.
+- [ ] **Year-end budget during a scenario** still opens as normal (the
+      deadline window waits until it is closed).
+
+## Rail (deferred work)## Rail (deferred work)
 
 - [ ] **Axis-aware neighbour classifier for *_POWER and *_ROAD crossings.**
       The shared engine treats any cell in `[ln_first, ln_last_p1)` plus the
@@ -137,7 +249,8 @@ when we cross either limit.
 Target map is the classic/Amiga SimCity size: 1920x1600 px = **120x100 tiles**.
 At this project's 8x8 cell resolution (1 tile = 2x2 cells) that's **240x200 =
 48,000 cells**, 1 byte/cell = **~47 KB**. (Today's map is 64x32 tiles = 128x64
-cells = 8 KB, currently `city_cells` at the end of `main.asm`.)
+cells = 8 KB, currently `city_cells` at the end of `main.asm`. Superseded:
+the map is now 120x100 tiles in Attic, see `MEMORY.md`.)
 
 - [ ] **Phase 1 — full world map in Attic (start here).** Move the cell array to
       Attic and grow it to 240x200. Proposed layout: tile/asset library stays at
@@ -152,7 +265,12 @@ cells = 8 KB, currently `city_cells` at the end of `main.asm`.)
       ever is needed, that's the same "Attic master + chip-RAM working window"
       pattern as the tile-streaming item above.
 
-- [ ] **Phase 2+ — simulation overlay layers.** Derived from the main map,
+- [ ] **Phase 2+ — simulation overlay layers.** *(Partly done: pollution,
+      people density, land value, crime and police coverage are in
+      `landvalue.asm` on a 60x50 block grid in Attic, feeding zone growth;
+      R/C/I demand valves + meter in `demand.asm`; Sim messages in `news.asm`.
+      Fire coverage and minimap overlays are in (stage 3). Still open:
+      rate-of-growth, traffic pollution.)* Derived from the main map,
       mostly **coarser** resolution and **recomputed each sim tick** (scratch, not
       save state), so they're small (~20 KB combined) and are good candidates for
       **chip RAM** (fast direct access) rather than Attic. Bring online as the
@@ -192,6 +310,9 @@ The power flood-fill is in (`src/power.asm`); these extend it.
       instead of doing a raster pass. Random is another option if a deterministic
       visual ranking isn't worth the bookkeeping.
 
+- [x] **Plant failure (stage 4).** At 0 years left a coal plant is removed
+      (news); a nuclear plant melts down (fallout, `RADIATION_CELL`). Aged
+      art is still open. Original note:
 - [ ] **Plant aging + failure.** Track a per-plant age (game-months since
       placement) alongside `plant_origin_x/y`; once it exceeds a lifetime
       constant the plant stops seeding the flood. Coal ~50 game-years, nuclear

@@ -12,7 +12,8 @@
 ; tile editor (src/tile-edit.asm) load+save with the same A=$40 (explicit
 ; address) convention and skip the header at staging+2.
 ;
-; Indices 0..36 use the colours the game has always used. Indices 37..255
+; Indices 0..36 use the colours the game has always used. Indices 37..48 are
+; bevel highlight/shade colours added for the 3D tool-rail icons. Indices 49..255
 ; are zero-filled -- room for the tile/palette editor to populate without
 ; changing the file format.
 ;=======================================================================================
@@ -71,7 +72,144 @@ palette_body:
         #PB 63     ; 34 road shadow
         #PB 117    ; 35 road bottom brown
         #PB 156    ; 36 power-pole wood
-        .fill 256 - 37, 0
+        #PB 120 ; 37 light blue (highlight)
+        #PB 176 ; 38 light green (highlight)
+        #PB 255 ; 39 coral (red highlight)
+        #PB 150 ; 40 dark red (shade)
+        #PB 152 ; 41 mid gray
+        #PB 255 ; 42 light orange
+        #PB 128 ; 43 brown (shade)
+        #PB 240 ; 44 cream (R wall)
+        #PB 200 ; 45 cream shade
+        #PB 255 ; 46 light yellow (highlight)
+        #PB 176 ; 47 dark yellow (shade)
+        #PB 216 ; 48 tan (wood highlight)
+        ; >>> gen_zones: zone art colours 64..124 (tools/art/gen_zones.py)
+        ; 64: lawn_hi
+        ; 65: lawn
+        ; 66: lawn_sh
+        ; 67: tree_hi
+        ; 68: tree
+        ; 69: tree_sh
+        ; 70: red_hi
+        ; 71: red
+        ; 72: red_sh
+        ; 73: slate_hi
+        ; 74: slate
+        ; 75: slate_sh
+        ; 76: brn_hi
+        ; 77: brn
+        ; 78: brn_sh
+        ; 79: wall
+        ; 80: wall_sh
+        ; 81: pave_hi
+        ; 82: pave
+        ; 83: pave_sh
+        ; 84: asph
+        ; 85: asph_sh
+        ; 86: line
+        ; 87: con_hi
+        ; 88: con
+        ; 89: con_sh
+        ; 90: gls_hi
+        ; 91: gls
+        ; 92: gls_sh
+        ; 93: awn_r
+        ; 94: awn_w
+        ; 95: awn_g
+        ; 96: awn_b
+        ; 97: met_hi
+        ; 98: met
+        ; 99: met_sh
+        ; 100: rust
+        ; 101: brick
+        ; 102: brick_sh
+        ; 103: tank_hi
+        ; 104: tank
+        ; 105: tank_sh
+        ; 106: dirt
+        ; 107: dirt_sh
+        ; 108: smoke
+        ; 109: pool
+        ; 110: hazard
+        ; 111: car_r
+        ; 112: car_b
+        ; 113: lot_r
+        ; 114: lot_r_sh
+        ; 115: lot_c
+        ; 116: lot_c_sh
+        ; 117: lot_i
+        ; 118: lot_i_sh
+        ; 119: edge
+        ; 120: edge_sh
+        ; 121: ink
+        ; 122: badge_r
+        ; 123: badge_c
+        ; 124: badge_i
+        .fill 64 - 49, 0
+        #PB 118
+        #PB 88
+        #PB 58
+        #PB 92
+        #PB 46
+        #PB 26
+        #PB 222
+        #PB 176
+        #PB 112
+        #PB 138
+        #PB 92
+        #PB 56
+        #PB 204
+        #PB 152
+        #PB 96
+        #PB 236
+        #PB 178
+        #PB 196
+        #PB 156
+        #PB 108
+        #PB 74
+        #PB 50
+        #PB 226
+        #PB 218
+        #PB 176
+        #PB 124
+        #PB 156
+        #PB 84
+        #PB 42
+        #PB 212
+        #PB 242
+        #PB 62
+        #PB 64
+        #PB 176
+        #PB 124
+        #PB 78
+        #PB 168
+        #PB 152
+        #PB 100
+        #PB 232
+        #PB 190
+        #PB 128
+        #PB 152
+        #PB 114
+        #PB 206
+        #PB 72
+        #PB 232
+        #PB 200
+        #PB 50
+        #PB 150
+        #PB 124
+        #PB 150
+        #PB 122
+        #PB 178
+        #PB 146
+        #PB 232
+        #PB 96
+        #PB 28
+        #PB 56
+        #PB 48
+        #PB 176
+        .fill 256 - 125, 0
+        ; <<< gen_zones
 
 ;---------------------------------------------------------------------------------------
 ; G plane (256 bytes)
@@ -113,7 +251,83 @@ palette_body:
         #PB 56
         #PB 85
         #PB 100
-        .fill 256 - 37, 0
+        #PB 176
+        #PB 255
+        #PB 136
+        #PB 16
+        #PB 152
+        #PB 176
+        #PB 56
+        #PB 232
+        #PB 184
+        #PB 240
+        #PB 144
+        #PB 168
+        ; >>> gen_zones: zone art colours 64..124 (tools/art/gen_zones.py)
+        .fill 64 - 49, 0
+        #PB 170
+        #PB 144
+        #PB 106
+        #PB 168
+        #PB 120
+        #PB 78
+        #PB 118
+        #PB 74
+        #PB 46
+        #PB 156
+        #PB 106
+        #PB 64
+        #PB 156
+        #PB 106
+        #PB 66
+        #PB 226
+        #PB 166
+        #PB 194
+        #PB 154
+        #PB 108
+        #PB 76
+        #PB 52
+        #PB 226
+        #PB 216
+        #PB 174
+        #PB 124
+        #PB 206
+        #PB 144
+        #PB 82
+        #PB 62
+        #PB 240
+        #PB 162
+        #PB 112
+        #PB 186
+        #PB 134
+        #PB 84
+        #PB 88
+        #PB 72
+        #PB 46
+        #PB 234
+        #PB 196
+        #PB 134
+        #PB 126
+        #PB 94
+        #PB 206
+        #PB 176
+        #PB 200
+        #PB 50
+        #PB 90
+        #PB 188
+        #PB 160
+        #PB 164
+        #PB 136
+        #PB 150
+        #PB 120
+        #PB 232
+        #PB 96
+        #PB 30
+        #PB 128
+        #PB 88
+        #PB 104
+        .fill 256 - 125, 0
+        ; <<< gen_zones
 
 ;---------------------------------------------------------------------------------------
 ; B plane (256 bytes)
@@ -155,7 +369,83 @@ palette_body:
         #PB 49
         #PB 56
         #PB 52
-        .fill 256 - 37, 0
+        #PB 255
+        #PB 128
+        #PB 104
+        #PB 24
+        #PB 152
+        #PB 64
+        #PB 16
+        #PB 200
+        #PB 144
+        #PB 120
+        #PB 0
+        #PB 104
+        ; >>> gen_zones: zone art colours 64..124 (tools/art/gen_zones.py)
+        .fill 64 - 49, 0
+        #PB 72
+        #PB 58
+        #PB 46
+        #PB 70
+        #PB 52
+        #PB 40
+        #PB 84
+        #PB 58
+        #PB 42
+        #PB 188
+        #PB 142
+        #PB 96
+        #PB 100
+        #PB 66
+        #PB 46
+        #PB 198
+        #PB 140
+        #PB 184
+        #PB 148
+        #PB 106
+        #PB 82
+        #PB 58
+        #PB 214
+        #PB 206
+        #PB 168
+        #PB 122
+        #PB 236
+        #PB 204
+        #PB 142
+        #PB 52
+        #PB 230
+        #PB 92
+        #PB 204
+        #PB 196
+        #PB 148
+        #PB 98
+        #PB 48
+        #PB 52
+        #PB 36
+        #PB 238
+        #PB 204
+        #PB 144
+        #PB 92
+        #PB 70
+        #PB 202
+        #PB 222
+        #PB 64
+        #PB 50
+        #PB 200
+        #PB 102
+        #PB 84
+        #PB 186
+        #PB 160
+        #PB 110
+        #PB 88
+        #PB 224
+        #PB 92
+        #PB 34
+        #PB 56
+        #PB 168
+        #PB 40
+        .fill 256 - 125, 0
+        ; <<< gen_zones
 
 palette_body_end:
 

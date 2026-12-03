@@ -45,11 +45,28 @@ ovr_inspect_main:
         sta inspect_title_len_tmp
         stx inspect_title_lo_tmp
         sty inspect_title_hi_tmp
-        jsr overlay_set_default_geometry  ; 16x8 cells centred at row 8
+        ; Gather the readings before the popup goes up (overlay_open does not
+        ; touch city_ptr_x/y, but we read everything here while the cell
+        ; pointer state is fresh).
+        jsr ins_gather
+        lda #INS_W
+        sta popup_w
+        lda #INS_H
+        sta popup_h
+        lda #INS_L
+        sta popup_l
+        lda #INS_T
+        sta popup_t
+        lda #0
+        sta popup_body_click_hook
+        sta popup_body_click_hook+1
+        sta popup_ok_click_hook
+        sta popup_ok_click_hook+1
         lda inspect_title_lo_tmp
         ldx inspect_title_hi_tmp
         ldy inspect_title_len_tmp
         jsr overlay_open
+        jsr ins_draw_rows
 
         ; Coal / nuclear plants get an extra body line: "NN YEARS LEFT". The
         ; lookup needs city_ptr_x/y to identify which plant the inspected
@@ -65,6 +82,227 @@ ovr_inspect_main:
         jsr draw_years_left
 _oim_done:
         rts
+
+;---------------------------------------------------------------------------------------
+; Readings: land value, crime, pollution (4x4-block layers, 0..255), power
+; (Attic powered array), traffic (Attic traffic array, 0..TRAFFIC_LEVEL_MAX).
+; Each row: label, a level word, and the raw number.
+;---------------------------------------------------------------------------------------
+INS_W                   = 22
+INS_H                   = 13
+INS_L                   = (VIEW_COLS - INS_W) / 2
+INS_T                   = 4
+INS_ROW0                = 3         ; popup-local row of VALUE
+INS_LABEL_COL           = 1
+INS_WORD_COL            = 11
+INS_NUM_COL             = 17
+INS_ROWS                = 5
+
+ins_gather:
+        ; layers: padded block = (cell / 4) + 1
+        lda city_ptr_x
+        lsr
+        lsr
+        inc a
+        sta ins_bx
+        ldy #0
+-       sty ins_i
+        lda city_ptr_y
+        lsr
+        lsr
+        inc a
+        ldx ins_layer,y
+        ldy #LYR_SLOT0
+        jsr lyr_row_ptr
+        lda ins_bx
+        taz
+        lda [LYR_P0],z
+        ldy ins_i
+        sta ins_val,y
+        iny
+        cpy #3
+        bne -
+        ; power
+        jsr city_cell_ptr
+        jsr power_ptr_into_map
+        ldz #0
+        lda [MAP_PTR],z
+        beq +
+        lda #1
++       sta ins_val+3
+        ; traffic
+        jsr city_cell_ptr
+        jsr traffic_ptr_into_map
+        ldz #0
+        lda [MAP_PTR],z
+        cmp #TRAFFIC_LEVEL_MAX + 1
+        bcc +
+        lda #TRAFFIC_LEVEL_MAX
++       sta ins_val+4
+        jmp city_cell_ptr               ; leave MAP_PTR on the map cell again
+
+ins_draw_rows:
+        ldx #0
+_idr_row:
+        stx ins_i
+        txa
+        clc
+        adc #INS_ROW0
+        adc popup_t
+        sta ins_row
+        ; label
+        lda ins_lab_lo,x
+        ldy ins_lab_hi,x
+        ldx #INS_LABEL_COL
+        jsr ins_str
+        ; level word
+        ldx ins_i
+        lda ins_val,x
+        cpx #3
+        bcs _idr_direct                 ; power / traffic: value is the index
+        ldy #0                          ; layers: 0..15, 16..79, 80..159, 160+
+        cmp #16
+        bcc +
+        iny
+        cmp #80
+        bcc +
+        iny
+        cmp #160
+        bcc +
+        iny
++       tya
+_idr_direct:
+        clc
+        adc ins_word_base,x
+        tay
+        lda ins_word_lo,y
+        pha
+        lda ins_word_hi,y
+        tay
+        pla
+        ldx #INS_WORD_COL
+        jsr ins_str
+        ; number for the layers
+        ldx ins_i
+        cpx #3
+        bcs _idr_next
+        lda ins_val,x
+        jsr ins_num
+_idr_next:
+        ldx ins_i
+        inx
+        cpx #INS_ROWS
+        bne _idr_row
+        rts
+
+; Draw 0-terminated string A/Y at popup col X, row ins_row.
+ins_str:
+        sta PTR2
+        sty PTR2+1
+        stx ins_col
+        ldy #0
+-       lda (PTR2),y
+        beq +
+        phy
+        pha
+        tya
+        clc
+        adc ins_col
+        adc popup_l
+        tax
+        ldy ins_row
+        pla
+        jsr set_fcm_char
+        ply
+        iny
+        bra -
++       rts
+
+; A = 0..255 -> 3 digits at INS_NUM_COL (leading blanks).
+ins_num:
+        ldx #0
+-       cmp #100
+        bcc +
+        sbc #100
+        inx
+        bra -
++       stx ins_d
+        ldx #0
+-       cmp #10
+        bcc +
+        sbc #10
+        inx
+        bra -
++       clc
+        adc #UI_TEXT_0
+        sta ins_digits+2
+        txa
+        ora ins_d
+        beq +
+        txa
+        clc
+        adc #UI_TEXT_0
++       bne +
+        lda #UI_TILE_PANEL
++       sta ins_digits+1
+        lda ins_d
+        beq +
+        clc
+        adc #UI_TEXT_0
+        bra ++
++       lda #UI_TILE_PANEL
++       sta ins_digits
+        lda #<ins_digits
+        ldy #>ins_digits
+        ldx #INS_NUM_COL
+        jmp ins_str
+
+        .enc "popup"
+        .cdef "AZ", UI_TEXT_A
+        .cdef "09", UI_TEXT_0
+        .cdef "  ", UI_TILE_PANEL
+        .cdef "..", UI_TEXT_DOT
+
+ins_layer:      .byte LYR_LV, LYR_CRIME, LYR_POLL
+il_value:       .text "VALUE", 0
+il_crime:       .text "CRIME", 0
+il_poll:        .text "POLLUTION", 0
+il_power:       .text "POWER", 0
+il_traffic:     .text "TRAFFIC", 0
+ins_lab_lo:     .byte <il_value, <il_crime, <il_poll, <il_power, <il_traffic
+ins_lab_hi:     .byte >il_value, >il_crime, >il_poll, >il_power, >il_traffic
+iw_low:         .text "LOW", 0
+iw_mid:         .text "MID", 0
+iw_high:        .text "HIGH", 0
+iw_top:         .text "TOP", 0
+iw_none:        .text "NONE", 0
+iw_no:          .text "NO", 0
+iw_yes:         .text "YES", 0
+iw_light:       .text "LIGHT", 0
+iw_heavy:       .text "HEAVY", 0
+iw_jam:         .text "JAM", 0
+; word lists: value 0-3, crime 4-7, pollution 8-11, power 12-13, traffic 14-18
+ins_word_base:  .byte 0, 4, 8, 12, 14
+ins_word_lo:    .byte <iw_low, <iw_mid, <iw_high, <iw_top
+                .byte <iw_none, <iw_low, <iw_mid, <iw_high
+                .byte <iw_none, <iw_low, <iw_mid, <iw_high
+                .byte <iw_no, <iw_yes
+                .byte <iw_none, <iw_light, <iw_mid, <iw_heavy, <iw_jam
+ins_word_hi:    .byte >iw_low, >iw_mid, >iw_high, >iw_top
+                .byte >iw_none, >iw_low, >iw_mid, >iw_high
+                .byte >iw_none, >iw_low, >iw_mid, >iw_high
+                .byte >iw_no, >iw_yes
+                .byte >iw_none, >iw_light, >iw_mid, >iw_heavy, >iw_jam
+        .cerror TRAFFIC_LEVEL_MAX != 4, "traffic words assume 5 levels"
+ins_digits:     .byte 0, 0, 0, 0
+        .enc "none"
+
+ins_bx:         .byte 0
+ins_i:          .byte 0
+ins_row:        .byte 0
+ins_col:        .byte 0
+ins_d:          .byte 0
+ins_val:        .fill INS_ROWS, 0
 
 ;---------------------------------------------------------------------------------------
 ; find_plant_for_inspected_cell
@@ -112,8 +350,8 @@ _fp_no:
 ;   whole 13-char buffer onto the popup body at (popup_l+1, popup_t+3).
 ;   Display clamps at 99 since the buffer has 2 digit positions.
 ;---------------------------------------------------------------------------------------
-INSPECT_YEARS_COL_LOCAL = 1     ; mirrors the title's left padding
-INSPECT_YEARS_ROW_LOCAL = 3     ; middle of the 8-row popup body
+INSPECT_YEARS_COL_LOCAL = INS_LABEL_COL
+INSPECT_YEARS_ROW_LOCAL = INS_ROW0 + INS_ROWS + 1   ; under the readings
 
 draw_years_left:
         lda plant_origin_years_left,x
@@ -208,7 +446,7 @@ str_years_full:
         .byte UI_TILE_PANEL
         .byte UI_TEXT_L, UI_TEXT_E, UI_TEXT_F, UI_TEXT_T
 STR_YEARS_FULL_LEN = * - str_years_full
-        .cerror STR_YEARS_FULL_LEN > POPUP_DEFAULT_W - 2, "years body line too wide for default popup"
+        .cerror STR_YEARS_FULL_LEN > INS_W - 2, "years body line too wide for default popup"
 
 dyl_col_idx:    .byte 0
 dyl_tmp:        .byte 0
@@ -239,6 +477,20 @@ tile_name_for_cell:
         bcc _tnfc_unknown
         cmp #POWERLINE_CELL_LAST+1
         bcc _tnfc_power             ; 24..27
+        cmp #STADIUM_CELL_FIRST
+        bcc _tnfc_unknown
+        cmp #STADIUM_CELL_LAST+1
+        bcc _tnfc_stadium           ; 28..43
+        cmp #SEAPORT_CELL_LAST+1
+        bcc _tnfc_seaport           ; 44..59
+        cmp #FLOOD_CELL
+        bcc _tnfc_fire              ; 60..62
+        beq _tnfc_flood             ; 63
+        cmp #MONSTER_CELL
+        bcc _tnfc_tornado           ; 64
+        beq _tnfc_monster           ; 65
+        cmp #RADIATION_CELL
+        beq _tnfc_radiation         ; 66
         cmp #COALPP_CELL_FIRST
         bcc _tnfc_unknown
         cmp #COALPP_CELL_LAST+1
@@ -277,16 +529,47 @@ tile_name_for_cell:
         bcc _tnfc_unknown
         cmp #POLICE_CELL_LAST+1
         bcc _tnfc_police            ; 189..197
-        cmp #FIRESTATION_CELL_FIRST
-        bcc _tnfc_unknown
+        cmp #APT_CELL_LAST+1
+        bcc _tnfc_res               ; 198..215 grown houses / apartments
+        cmp #IND_HEAVY_CELL_LAST+1
+        bcc _tnfc_ind               ; 216..224 heavy industry
+        cmp #COM_HEAVY_CELL_LAST+1
+        bcc _tnfc_com               ; 225..233 offices
         cmp #FIRESTATION_CELL_LAST+1
         bcc _tnfc_firestation       ; 234..242
+        cmp #AIRPORT_CELL_LAST+1
+        bcc _tnfc_airport           ; 243..254
         ; fall through to unknown for everything else
 
 _tnfc_unknown:
         ldx #<str_unknown
         ldy #>str_unknown
         lda #str_unknown_len
+        rts
+_tnfc_fire:
+        ldx #<str_fire
+        ldy #>str_fire
+        lda #str_fire_len
+        rts
+_tnfc_flood:
+        ldx #<str_flood
+        ldy #>str_flood
+        lda #str_flood_len
+        rts
+_tnfc_tornado:
+        ldx #<str_tornado
+        ldy #>str_tornado
+        lda #str_tornado_len
+        rts
+_tnfc_monster:
+        ldx #<str_monster
+        ldy #>str_monster
+        lda #str_monster_len
+        rts
+_tnfc_radiation:
+        ldx #<str_radiation
+        ldy #>str_radiation
+        lda #str_radiation_len
         rts
 _tnfc_water:
         ldx #<str_water
@@ -383,6 +666,21 @@ _tnfc_police:
         ldy #>str_police
         lda #str_police_len
         rts
+_tnfc_stadium:
+        ldx #<str_stadium
+        ldy #>str_stadium
+        lda #str_stadium_len
+        rts
+_tnfc_seaport:
+        ldx #<str_seaport
+        ldy #>str_seaport
+        lda #str_seaport_len
+        rts
+_tnfc_airport:
+        ldx #<str_airport
+        ldy #>str_airport
+        lda #str_airport_len
+        rts
 _tnfc_firestation:
         ldx #<str_firestation
         ldy #>str_firestation
@@ -452,6 +750,25 @@ str_police_len  = * - str_police
 str_firestation: .byte UI_TEXT_F, UI_TEXT_I, UI_TEXT_R, UI_TEXT_E
 str_firestation_len = * - str_firestation
 
+str_stadium:    .byte UI_TEXT_S, UI_TEXT_T, UI_TEXT_A, UI_TEXT_D, UI_TEXT_I, UI_TEXT_U, UI_TEXT_M
+str_stadium_len = * - str_stadium
+
+str_seaport:    .byte UI_TEXT_S, UI_TEXT_E, UI_TEXT_A, UI_TEXT_P, UI_TEXT_O, UI_TEXT_R, UI_TEXT_T
+str_seaport_len = * - str_seaport
+
+str_airport:    .byte UI_TEXT_A, UI_TEXT_I, UI_TEXT_R, UI_TEXT_P, UI_TEXT_O, UI_TEXT_R, UI_TEXT_T
+str_airport_len = * - str_airport
+
+str_fire:       .byte UI_TEXT_F, UI_TEXT_I, UI_TEXT_R, UI_TEXT_E
+str_fire_len    = * - str_fire
+str_flood:      .byte UI_TEXT_F, UI_TEXT_L, UI_TEXT_O, UI_TEXT_O, UI_TEXT_D
+str_flood_len   = * - str_flood
+str_tornado:    .byte UI_TEXT_T, UI_TEXT_O, UI_TEXT_R, UI_TEXT_N, UI_TEXT_A, UI_TEXT_D, UI_TEXT_O
+str_tornado_len = * - str_tornado
+str_monster:    .byte UI_TEXT_M, UI_TEXT_O, UI_TEXT_N, UI_TEXT_S, UI_TEXT_T, UI_TEXT_E, UI_TEXT_R
+str_monster_len = * - str_monster
+str_radiation:  .byte UI_TEXT_R, UI_TEXT_A, UI_TEXT_D, UI_TEXT_I, UI_TEXT_A, UI_TEXT_T, UI_TEXT_I, UI_TEXT_O, UI_TEXT_N
+str_radiation_len = * - str_radiation
 str_unknown:    .byte UI_TEXT_DOT, UI_TEXT_DOT, UI_TEXT_DOT
 str_unknown_len = * - str_unknown
 

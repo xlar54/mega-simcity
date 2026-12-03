@@ -27,6 +27,7 @@ render_frame:
         lda render_view_dirty
         beq _rf_ui
         jsr render_viewport
+        jsr minimap_after_viewport  ; rebuild the minimap pixels / re-stamp its window
         lda #0
         sta render_view_dirty
 
@@ -37,7 +38,7 @@ _rf_ui:
         lda #0
         sta render_ui_dirty
 _rf_done:
-        rts
+        jmp minimap_update          ; tail call: per-frame minimap rebuild/redraw (no-op if closed)
 
 render_mark_ui_dirty:
         lda #1
@@ -130,7 +131,8 @@ render_ui:
 
         jsr toolbar_render
         jsr render_top_buttons      ; on top of the panel + status fills (toolbar.asm)
-        rts
+        jsr demand_meter_place      ; R/C/I meter in the rail panel under the buttons (demand.asm)
+        jmp news_render             ; news bar on status row 2 (news.asm)
 
 render_fill_rect:
         sta render_fill_tile
@@ -173,6 +175,20 @@ _rv_row:
         lda #0
         sta render_tile_x
 _rv_col:
+        ; Skip tiles that lie under the minimap window (minimap.asm); it owns those cells.
+        lda mm_open
+        beq _rv_draw
+        lda render_tile_x
+        sec
+        sbc mm_tx0
+        cmp #MM_TILES_W
+        bcs _rv_draw
+        lda render_tile_y
+        sec
+        sbc mm_ty0
+        cmp #MM_TILES_H
+        bcc _rv_next
+_rv_draw:
         clc
         lda view_x
         adc render_tile_x
@@ -185,7 +201,7 @@ _rv_col:
         sta city_ptr_y
         jsr city_cell_ptr
         jsr render_draw_tile
-
+_rv_next:
         inc render_tile_x
         lda render_tile_x
         cmp #MAIN_TILE_COLS
@@ -532,6 +548,43 @@ _ctc_check_com_heavy:
         pla
         rts
 _ctc_struct_scan:
+        ; Airport (16x16, stage 6): the map holds only a class; the char index
+        ; is in the Attic side plane at the same cell offset (same Z as the map
+        ; read, like the traffic threshold above).
+        cmp #AIRPORT_CELL_FIRST
+        bcc _ctc_not_airport
+        cmp #AIRPORT_CELL_LAST+1
+        bcs _ctc_not_airport
+        lda city_ptr_lo
+        sta PTR
+        lda city_ptr_hi
+        sta PTR+1
+        lda #`ATTIC_APAUX_PHYS
+        sta PTR+2
+        lda #(ATTIC_APAUX_PHYS >> 24)
+        sta PTR+3
+        lda [PTR],z
+        clc
+        adc #<AIRPORT_CHAR_BASE
+        pha
+        lda #>AIRPORT_CHAR_BASE
+        adc #0
+        sta ctc_char_hi
+        pla
+        rts
+_ctc_not_airport:
+        ; Disaster cells (fire / flood / tornado, platform.asm) sit in the gap
+        ; below the coal plant: one table lookup, all chars in one 256 page.
+        cmp #DISASTER_CELL_FIRST
+        bcc _ctc_table_scan
+        cmp #DISASTER_CELL_LAST+1
+        bcs _ctc_table_scan
+        tay
+        lda #>DISASTER_ART_BASE
+        sta ctc_char_hi
+        lda ctc_disaster_tab - DISASTER_CELL_FIRST,y
+        rts
+_ctc_table_scan:
         ; Structure table: scan rows for a value in [base, base + count). For each
         ; match: char = (value - base) + (char_base_hi * 256 + char_base_lo). The
         ; high byte goes to ctc_char_hi -- including any carry from the low-byte
@@ -584,6 +637,14 @@ _ctc_unknown:
         ; is a clear "this cell value didn't map to anything" signal in xemu.
         lda #0
         rts
+
+; FIRE_CELL_A, FIRE_CELL_B, FIRE_CELL_NEW, FLOOD_CELL, TORNADO_CELL -> char low byte.
+ctc_disaster_tab:
+        .byte <DISASTER_ART_BASE, <DISASTER_ART_BASE + 1, <DISASTER_ART_BASE
+        .byte <DISASTER_ART_BASE + 2, <DISASTER_ART_BASE + 3
+        .byte <DISASTER_ART_BASE + 4, <DISASTER_ART_BASE + 5
+        .cerror (>DISASTER_ART_BASE) != (>(DISASTER_ART_BASE + DISASTER_ART_COUNT - 1)), "disaster chars must share one 256-char page"
+        .cerror DISASTER_CELL_LAST - DISASTER_CELL_FIRST != 6, "disaster_char_tab expects seven disaster cells"
 
 ; Redraw the single viewport tile containing cell (city_ptr_x, city_ptr_y), if
 ; that tile is currently visible; otherwise do nothing. Paint paths use this so

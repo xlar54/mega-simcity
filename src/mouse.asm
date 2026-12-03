@@ -245,7 +245,10 @@ _mrb_settle:
         rts
 
 mouse_update_click:
-        lda mouse_buttons
+        lda mouse_slow
+        beq +
+        dec mouse_slow
++       lda mouse_buttons
         and #MOUSE_BUTTON_LEFT
         beq _muc_release
 
@@ -264,7 +267,24 @@ _muc_store:
         rts
 
 _muc_release:
+        ; A press the slow month-end steps hid from us still counts: it was
+        ; latched mid-step (mouse_latch), or seen by only one poll right
+        ; after a long frame. Normal frames keep the 2-poll debounce.
+        lda mouse_latched
+        bne _muc_late_click
+        lda mouse_slow
+        beq _muc_rel2
+        lda mouse_left_debounce
+        cmp #1
+        bne _muc_rel2
+_muc_late_click:
+        lda mouse_ignore_left_until_release
+        bne _muc_rel2
+        lda #1
+        sta mouse_left_click
+_muc_rel2:
         lda #0                  ; STZ stores Z on 45GS02; force a real zero
+        sta mouse_latched
         sta mouse_left_debounce
         sta mouse_ignore_left_until_release
         bra _muc_store
@@ -519,6 +539,10 @@ mouse_prev_buttons:
 mouse_left_click:
         .byte 0
 mouse_left_debounce:
+        .byte 0
+mouse_latched:                  ; press seen by mouse_latch (clock.asm) mid-step
+        .byte 0
+mouse_slow:                     ; >0: polls right after a slow month-end step
         .byte 0
 mouse_ignore_left_until_release:
         .byte 0

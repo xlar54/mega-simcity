@@ -54,9 +54,17 @@ _ipn_zone:
 _ipn_check_firestation:
         ; Fire-station cells consume power too -- same flood-fill conductivity
         ; as police so the bolt shows over an unpowered fire HQ origin.
+        ; The airport range sits directly above the fire station's, so one
+        ; range test covers both.
         cmp #FIRESTATION_CELL_FIRST
+        bcc _ipn_check_special
+        cmp #AIRPORT_CELL_LAST+1
+        bcc _ipn_yes
+_ipn_check_special:
+        ; Stadium + seaport (one contiguous range) consume power as well.
+        cmp #SPECIAL_CELL_FIRST
         bcc _ipn_check_source
-        cmp #FIRESTATION_CELL_LAST+1
+        cmp #SPECIAL_CELL_LAST+1
         bcc _ipn_yes
 _ipn_check_source:
         jmp is_power_source_cell    ; structure table: any power-source row

@@ -4,7 +4,9 @@
 ; Single overlay behind one folder button. The overlay drives its own modal loop, walking
 ; the player through a small state machine:
 ;
-;   STATE_MENU            -- "Disk Options" panel, 3 buttons: Load / Save / Cancel
+;   STATE_MENU            -- "Disk Options" panel: Load / Save / New City /
+;                            Cancel (New City closes and asks the main loop
+;                            for ovr-newcity via ui_request)
 ;   STATE_LOAD_FILENAME   -- "Load City" panel, filename input + OK/Cancel
 ;   STATE_SAVE_FILENAME   -- "Save City" panel, filename input (prefilled from
 ;                            current_city_filename) + OK/Cancel
@@ -22,8 +24,10 @@
 ;   menu Load -> LOAD_FILENAME -> [open + read map] -> RESULT(loaded/error)
 ;                                                  -> close
 ;
-; Save / load file format (current only, version = v4):
-;   16  header (magic "MEGASIM\0" + version + 7 reserved)
+; Save / load file format (version = v7; v4..v6 files still load):
+;   16  header (magic "MEGASIM\0" + version + industrial tax rate (v5+) +
+;       road / police / fire funding % (v6) + difficulty + random
+;       disasters on/off (v7) + 1 reserved)
 ;    4  funds
 ;    3  clock (sim_month, sim_year_lo, sim_year_hi)
 ;    1  plant_origin_count
@@ -106,7 +110,8 @@ RESULT_KIND_SAVE = 1
 ; Menu button rows (within the popup, popup-local).
 ODV_MENU_BTN1_ROW = 2        ; "LOAD CITY"
 ODV_MENU_BTN2_ROW = 4        ; "SAVE CITY"
-ODV_MENU_BTN3_ROW = 6        ; "CANCEL"
+ODV_MENU_BTN4_ROW = 6        ; "NEW CITY" (opens ovr-newcity after we close)
+ODV_MENU_BTN3_ROW = 8        ; "CANCEL"
 
 ; OK / Cancel hit areas live in two stamped text labels in the filename and
 ; confirm states. Cells (popup-local):
@@ -124,7 +129,12 @@ ovr_disk_main:
         ; opens the panel, and draws state-specific content.
         lda #STATE_MENU
         sta odv_state
-        lda #0
+        lda disk_auto_load                ; scenario picker: load, no menu
+        beq +
+        jsr odv_auto_load
+        bcc +                             ; failed: show the error result
+        rts
++       lda #0
         sta odv_exit_flag
         jsr odv_enter_state
 
@@ -194,8 +204,18 @@ odv_menu_enter:
         jsr odv_draw_hline_row
         lda #7
         jsr odv_draw_hline_row
+        lda #9
+        jsr odv_draw_hline_row
+        lda #<odv_label_new_city
+        sta odv_dcl_lo
+        lda #>odv_label_new_city
+        sta odv_dcl_hi
+        lda #odv_label_new_city_len
+        sta odv_dcl_len
+        lda #ODV_MENU_BTN4_ROW
+        jsr odv_draw_centered_label
 
-        ; Draw the 3 menu labels centred horizontally on rows 2, 4, 6.
+        ; Draw the other menu labels centred horizontally on rows 2, 4, 8.
         lda #<odv_label_load_city
         sta odv_dcl_lo
         lda #>odv_label_load_city
@@ -395,6 +415,11 @@ odv_menu_input:
         beq _odv_mi_save
         cmp #ODV_MENU_BTN3_ROW
         beq _odv_mi_cancel
+        cmp #ODV_MENU_BTN4_ROW
+        bne _odv_mi_done
+        lda #UI_REQ_NEWCITY               ; lowram sim_tick_hook opens it
+        sta ui_request
+        bra _odv_mi_cancel
 _odv_mi_done:
         rts
 _odv_mi_load:
@@ -415,6 +440,37 @@ _odv_mi_cancel:
         jsr audio_click
         lda #1
         sta odv_exit_flag
+        rts
+
+; Scenario start (ovr-scenario set current_city_filename + scn_pending and
+; asked for this load). Carry set = loaded (no popup); clear = error state set.
+odv_auto_load:
+        lda #0
+        sta disk_auto_load
+        ldx current_city_filename_len
+        stx odv_filename_len
+        beq _odv_al_fail
+        dex
+-       lda current_city_filename,x
+        sta odv_filename_buf,x
+        dex
+        bpl -
+        jsr odv_do_load
+        bne _odv_al_fail
+        lda #0                            ; a scenario file is not "your" city:
+        sta current_city_filename_len     ; SAVE asks for a new name
+        sec
+        rts
+_odv_al_fail:
+        lda #0
+        sta scn_pending
+        lda #RESULT_LOAD_ERROR
+        sta odv_result_msg
+        lda #RESULT_KIND_LOAD
+        sta odv_result_kind
+        lda #STATE_RESULT
+        sta odv_state
+        clc
         rts
 
 ;---------------------------------------------------------------------------------------
@@ -701,7 +757,20 @@ odv_do_save:
         ldx #1
         jsr KERNAL_CHKOUT
         bcs _odv_save_close
-        ; --- 16-byte header ---
+        ; --- 16-byte header (byte 9 = industrial tax rate, 10..12 = funding) ---
+        lda #ODV_SAVE_VERSION
+        sta odv_save_header+8
+        lda finance_ind_tax_rate
+        sta odv_save_header+9
+        ldx #2
+-       lda finance_fund_road,x
+        sta odv_save_header+10,x
+        dex
+        bpl -
+        lda game_difficulty
+        sta odv_save_header+13
+        lda disaster_auto
+        sta odv_save_header+14
         ldx #0
 _odv_save_hdr:
         lda odv_save_header,x
@@ -709,95 +778,9 @@ _odv_save_hdr:
         inx
         cpx #16
         bne _odv_save_hdr
-        ; --- funds (4) ---
-        lda funds
-        jsr KERNAL_CHROUT
-        lda funds+1
-        jsr KERNAL_CHROUT
-        lda funds+2
-        jsr KERNAL_CHROUT
-        lda funds+3
-        jsr KERNAL_CHROUT
-        ; --- clock (3) ---
-        lda sim_month
-        jsr KERNAL_CHROUT
-        lda sim_year
-        jsr KERNAL_CHROUT
-        lda sim_year+1
-        jsr KERNAL_CHROUT
-        ; --- plant origins (1 + 32*3) ---
-        lda plant_origin_count
-        jsr KERNAL_CHROUT
-        ldx #0
-_odv_save_px:
-        lda plant_origin_x,x
-        jsr KERNAL_CHROUT
-        inx
-        cpx #PLANT_MAX
-        bne _odv_save_px
-        ldx #0
-_odv_save_py:
-        lda plant_origin_y,x
-        jsr KERNAL_CHROUT
-        inx
-        cpx #PLANT_MAX
-        bne _odv_save_py
-        ldx #0
-_odv_save_ps:
-        lda plant_origin_struct,x
-        jsr KERNAL_CHROUT
-        inx
-        cpx #PLANT_MAX
-        bne _odv_save_ps
-        ; --- plant ages + sim_speed + full per-zone registries ---
-        #SAVE_ARRAY plant_origin_years_left, PLANT_MAX
-        lda sim_speed
-        jsr KERNAL_CHROUT
-        ; Residential
-        lda zone_org_count
-        jsr KERNAL_CHROUT
-        #SAVE_ARRAY zone_org_x_arr, ZONE_POP_MAX_COUNT
-        #SAVE_ARRAY zone_org_y_arr, ZONE_POP_MAX_COUNT
-        #SAVE_ARRAY zone_pop_lo_arr, ZONE_POP_MAX_COUNT
-        #SAVE_ARRAY zone_pop_hi_arr, ZONE_POP_MAX_COUNT
-        #SAVE_ARRAY zone_rand_arr, ZONE_POP_MAX_COUNT
-        ; Commercial
-        lda commercial_count
-        jsr KERNAL_CHROUT
-        #SAVE_ARRAY commercial_org_x_arr, ZONE_POP_MAX_COUNT
-        #SAVE_ARRAY commercial_org_y_arr, ZONE_POP_MAX_COUNT
-        #SAVE_ARRAY commercial_dev_lo_arr, ZONE_POP_MAX_COUNT
-        #SAVE_ARRAY commercial_dev_hi_arr, ZONE_POP_MAX_COUNT
-        #SAVE_ARRAY commercial_rand_arr, ZONE_POP_MAX_COUNT
-        ; Industrial
-        lda industrial_count
-        jsr KERNAL_CHROUT
-        #SAVE_ARRAY industrial_org_x_arr, ZONE_POP_MAX_COUNT
-        #SAVE_ARRAY industrial_org_y_arr, ZONE_POP_MAX_COUNT
-        #SAVE_ARRAY industrial_dev_lo_arr, ZONE_POP_MAX_COUNT
-        #SAVE_ARRAY industrial_dev_hi_arr, ZONE_POP_MAX_COUNT
-        #SAVE_ARRAY industrial_rand_arr, ZONE_POP_MAX_COUNT
-        ; Police
-        lda police_count
-        jsr KERNAL_CHROUT
-        #SAVE_ARRAY police_org_x_arr, ZONE_POP_MAX_COUNT
-        #SAVE_ARRAY police_org_y_arr, ZONE_POP_MAX_COUNT
-        ; Fire department
-        lda firestation_count
-        jsr KERNAL_CHROUT
-        #SAVE_ARRAY firestation_org_x_arr, ZONE_POP_MAX_COUNT
-        #SAVE_ARRAY firestation_org_y_arr, ZONE_POP_MAX_COUNT
-        ; --- tax rates + current year-to-date finance counters ---
-        lda finance_res_tax_rate
-        jsr KERNAL_CHROUT
-        lda finance_com_tax_rate
-        jsr KERNAL_CHROUT
-        #SAVE_ARRAY finance_ytd_res_base, 4
-        #SAVE_ARRAY finance_ytd_com_base, 4
-        #SAVE_ARRAY finance_ytd_transport_expense, 4
-        #SAVE_ARRAY finance_ytd_police_expense, 4
-        #SAVE_ARRAY finance_ytd_fire_expense, 4
-        #SAVE_ARRAY finance_ytd_park_expense, 4
+        ; --- body: registries, finance, clock (table-driven, odv_io_tab) ---
+        lda #0
+        jsr odv_io_body
         ; --- map (48000 bytes via chunked DMA -> CHROUT) ---
         lda #<MAP_IO_SIZE
         sta odv_remaining
@@ -809,7 +792,7 @@ _odv_save_ps:
 _odv_save_map_loop:
         lda odv_remaining
         ora odv_remaining+1
-        beq _odv_save_close
+        beq _odv_save_trailer
         lda odv_remaining+1
         beq _odv_save_partial
         lda #0
@@ -876,6 +859,9 @@ _odv_save_advance:
         sbc odv_chunk_size_hi
         sta odv_remaining+1
         bra _odv_save_map_loop
+_odv_save_trailer:
+        lda #0                            ; v8: scenario state + graph history
+        jsr odv_trailer_io
 _odv_save_close:
         lda #1
         jsr KERNAL_CLOSE
@@ -921,99 +907,60 @@ _odv_load_magic:
         inx
         cpx #7
         bne _odv_load_magic
-        ; Version: this development build only accepts the current v4 layout.
+        ; Version: v6 (current), v5 (no funding levels -- full funding) or
+        ; v4 (also no industrial tax rate -- default rate). Same body.
+        ldx #2
+-       lda #FINANCE_FUND_FULL
+        sta finance_fund_road,x
+        dex
+        bpl -
+        lda #DIFF_MEDIUM                  ; v4..v6: medium, random disasters on
+        sta game_difficulty
+        lda #1
+        sta disaster_auto
         lda odv_save_header+8
+        sta load_fixup                    ; ovr-sim2 upgrades pre-v7 airports
+        cmp #ODV_SAVE_VERSION+1
+        bcc +
+        jmp _odv_load_err_close           ; from a newer build
++       cmp #7                            ; v7+: difficulty, random disasters
+        bcc +
+        lda odv_save_header+13
+        cmp #DIFF_HARD+1
+        bcs +
+        sta game_difficulty
+        lda odv_save_header+14
+        and #1
+        sta disaster_auto
+        bra _odv_load_v6
++       lda odv_save_header+8
+        cmp #$06
+        beq _odv_load_v6
+        cmp #$05
+        beq _odv_load_v5
         cmp #$04
         bne _odv_load_err_close
-        ; --- funds ---
-        jsr KERNAL_CHRIN
-        sta funds
-        jsr KERNAL_CHRIN
-        sta funds+1
-        jsr KERNAL_CHRIN
-        sta funds+2
-        jsr KERNAL_CHRIN
-        sta funds+3
-        ; --- clock ---
-        jsr KERNAL_CHRIN
-        sta sim_month
-        jsr KERNAL_CHRIN
-        sta sim_year
-        jsr KERNAL_CHRIN
-        sta sim_year+1
-        ; --- plant origins ---
-        jsr KERNAL_CHRIN
-        sta plant_origin_count
-        ldx #0
-_odv_load_px:
-        jsr KERNAL_CHRIN
-        sta plant_origin_x,x
-        inx
-        cpx #PLANT_MAX
-        bne _odv_load_px
-        ldx #0
-_odv_load_py:
-        jsr KERNAL_CHRIN
-        sta plant_origin_y,x
-        inx
-        cpx #PLANT_MAX
-        bne _odv_load_py
-        ldx #0
-_odv_load_ps:
-        jsr KERNAL_CHRIN
-        sta plant_origin_struct,x
-        inx
-        cpx #PLANT_MAX
-        bne _odv_load_ps
-        ; --- plant ages + sim_speed + per-zone registries ---
-        #LOAD_ARRAY plant_origin_years_left, PLANT_MAX
-        jsr KERNAL_CHRIN
-        sta sim_speed
-        ; Residential
-        jsr KERNAL_CHRIN
-        sta zone_org_count
-        #LOAD_ARRAY zone_org_x_arr, ZONE_POP_MAX_COUNT
-        #LOAD_ARRAY zone_org_y_arr, ZONE_POP_MAX_COUNT
-        #LOAD_ARRAY zone_pop_lo_arr, ZONE_POP_MAX_COUNT
-        #LOAD_ARRAY zone_pop_hi_arr, ZONE_POP_MAX_COUNT
-        #LOAD_ARRAY zone_rand_arr, ZONE_POP_MAX_COUNT
-        ; Commercial
-        jsr KERNAL_CHRIN
-        sta commercial_count
-        #LOAD_ARRAY commercial_org_x_arr, ZONE_POP_MAX_COUNT
-        #LOAD_ARRAY commercial_org_y_arr, ZONE_POP_MAX_COUNT
-        #LOAD_ARRAY commercial_dev_lo_arr, ZONE_POP_MAX_COUNT
-        #LOAD_ARRAY commercial_dev_hi_arr, ZONE_POP_MAX_COUNT
-        #LOAD_ARRAY commercial_rand_arr, ZONE_POP_MAX_COUNT
-        ; Industrial
-        jsr KERNAL_CHRIN
-        sta industrial_count
-        #LOAD_ARRAY industrial_org_x_arr, ZONE_POP_MAX_COUNT
-        #LOAD_ARRAY industrial_org_y_arr, ZONE_POP_MAX_COUNT
-        #LOAD_ARRAY industrial_dev_lo_arr, ZONE_POP_MAX_COUNT
-        #LOAD_ARRAY industrial_dev_hi_arr, ZONE_POP_MAX_COUNT
-        #LOAD_ARRAY industrial_rand_arr, ZONE_POP_MAX_COUNT
-        ; Police
-        jsr KERNAL_CHRIN
-        sta police_count
-        #LOAD_ARRAY police_org_x_arr, ZONE_POP_MAX_COUNT
-        #LOAD_ARRAY police_org_y_arr, ZONE_POP_MAX_COUNT
-        ; Fire department
-        jsr KERNAL_CHRIN
-        sta firestation_count
-        #LOAD_ARRAY firestation_org_x_arr, ZONE_POP_MAX_COUNT
-        #LOAD_ARRAY firestation_org_y_arr, ZONE_POP_MAX_COUNT
-        ; --- finance tax rates + year-to-date counters ---
-        jsr KERNAL_CHRIN
-        sta finance_res_tax_rate
-        jsr KERNAL_CHRIN
-        sta finance_com_tax_rate
-        #LOAD_ARRAY finance_ytd_res_base, 4
-        #LOAD_ARRAY finance_ytd_com_base, 4
-        #LOAD_ARRAY finance_ytd_transport_expense, 4
-        #LOAD_ARRAY finance_ytd_police_expense, 4
-        #LOAD_ARRAY finance_ytd_fire_expense, 4
-        #LOAD_ARRAY finance_ytd_park_expense, 4
+        lda #FINANCE_TAX_RATE_DEFAULT
+        bra _odv_load_ind_rate
+_odv_load_v6:
+        ldx #2
+-       lda odv_save_header+10,x
+        cmp #FINANCE_FUND_FULL+1
+        bcc +
+        lda #FINANCE_FUND_FULL
++       sta finance_fund_road,x
+        dex
+        bpl -
+_odv_load_v5:
+        lda odv_save_header+9
+        cmp #FINANCE_TAX_RATE_MAX+1
+        bcc _odv_load_ind_rate
+        lda #FINANCE_TAX_RATE_MAX
+_odv_load_ind_rate:
+        sta finance_ind_tax_rate
+        ; --- body (same table as the save) ---
+        lda #1
+        jsr odv_io_body
         ; --- map (48000 bytes via CHRIN -> chunk_buf -> DMA to Attic) ---
         lda #<MAP_IO_SIZE
         sta odv_remaining
@@ -1025,7 +972,7 @@ _odv_load_ps:
 _odv_load_map_loop:
         lda odv_remaining
         ora odv_remaining+1
-        beq _odv_load_ok_close
+        beq _odv_load_trailer
         lda odv_remaining+1
         beq _odv_load_partial
         lda #0
@@ -1091,6 +1038,21 @@ _odv_load_dma:
         sbc odv_chunk_size_hi
         sta odv_remaining+1
         bra _odv_load_map_loop
+_odv_load_trailer:
+        lda #0                            ; older files: free play, fresh history
+        ldx #SCN_STATE_BYTES-1
+-       sta scn_state,x
+        dex
+        bpl -
+        lda #SIM_RESET_SIM | SIM_RESET_SIM2
+        sta odv_reset_bits
+        lda odv_save_header+8
+        cmp #8
+        bcc _odv_load_ok_close
+        lda #1
+        jsr odv_trailer_io
+        lda #SIM_RESET_SIM                ; keep the history we just loaded
+        sta odv_reset_bits
 _odv_load_ok_close:
         lda #1
         jsr KERNAL_CLOSE
@@ -1098,6 +1060,10 @@ _odv_load_ok_close:
         ; Re-sum the total population from the freshly-loaded zone_pop_*
         ; arrays and flag the readout so the next frame redraws it.
         jsr population_recompute_total
+        lda odv_reset_bits                ; fresh disaster lists (+ history pre-v8)
+        sta sim_reset_req
+        lda #0
+        sta month_phase              ; drop any half-done month end
         lda #1
         sta pop_display_dirty
         ; The traffic-level array in Attic still contains the previous
@@ -1112,6 +1078,13 @@ _odv_load_ok_close:
         sta clock_dirty
         jsr power_mark_dirty
         jsr render_mark_view_dirty
+        ; Rebuild power, the land-value / crime / pollution layers and the
+        ; R/C/I meter now, instead of showing the previous city's demand
+        ; until the next month tick.
+        jsr power_flush_if_dirty
+        jsr landvalue_recompute
+        jsr demand_compute
+        jsr eval_year_end                 ; net migration counts from the load
         lda #0                            ; success
         rts
 _odv_load_err_close:
@@ -1434,7 +1407,7 @@ _odv_doc_stamp:
 odv_set_uniform_geometry:
         lda #20
         sta popup_w
-        lda #9
+        lda #11
         sta popup_h
         lda #10
         sta popup_l
@@ -1617,6 +1590,10 @@ odv_label_cancel:
         .byte UI_TEXT_C, UI_TEXT_A, UI_TEXT_N, UI_TEXT_C, UI_TEXT_E, UI_TEXT_L
 odv_label_cancel_len = * - odv_label_cancel
 
+odv_label_new_city:
+        .byte UI_TEXT_N, UI_TEXT_E, UI_TEXT_W, UI_TILE_PANEL, UI_TEXT_C, UI_TEXT_I, UI_TEXT_T, UI_TEXT_Y
+odv_label_new_city_len = * - odv_label_new_city
+
 ; "FILE EXISTS." / "REPLACE?"  (UI_TILE_PANEL = visual space, see labels above)
 odv_msg_exists:
         .byte UI_TEXT_F, UI_TEXT_I, UI_TEXT_L, UI_TEXT_E, UI_TILE_PANEL, UI_TEXT_E, UI_TEXT_X, UI_TEXT_I, UI_TEXT_S, UI_TEXT_T, UI_TEXT_S, UI_TEXT_DOT
@@ -1639,9 +1616,218 @@ odv_msg_load_err:
         .byte UI_TEXT_L, UI_TEXT_O, UI_TEXT_A, UI_TEXT_D, UI_TILE_PANEL, UI_TEXT_E, UI_TEXT_R, UI_TEXT_R, UI_TEXT_O, UI_TEXT_R
 odv_msg_load_err_len = * - odv_msg_load_err
 
-; 16-byte save file header. Version byte is at offset 8; only $04 is accepted.
+; 16-byte save file header. Version byte is at offset 8 ($06 written, $04..$06
+; accepted); offset 9 holds the industrial tax rate and 10..12 the road /
+; police / fire funding (patched before saving).
+
+;---------------------------------------------------------------------------------------
+; Save-file body (between the header and the map), one entry per field:
+; .word address, .byte length. Shared by save (A = 0, CHROUT) and load
+; (A = 1, CHRIN) so the two can never drift apart.
+;---------------------------------------------------------------------------------------
+IO .macro addr, len
+        .word \addr
+        .byte \len
+.endmacro
+odv_io_tab:
+        #IO funds, 4
+        #IO sim_month, 1
+        #IO sim_year, 2
+        #IO plant_origin_count, 1
+        #IO plant_origin_x, PLANT_MAX
+        #IO plant_origin_y, PLANT_MAX
+        #IO plant_origin_struct, PLANT_MAX
+        #IO plant_origin_years_left, PLANT_MAX
+        #IO sim_speed, 1
+        #IO zone_org_count, 1
+        #IO zone_org_x_arr, ZONE_POP_MAX_COUNT
+        #IO zone_org_y_arr, ZONE_POP_MAX_COUNT
+        #IO zone_pop_lo_arr, ZONE_POP_MAX_COUNT
+        #IO zone_pop_hi_arr, ZONE_POP_MAX_COUNT
+        #IO zone_rand_arr, ZONE_POP_MAX_COUNT
+        #IO commercial_count, 1
+        #IO commercial_org_x_arr, ZONE_POP_MAX_COUNT
+        #IO commercial_org_y_arr, ZONE_POP_MAX_COUNT
+        #IO commercial_dev_lo_arr, ZONE_POP_MAX_COUNT
+        #IO commercial_dev_hi_arr, ZONE_POP_MAX_COUNT
+        #IO commercial_rand_arr, ZONE_POP_MAX_COUNT
+        #IO industrial_count, 1
+        #IO industrial_org_x_arr, ZONE_POP_MAX_COUNT
+        #IO industrial_org_y_arr, ZONE_POP_MAX_COUNT
+        #IO industrial_dev_lo_arr, ZONE_POP_MAX_COUNT
+        #IO industrial_dev_hi_arr, ZONE_POP_MAX_COUNT
+        #IO industrial_rand_arr, ZONE_POP_MAX_COUNT
+        #IO police_count, 1
+        #IO police_org_x_arr, ZONE_POP_MAX_COUNT
+        #IO police_org_y_arr, ZONE_POP_MAX_COUNT
+        #IO firestation_count, 1
+        #IO firestation_org_x_arr, ZONE_POP_MAX_COUNT
+        #IO firestation_org_y_arr, ZONE_POP_MAX_COUNT
+        #IO finance_res_tax_rate, 1
+        #IO finance_com_tax_rate, 1
+        #IO finance_ytd_res_base, 4
+        #IO finance_ytd_com_base, 4
+        #IO finance_ytd_transport_expense, 4
+        #IO finance_ytd_police_expense, 4
+        #IO finance_ytd_fire_expense, 4
+        #IO finance_ytd_park_expense, 4
+        .byte 0, 0, 0
+
+; A = 0: write every odv_io_tab field with CHROUT; A = 1: read them with CHRIN.
+odv_io_body:
+        sta odv_io_mode
+        lda #0
+        sta odv_io_i
+_oib_next:
+        ldy odv_io_i
+        lda odv_io_tab+2,y
+        beq _oib_done
+        sta odv_io_len
+        lda odv_io_tab,y
+        sta _oib_ld+1
+        sta _oib_st+1
+        lda odv_io_tab+1,y
+        sta _oib_ld+2
+        sta _oib_st+2
+        iny
+        iny
+        iny
+        sty odv_io_i
+        ldx #0
+_oib_byte:
+        lda odv_io_mode
+        bne _oib_load
+_oib_ld:
+        lda $FFFF,x
+        jsr KERNAL_CHROUT
+        bra _oib_adv
+_oib_load:
+        jsr KERNAL_CHRIN
+_oib_st:
+        sta $FFFF,x
+_oib_adv:
+        inx
+        cpx odv_io_len
+        bne _oib_byte
+        bra _oib_next
+_oib_done:
+        rts
+odv_io_mode:    .byte 0
+odv_io_i:       .byte 0
+odv_io_len:     .byte 0
+
+;---------------------------------------------------------------------------------------
+; v8 trailer after the map: SCN_STATE_BYTES of scenario state, then the graph
+; history (HIST_BYTES) straight from/to ovr-sim2's Attic slot. A = 0 save
+; (CHROUT), 1 load (CHRIN).
+;---------------------------------------------------------------------------------------
+ODV_HIST_ATTIC = ATTIC_OVR_SIM2_ADDR + SIM2_HIST_ADDR - OVR_WINDOW_ADDR
+odv_trailer_io:
+        sta odv_tr_mode
+        ldx #0
+_odv_tr_scn:
+        lda odv_tr_mode
+        bne +
+        lda scn_state,x
+        jsr KERNAL_CHROUT
+        bra ++
++       jsr KERNAL_CHRIN
+        sta scn_state,x
++       inx
+        cpx #SCN_STATE_BYTES
+        bne _odv_tr_scn
+        lda #<HIST_BYTES
+        sta odv_remaining
+        lda #>HIST_BYTES
+        sta odv_remaining+1
+        lda #<ODV_HIST_ATTIC
+        sta odv_chunk_off
+        lda #>ODV_HIST_ATTIC
+        sta odv_chunk_off+1
+_odv_tr_loop:
+        ldy #1                            ; full chunk: 256 (size_lo 0)
+        lda #0
+        ldx odv_remaining+1
+        bne +
+        ldy #0
+        lda odv_remaining
+        bne +
+        rts
++       sta odv_chunk_size_lo
+        sty odv_chunk_size_hi
+        sta odv_dma_size
+        sty odv_dma_size+1
+        lda odv_tr_mode
+        bne _odv_tr_rd
+        jsr odv_tr_dma_from_attic
+        ldx #0
+-       lda odv_chunk_buf,x
+        jsr KERNAL_CHROUT
+        inx
+        cpx odv_chunk_size_lo
+        bne -
+        bra _odv_tr_adv
+_odv_tr_rd:
+        ldx #0
+-       jsr KERNAL_CHRIN
+        sta odv_chunk_buf,x
+        inx
+        cpx odv_chunk_size_lo
+        bne -
+        lda #<odv_chunk_buf
+        sta odv_dma_src
+        lda #>odv_chunk_buf
+        sta odv_dma_src+1
+        lda #0
+        sta odv_dma_src_bank
+        sta odv_dma_src_mb
+        sta odv_dma_dst_bank
+        lda odv_chunk_off
+        sta odv_dma_dst
+        lda odv_chunk_off+1
+        sta odv_dma_dst+1
+        lda #ATTIC_OVR_SIM2_MB
+        sta odv_dma_dst_mb
+        jsr odv_dma_run
+_odv_tr_adv:
+        clc
+        lda odv_chunk_off
+        adc odv_chunk_size_lo
+        sta odv_chunk_off
+        lda odv_chunk_off+1
+        adc odv_chunk_size_hi
+        sta odv_chunk_off+1
+        sec
+        lda odv_remaining
+        sbc odv_chunk_size_lo
+        sta odv_remaining
+        lda odv_remaining+1
+        sbc odv_chunk_size_hi
+        sta odv_remaining+1
+        bra _odv_tr_loop
+odv_tr_dma_from_attic:
+        lda odv_chunk_off
+        sta odv_dma_src
+        lda odv_chunk_off+1
+        sta odv_dma_src+1
+        lda #0
+        sta odv_dma_src_bank
+        sta odv_dma_dst_bank
+        sta odv_dma_dst_mb
+        lda #ATTIC_OVR_SIM2_MB
+        sta odv_dma_src_mb
+        lda #<odv_chunk_buf
+        sta odv_dma_dst
+        lda #>odv_chunk_buf
+        sta odv_dma_dst+1
+        jmp odv_dma_run
+odv_tr_mode:    .byte 0
+odv_reset_bits: .byte 0
+
+ODV_SAVE_VERSION = SAVE_VERSION     ; 9: 8x8 airport (v8 trailer layout unchanged)
 odv_save_header:
-        .byte $4D, $45, $47, $41, $53, $49, $4D, $00, $04, $00, $00, $00, $00, $00, $00, $00
+        .byte $4D, $45, $47, $41, $53, $49, $4D, $00, ODV_SAVE_VERSION, FINANCE_TAX_RATE_DEFAULT
+        .byte FINANCE_FUND_FULL, FINANCE_FUND_FULL, FINANCE_FUND_FULL, DIFF_MEDIUM, $01, $00
 
 odv_magic_expected:
         .byte $4D, $45, $47, $41, $53, $49, $4D

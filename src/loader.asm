@@ -4,7 +4,7 @@
 ; Built as its own PRG. BASIC SYS bootstraps INTO HERE, not into mega-simcity.prg
 ; directly. Job:
 ;   1. KERNAL_LOAD every disk asset (tileset, uitiles, ovr-disk, ovr-inspect,
-;      ovr-budget, ovr-disaster) into its Attic slot.
+;      ovr-budget, ovr-disaster, ovr-eval) into its Attic slot.
 ;   2. Init the palette and DMA every char bitmap into char RAM. Display mode
 ;      is left at the C65 BASIC default; main owns display-state changes.
 ;   3. Hop to a tail trampoline parked at TRAMP_DEST ($1600) that KERNAL_LOADs
@@ -72,6 +72,9 @@ loader_entry:
         jsr boot_load_ovr_inspect            ; -> ATTIC_OVR_INSPECTOR_*
         jsr boot_load_ovr_budget             ; -> ATTIC_OVR_BUDGET_*
         jsr boot_load_ovr_disaster           ; -> ATTIC_OVR_DISASTER_*
+        jsr boot_load_ovr_eval               ; -> ATTIC_OVR_EVAL_*
+        jsr boot_load_ovr_sim                ; -> ATTIC_OVR_SIM_* + ATTIC_OVR_MMAP_*
+        jsr boot_load_ovr_stage4             ; -> ovr-sim2 / ovr-graph / ovr-newcity
 
         ; --- Stage 2: char RAM ---------------------------------------------------------
         ; Display mode stays at the C65 BASIC default (text). Palette writes
@@ -85,6 +88,8 @@ loader_entry:
         jsr tiles_init_palette
         jsr tiles_load
         jsr ui_load
+        jsr boot_load_buildings              ; stadium/seaport art -> char RAM
+        jsr boot_load_airport                ; 16x16 airport art + cursor -> bank 5
 
         ; --- Stage 3: hand off to the tail trampoline ---------------------------------
         ; The next step KERNAL_LOADs mega-simcity.prg over us at $2001, which

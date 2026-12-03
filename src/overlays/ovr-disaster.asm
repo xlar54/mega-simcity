@@ -4,7 +4,9 @@
 ; Loaded from Attic by disaster_invoke from the top-strip fire button. The
 ; overlay opens a compact modal popup, installs a body-click hook inside the
 ; shared $A000 window, and returns to the main loop. The selected value itself
-; lives in resident main memory as disaster_selected.
+; lives in resident main memory as disaster_selected. OK hands the pick to the
+; simulation (disaster_pending; overlays/ovr-sim.asm starts it on its next
+; tick once the popup is closed) and clears the checkbox for next time.
 ;=======================================================================================
 
         .cpu "45gs02"
@@ -13,10 +15,11 @@
         * = OVR_WINDOW_ADDR
 
 DISASTER_POPUP_W        = 16
-DISASTER_POPUP_H        = 11
+DISASTER_POPUP_H        = 13
 DISASTER_POPUP_L        = (VIEW_COLS - DISASTER_POPUP_W) / 2
 DISASTER_POPUP_T        = (VIEW_ROWS - DISASTER_POPUP_H) / 2
-DISASTER_ROW_COUNT      = 6
+DISASTER_ROW_COUNT      = 8         ; 7 disasters + the RANDOM toggle
+DISASTER_PICK_COUNT     = 7
 DISASTER_ROW_TOP_LOCAL  = 2
 DISASTER_CHECKBOX_COL_LOCAL = 2
 DISASTER_LABEL_COL_LOCAL = 4
@@ -35,6 +38,10 @@ ovr_disaster_main:
         sta popup_body_click_hook
         lda #>disaster_body_click
         sta popup_body_click_hook+1
+        lda #<disaster_ok_click
+        sta popup_ok_click_hook
+        lda #>disaster_ok_click
+        sta popup_ok_click_hook+1
 
         lda #<str_disaster_title
         ldx #>str_disaster_title
@@ -42,6 +49,14 @@ ovr_disaster_main:
         jsr overlay_open
         jsr disaster_render_rows
         rts
+
+disaster_ok_click:
+        jsr audio_click
+        lda disaster_selected
+        sta disaster_pending
+        lda #DISASTER_NONE
+        sta disaster_selected
+        jmp overlay_close
 
 ;---------------------------------------------------------------------------------------
 ; Render rows
@@ -65,8 +80,14 @@ disaster_render_one_row:
         stx disaster_option_id
 
         lda disaster_selected
-        cmp disaster_option_id
+        cpx #DISASTER_PICK_COUNT + 1
+        bne +
+        lda disaster_auto           ; last row: random disasters on / off
+        beq _dror_empty
+        bra _dror_checked
++       cmp disaster_option_id
         beq _dror_checked
+_dror_empty:
         lda #<CHECKBOX_EMPTY_CHAR
         sta disaster_box_lo
         lda #>CHECKBOX_EMPTY_CHAR
@@ -163,7 +184,13 @@ disaster_body_click:
         bcs _dbc_done
 
         ldx disaster_clicked_row
-        inx
+        cpx #DISASTER_PICK_COUNT
+        bne +
+        lda disaster_auto           ; RANDOM row: toggle, keep the pick
+        eor #1
+        sta disaster_auto
+        bra _dbc_changed
++       inx
         stx disaster_option_id
         lda disaster_selected
         cmp disaster_option_id
@@ -211,15 +238,26 @@ str_disaster_monster:
         .byte UI_TEXT_M, UI_TEXT_O, UI_TEXT_N, UI_TEXT_S, UI_TEXT_T, UI_TEXT_E, UI_TEXT_R
 STR_DISASTER_MONSTER_LEN = * - str_disaster_monster
 
+str_disaster_meltdown:
+        .byte UI_TEXT_M, UI_TEXT_E, UI_TEXT_L, UI_TEXT_T, UI_TEXT_D, UI_TEXT_O, UI_TEXT_W, UI_TEXT_N
+STR_DISASTER_MELTDOWN_LEN = * - str_disaster_meltdown
+
+str_disaster_random:
+        .byte UI_TEXT_R, UI_TEXT_A, UI_TEXT_N, UI_TEXT_D, UI_TEXT_O, UI_TEXT_M
+STR_DISASTER_RANDOM_LEN = * - str_disaster_random
+
 disaster_label_lo:
         .byte <str_disaster_fire, <str_disaster_tornado, <str_disaster_earthquake
         .byte <str_disaster_flood, <str_disaster_riot, <str_disaster_monster
+        .byte <str_disaster_meltdown, <str_disaster_random
 disaster_label_hi:
         .byte >str_disaster_fire, >str_disaster_tornado, >str_disaster_earthquake
         .byte >str_disaster_flood, >str_disaster_riot, >str_disaster_monster
+        .byte >str_disaster_meltdown, >str_disaster_random
 disaster_label_len:
         .byte STR_DISASTER_FIRE_LEN, STR_DISASTER_TORNADO_LEN, STR_DISASTER_EARTHQUAKE_LEN
         .byte STR_DISASTER_FLOOD_LEN, STR_DISASTER_RIOT_LEN, STR_DISASTER_MONSTER_LEN
+        .byte STR_DISASTER_MELTDOWN_LEN, STR_DISASTER_RANDOM_LEN
 
 ;---------------------------------------------------------------------------------------
 ; Scratch

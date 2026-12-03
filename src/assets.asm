@@ -95,6 +95,111 @@ ovr_disaster_name:
         .text "ovr-disaster"
 ovr_disaster_name_end:
 
+boot_load_ovr_eval:
+        #LOAD_ASSET ovr_eval_name, ovr_eval_name_end - ovr_eval_name, OVR_ASSET_SIZE, ATTIC_OVR_EVAL_MB, ATTIC_OVR_EVAL_ADDR, ATTIC_OVR_EVAL_BANK
+        rts
+
+ovr_eval_name:
+        .text "ovr-eval"
+ovr_eval_name_end:
+
+boot_load_ovr_sim:
+        #LOAD_ASSET ovr_sim_name, ovr_sim_name_end - ovr_sim_name, OVR_ASSET_SIZE, ATTIC_OVR_SIM_MB, ATTIC_OVR_SIM_ADDR, ATTIC_OVR_SIM_BANK
+        #LOAD_ASSET ovr_mmap_name, ovr_mmap_name_end - ovr_mmap_name, OVR_ASSET_SIZE, ATTIC_OVR_MMAP_MB, ATTIC_OVR_MMAP_ADDR, ATTIC_OVR_MMAP_BANK
+        rts
+
+ovr_sim_name:
+        .text "ovr-sim"
+ovr_sim_name_end:
+ovr_mmap_name:
+        .text "ovr-mmap"
+ovr_mmap_name_end:
+
+boot_load_ovr_stage4:
+        #LOAD_ASSET ovr_sim2_name, ovr_sim2_name_end - ovr_sim2_name, OVR_ASSET_SIZE, ATTIC_OVR_SIM2_MB, ATTIC_OVR_SIM2_ADDR, 0
+        #LOAD_ASSET ovr_graph_name, ovr_graph_name_end - ovr_graph_name, OVR_ASSET_SIZE, ATTIC_OVR_GRAPH_MB, ATTIC_OVR_GRAPH_ADDR, 0
+        #LOAD_ASSET ovr_newcity_name, ovr_newcity_name_end - ovr_newcity_name, OVR_ASSET_SIZE, ATTIC_OVR_NEWCITY_MB, ATTIC_OVR_NEWCITY_ADDR, 0
+        #LOAD_ASSET ovr_scen_name, ovr_scen_name_end - ovr_scen_name, OVR_ASSET_SIZE, ATTIC_OVR_SCEN_MB, ATTIC_OVR_SCEN_ADDR, 0
+        rts
+ovr_scen_name:
+        .text "ovr-scenario"
+ovr_scen_name_end:
+
+ovr_sim2_name:
+        .text "ovr-sim2"
+ovr_sim2_name_end:
+ovr_graph_name:
+        .text "ovr-graph"
+ovr_graph_name_end:
+ovr_newcity_name:
+        .text "ovr-newcity"
+ovr_newcity_name_end:
+
+; Stadium / seaport / airport map art: KERNAL_LOAD into the bank-5 stage, then
+; one DMA straight into char RAM at BLDG_CHAR_BASE (no Attic copy -- nothing
+; reloads these chars at runtime).
+boot_load_buildings:
+-       lda #TILESET_STAGE_BANK
+        ldx #$00
+        jsr KERNAL_SETBNK
+        lda #0
+        ldx #8
+        ldy #0
+        jsr KERNAL_SETLFS
+        lda #bldg_name_end - bldg_name
+        ldx #<bldg_name
+        ldy #>bldg_name
+        jsr KERNAL_SETNAM
+        lda #$40
+        ldx #<TILESET_STAGE_ADDR
+        ldy #>TILESET_STAGE_ADDR
+        jsr KERNAL_LOAD
+        bcs -
+        lda #$00
+        sta $D707
+        .byte $80, $00
+        .byte $81, $00
+        .byte $00
+        .byte $00
+        .word BLDG_CHAR_COUNT * 64
+        .word TILESET_STAGE_ADDR + 2
+        .byte TILESET_STAGE_BANK
+        .word <>(CHAR_DATA + BLDG_CHAR_BASE * 64)
+        .byte `(CHAR_DATA + BLDG_CHAR_BASE * 64)
+        .byte $00
+        .word $0000
+        rts
+
+bldg_name:
+        .text "bldgart"
+bldg_name_end:
+
+; 16x16 airport art (stage 6): KERNAL_LOAD raw straight into bank 5 at
+; AIRPORT_ASSET_ADDR (the 2-byte PRG header lands just below it). Runs last,
+; after every load that uses the bank-5 stage below it.
+boot_load_airport:
+-       lda #`AIRPORT_ASSET_ADDR
+        ldx #$00
+        jsr KERNAL_SETBNK
+        lda #0
+        ldx #8
+        ldy #0
+        jsr KERNAL_SETLFS
+        lda #airport_name_end - airport_name
+        ldx #<airport_name
+        ldy #>airport_name
+        jsr KERNAL_SETNAM
+        lda #$40
+        ldx #<(AIRPORT_ASSET_ADDR - 2)
+        ldy #>(AIRPORT_ASSET_ADDR - 2)
+        jsr KERNAL_LOAD
+        bcs -
+        rts
+
+airport_name:
+        .text "airport"
+airport_name_end:
+
 ;---------------------------------------------------------------------------------------
 ; Palette (shared by both tilesets)
 ;

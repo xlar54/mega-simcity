@@ -125,6 +125,15 @@ POP_COL_H     = 35
 POP_COL_TE    = 36
 POP_COL_U     = 37
 
+; Saturating +1 on a news.asm problem counter (zones failing a growth gate).
+NEWS_GATE_COUNT .macro counter
+        lda \counter
+        cmp #$FF
+        beq +
+        inc \counter
++
+.endmacro
+
 ;---------------------------------------------------------------------------------------
 ; Public API
 ;---------------------------------------------------------------------------------------
@@ -428,20 +437,12 @@ _pui_next:
 ; Called from clock_tick on month rollover. For each registered zone, if
 ; powered + has-jobs + road-adjacent, add POP_GROWTH_PER_MONTH (clamped).
 ; Re-sum the total at the end and mark display dirty.
-population_monthly_tick:
-        ; Pre-compute the global "any jobs?" flag once -- cheaper than per zone.
-        lda commercial_count
-        ora industrial_count
-        sta pop_has_jobs_cache         ; 0 = no jobs, nonzero = jobs exist
-
-        ; Refresh the per-cell traffic snapshot once before any zone passes
-        ; consume it. ~2300 cells x (R+C+I origins) of cheap Manhattan
-        ; distance -- the heaviest job in the monthly tick but still
-        ; comfortably under a frame at 40 MHz.
-        jsr traffic_recompute
-
+; Residential pass of the month end (clock.asm runs traffic, land value and
+; demand as earlier steps; pop_has_jobs_cache is set with the traffic step).
+population_res_tick:
         ldx #0
 _pmt_loop:
+        jsr mouse_latch
         cpx zone_org_count
         bcs _pmt_sum
         stx pop_tmp_idx
@@ -451,14 +452,14 @@ _pmt_loop:
         sta pop_tmp_cy
 
         jsr is_zone_powered_at_tmp
-        bcc _pmt_next
+        bcc _pmt_unpowered
         lda pop_has_jobs_cache
         beq _pmt_next
         ; compute_road_side_mask both gates ("no road -> no growth", via carry)
         ; AND leaves the 4-bit mask in zad_road_mask for the per-cell evolution
         ; in zone_apply_development_state to read.
         jsr compute_road_side_mask
-        bcc _pmt_next
+        bcc _pmt_noroad
         ; Distance to nearest workplace. Closer R zones develop faster (lower
         ; threshold contribution) AND more (high-threshold cells like the
         ; center stay below ZONE_POP_MAX). Far zones effectively never grow
@@ -476,6 +477,12 @@ _pmt_loop:
 
         ldx pop_tmp_idx
         jsr zone_grow_x
+        bra _pmt_next
+_pmt_unpowered:
+        #NEWS_GATE_COUNT news_unpowered
+        bra _pmt_next
+_pmt_noroad:
+        #NEWS_GATE_COUNT news_noroad
 _pmt_next:
         ldx pop_tmp_idx
         inx
@@ -484,14 +491,14 @@ _pmt_sum:
         jsr population_recompute_total
         lda #1
         sta pop_display_dirty
-        ; Now do the industrial pass. I zones grow on the same gate (powered
-        ; + road) but with no distance / pollution checks -- a factory doesn't
-        ; care whether it's near homes, only whether trucks can reach it.
-        jmp industrial_monthly_tick
+        ; The industrial pass is the next month-end step. I zones grow on the
+        ; same gate (powered + road) but with no distance / pollution checks.
+        rts
 
 industrial_monthly_tick:
         ldx #0
 _imt_loop:
+        jsr mouse_latch
         cpx industrial_count
         bcs _imt_done
         stx pop_tmp_idx
@@ -501,9 +508,9 @@ _imt_loop:
         sta pop_tmp_cy
 
         jsr is_zone_powered_at_tmp
-        bcc _imt_next
+        bcc _imt_unpowered
         jsr compute_road_side_mask     ; gates AND populates zad_road_mask
-        bcc _imt_next
+        bcc _imt_noroad
         ; Emergency-services bonus applies to industrial zones too -- a fire
         ; HQ near a factory district speeds factory build-out.
         jsr count_nearby_emergency_at_tmp
@@ -511,12 +518,18 @@ _imt_loop:
 
         ldx pop_tmp_idx
         jsr industrial_grow_x
+        bra _imt_next
+_imt_unpowered:
+        #NEWS_GATE_COUNT news_unpowered
+        bra _imt_next
+_imt_noroad:
+        #NEWS_GATE_COUNT news_noroad
 _imt_next:
         ldx pop_tmp_idx
         inx
         bra _imt_loop
 _imt_done:
-        jmp commercial_monthly_tick
+        rts                             ; commercial is the next month-end step
 
 ; Grow industrial zone X by IND_GROWTH_PER_MONTH (clamped at IND_DEV_MAX),
 ; then apply the per-cell development pass against the new dev level.
@@ -528,12 +541,17 @@ industrial_grow_x:
         lda zad_zone_traffic
         cmp #TRAFFIC_DECAY_LEVEL+1
         bcs _ig_decay
+        lda #IND_GROWTH_PER_MONTH
+        ldy #ZONE_KIND_IND
+        jsr lv_growth_scale         ; crime / demand (landvalue.asm); industry pays no tax yet
+        bcs _ig_decay
+        sta pop_tmp
         clc
         lda industrial_dev_lo_arr,x
-        adc #<IND_GROWTH_PER_MONTH
+        adc pop_tmp
         sta pop_tmp
         lda industrial_dev_hi_arr,x
-        adc #>IND_GROWTH_PER_MONTH
+        adc #0
         sta pop_tmp+1
         ; Cap at IND_DEV_MAX
         lda pop_tmp+1
@@ -890,6 +908,9 @@ zone_grow_x:
         lda #POP_GROWTH_PER_MONTH
         ldy finance_res_tax_rate
         jsr tax_adjust_growth_amount
+        ldy #ZONE_KIND_RES
+        jsr lv_growth_scale         ; land value / crime / pollution / demand (landvalue.asm)
+        bcs _zg_decay
         sta pop_tax_growth_amount
         clc
         lda zone_pop_lo_arr,x
@@ -1398,6 +1419,7 @@ commercial_monthly_tick:
 _cmt_pop_ok:
         ldx #0
 _cmt_loop:
+        jsr mouse_latch
         cpx commercial_count
         bcs _cmt_done
         stx pop_tmp_idx
@@ -1407,14 +1429,20 @@ _cmt_loop:
         sta pop_tmp_cy
 
         jsr is_zone_powered_at_tmp
-        bcc _cmt_next
+        bcc _cmt_unpowered
         jsr compute_road_side_mask
-        bcc _cmt_next
+        bcc _cmt_noroad
 
         jsr compute_commercial_distance_and_emergency
         jsr count_zone_traffic_at_tmp
         ldx pop_tmp_idx
         jsr commercial_grow_x
+        bra _cmt_next
+_cmt_unpowered:
+        #NEWS_GATE_COUNT news_unpowered
+        bra _cmt_next
+_cmt_noroad:
+        #NEWS_GATE_COUNT news_noroad
 _cmt_next:
         ldx pop_tmp_idx
         inx
@@ -1433,6 +1461,9 @@ commercial_grow_x:
         lda #COM_GROWTH_PER_MONTH
         ldy finance_com_tax_rate
         jsr tax_adjust_growth_amount
+        ldy #ZONE_KIND_COM
+        jsr lv_growth_scale         ; land value / crime / demand (landvalue.asm)
+        bcs _cg_decay
         sta pop_tax_growth_amount
         clc
         lda commercial_dev_lo_arr,x
@@ -1616,23 +1647,24 @@ _ti_col:
 ; per-zone passes run, so zad_zone_traffic reads a fresh snapshot.
 traffic_recompute:
         lda #0
+        ldx #CELL_ROWS
+; A = first row, X = number of rows. Walks MAP_PTR linearly through the
+; band (the traffic array has the same layout 4 MB higher, so the write just
+; flips MAP_PTR's bank byte); only road cells pay for the origin scoring.
+traffic_recompute_rows:
+        stx ctr_rows
         sta ctr_y
-_trr_row:
+        sta city_ptr_y
         lda #0
         sta ctr_x
-_trr_col:
-        ; Read the map cell value.
-        lda ctr_x
         sta city_ptr_x
-        sta pop_tmp_cx              ; cdw_distance_only reads pop_tmp_c*
-        lda ctr_y
-        sta city_ptr_y
-        sta pop_tmp_cy
-        jsr city_cell_ptr            ; MAP_PTR -> map cell
-        ldz #0
+        jsr city_cell_ptr            ; MAP_PTR -> first cell of the band
+_trr_cell:
+        lda ctr_x
+        bne +
+        jsr mouse_latch             ; once per row
++       ldz #0
         lda [MAP_PTR],z
-        ; Is it a road? (ROAD_CELL_FIRST..LAST, includes H/V/curves/T/4way/
-        ; bridges/*_POWER -- anything cars could drive on.)
         cmp #ROAD_CELL_FIRST
         bcc _trr_no_road
         cmp #ROAD_CELL_LAST+1
@@ -1640,34 +1672,51 @@ _trr_col:
         ; Score this road cell against R, C, I origins. Each origin within
         ; TRAFFIC_RADIUS Manhattan cells contributes +1; clamp at
         ; TRAFFIC_LEVEL_MAX so the renderer's 4-position threshold works.
+        ldx #3
+-       lda MAP_PTR,x
+        sta ctr_ptr_save,x
+        dex
+        bpl -
+        lda ctr_x
+        sta pop_tmp_cx              ; cdw_distance_only reads pop_tmp_c*
+        lda ctr_y
+        sta pop_tmp_cy
         lda #0
         sta ctr_level
         jsr ctr_score_residential
         jsr ctr_score_commercial
         jsr ctr_score_industrial
+        ldx #3
+-       lda ctr_ptr_save,x
+        sta MAP_PTR,x
+        dex
+        bpl -
         lda ctr_level
         cmp #TRAFFIC_LEVEL_MAX+1
-        bcc _trr_have_level
+        bcc _trr_write
         lda #TRAFFIC_LEVEL_MAX
-_trr_have_level:
         bra _trr_write
 _trr_no_road:
         lda #0
 _trr_write:
-        pha
-        ; MAP_PTR currently points at the MAP cell. Re-derive for traffic.
-        jsr traffic_ptr_into_map
-        pla
         ldz #0
+        ldx #`ATTIC_TRAFFIC_PHYS
+        stx MAP_PTR+2
         sta [MAP_PTR],z
+        ldx #`ATTIC_MAP_PHYS
+        stx MAP_PTR+2
+        .cerror (ATTIC_MAP_PHYS & $FFFF) + CELL_COLS * CELL_ROWS > $10000, "map must not cross a 64 KB bank (traffic walk)"
+        .cerror (ATTIC_MAP_PHYS & $FFFF) != (ATTIC_TRAFFIC_PHYS & $FFFF), "traffic array must mirror the map offsets"
+        inw MAP_PTR
         inc ctr_x
         lda ctr_x
         cmp #CELL_COLS
-        bne _trr_col
+        bne _trr_cell
+        lda #0
+        sta ctr_x
         inc ctr_y
-        lda ctr_y
-        cmp #CELL_ROWS
-        bne _trr_row
+        dec ctr_rows
+        bne _trr_cell
         rts
 
 ; Each ctr_score_* routine adds +1 to ctr_level for every origin of its zone
@@ -2460,6 +2509,8 @@ ctr_x:                          ; traffic_recompute scratch -- inner loop cursor
         .byte 0
 ctr_y:
         .byte 0
+ctr_rows:       .byte 0         ; rows left in the traffic band
+ctr_ptr_save:   .byte 0, 0, 0, 0
 ctr_level:                      ; running traffic level for the cell being scored
         .byte 0
 czt_dx:                         ; count_zone_traffic_at_tmp cell-offset scratch

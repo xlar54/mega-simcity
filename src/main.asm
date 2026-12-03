@@ -49,6 +49,7 @@ app_loop:
         jsr funds_update            ; redraw FUNDS readout if it changed
         jsr clock_update            ; redraw DATE readout if it changed
         jsr population_update       ; redraw POP readout if it changed
+        jsr news_update             ; redraw the news bar if the message changed
         jmp app_loop
 
 shutdown:
@@ -71,9 +72,13 @@ app_init:
         jsr set_screen_mode
 
         jsr city_init
+        jsr landvalue_init          ; zero the land value / crime / pollution layers
+        jsr demand_init             ; first R/C/I valves + meter pixels
+        jsr news_init               ; news bar starts on the welcome message
 
         jsr mouse_init
         jsr sprites_init
+        jsr minimap_init            ; title-bar glyph chars + blank map-area chars (window starts closed)
         jsr render_init
         jsr sprites_refresh
         sei
@@ -129,6 +134,12 @@ mouse_dispatch:
 _md_overlay_idle:
         rts
 _md_no_overlay:
+        ; Minimap window (minimap.asm): when the pointer or a drag belongs to it, it
+        ; consumes the frame -- no edge-scroll, cursor update or paint.
+        jsr minimap_handle_mouse
+        bcc _md_mm_pass
+        rts
+_md_mm_pass:
         jsr mouse_scroll_view_from_edge
 
         ; The left UI_LEFT_COLS columns are the toolbar, drawn in front of the
@@ -192,6 +203,21 @@ mouse_handle_ui_click:
         beq _mhu_no_overlay
         jmp overlay_handle_click
 _mhu_no_overlay:
+        ; News bar (status row 2, right of the top buttons): goto the problem.
+        lda mouse_y
+        and #$F8
+        cmp #NEWS_ROW * 8
+        bne _mhu_not_news
+        lda mouse_x+1
+        bmi _mhu_not_news
+        bne _mhu_news
+        lda mouse_x
+        cmp #NEWS_COL * 8
+        bcc _mhu_not_news
+_mhu_news:
+        lda #SIM_FN_GOTO
+        jmp sim_ovr_call
+_mhu_not_news:
         lda mouse_x+1
         bmi _mhu_toolbar            ; offscreen-left clamp = column 0 = toolbar
         bne _mhu_done
@@ -267,6 +293,7 @@ ovr_inspect_invoke:
         ; assets.asm is now resident in loader.prg only -- the loader does
         ; every boot_load_*/tiles_load_*/palette write before main starts.
         .include "city.asm"
+        .include "minimap.asm"
         .include "trees.asm"
         .include "water_shore.asm"
         .include "world_gen.asm"
@@ -281,6 +308,10 @@ ovr_inspect_invoke:
         .include "structures.asm"
         .include "clock.asm"
         .include "population.asm"
+        .include "landvalue.asm"
+        .include "demand.asm"
+        .include "news.asm"
+        .include "evaluation.asm"
         .include "render.asm"
         .include "mouse.asm"
         .include "sprites.asm"
@@ -297,6 +328,12 @@ ovr_inspect_invoke:
 ; in that range would be overwritten mid-execution. Catch overrun at
 ; assemble time, not in the dump after a hard wedge.
         .cerror * > OVR_WINDOW_ADDR, "resident main code grew past OVR_WINDOW_ADDR ($A000); shrink resident or move overlays"
+
+; Second resident segment (see lowram.asm): loaded with the same PRG.
+        .include "lowram.asm"
+        * = LOWRAM_ADDR
+        .dsection lowram
+        .cerror * > LOWRAM_END, "lowram segment overflows $1EFF"
 
 ; The world map (240x200 cells) lives in Attic RAM at ATTIC_MAP_PHYS, filled by
 ; city_fill_ground at boot -- it is not allocated in chip RAM. See city.asm.

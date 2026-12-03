@@ -168,6 +168,14 @@ sprites_refresh:
         beq _sr_coalpp              ; nuclear plant: same 3x4 footprint, same cursor
         cmp #TILE_PARK
         beq _sr_park                ; park -> 32x32 cursor (X- and Y-expanded)
+        cmp #TILE_STADIUM
+        beq _sr_park                ; stadium: 4x4 like the park
+        cmp #TILE_SEAPORT
+        beq _sr_park                ; seaport: 4x4 like the park
+        cmp #TILE_AIRPORT
+        bne +
+        jmp sr_airport              ; airport: 8x8 cursor (lowram.asm)
++
         cmp #TILE_RESIDENTIAL
         bcc _sr_block               ; water -> 16x16
         jsr mouse_hide_block_sprite
@@ -205,6 +213,11 @@ _sr_road:
 ; and stay yellow. Color indices target this game's custom palette
 ; (tiles_init_palette in assets.asm): $0D = red, $0A = yellow.
 _sr_color_sprite3:
+        lda #21                      ; normal height for sprite 3 (sr_airport sets 32)
+        sta $D056
+        lda #%00001000               ; and normal width (sr_airport sets 64 px)
+        trb $D057
+sr_color_sprite3_h = *
         jsr cursor_placement_valid
         lda #$0D                     ; red = cannot place
         bcc _sr_set_sprite3
@@ -325,6 +338,12 @@ _btu_col:
         ; *_CELL_FIRST (offset 0), so a simple equality check picks the origin
         ; without iterating the rest of the structure footprint.
         cmp #POLICE_CELL_FIRST
+        beq _btu_found
+        cmp #STADIUM_CELL_FIRST
+        beq _btu_found
+        cmp #SEAPORT_CELL_FIRST
+        beq _btu_found
+        cmp #AIRPORT_CELL_FIRST
         beq _btu_found
         cmp #FIRESTATION_CELL_FIRST
         bne _btu_next

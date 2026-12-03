@@ -9,6 +9,7 @@
 
 FINANCE_TAX_RATE_DEFAULT       = 7
 FINANCE_TAX_RATE_MAX           = 20
+FINANCE_FUND_FULL              = 100
 FINANCE_BUDGET_APPLY_NONE      = 0
 FINANCE_BUDGET_APPLY_YEAR_END  = 1
 
@@ -68,6 +69,11 @@ finance_init:
         lda #FINANCE_TAX_RATE_DEFAULT
         sta finance_res_tax_rate
         sta finance_com_tax_rate
+        sta finance_ind_tax_rate
+        lda #FINANCE_FUND_FULL
+        sta finance_fund_road
+        sta finance_fund_police
+        sta finance_fund_fire
         lda #FINANCE_BUDGET_APPLY_NONE
         sta finance_budget_apply_on_ok
         jmp finance_reset_year
@@ -81,6 +87,7 @@ finance_reset_year:
         FIN_ZERO_4 finance_ytd_park_expense
         FIN_ZERO_4 finance_res_income
         FIN_ZERO_4 finance_com_income
+        FIN_ZERO_4 finance_ind_income
         FIN_ZERO_4 finance_total_income
         FIN_ZERO_4 finance_total_expense
         FIN_ZERO_4 finance_net_abs
@@ -315,6 +322,14 @@ _fcmc_park:
 
 finance_res_tax_rate:           .byte FINANCE_TAX_RATE_DEFAULT
 finance_com_tax_rate:           .byte FINANCE_TAX_RATE_DEFAULT
+finance_ind_tax_rate:           .byte FINANCE_TAX_RATE_DEFAULT  ; saved in the v5 header (ovr-disk)
+; Service funding, percent (0..100, budget sliders; saved in the v6 header).
+; The year-end bill pays this share of each requested amount (ovr-budget);
+; police / fire coverage strength scales with it (landvalue.asm / ovr-sim)
+; and roads + rails wear out while road funding is below 100% (ovr-sim).
+finance_fund_road:              .byte FINANCE_FUND_FULL
+finance_fund_police:            .byte FINANCE_FUND_FULL
+finance_fund_fire:              .byte FINANCE_FUND_FULL
 
 finance_ytd_res_base:           .byte 0, 0, 0, 0
 finance_ytd_com_base:           .byte 0, 0, 0, 0
@@ -326,6 +341,7 @@ finance_ytd_park_expense:       .byte 0, 0, 0, 0
 ; The overlay writes these derived display/apply values.
 finance_res_income:             .byte 0, 0, 0, 0
 finance_com_income:             .byte 0, 0, 0, 0
+finance_ind_income:             .byte 0, 0, 0, 0
 finance_total_income:           .byte 0, 0, 0, 0
 finance_total_expense:          .byte 0, 0, 0, 0
 finance_net_abs:                .byte 0, 0, 0, 0

@@ -304,6 +304,8 @@ _cps_road:
         bcs _cps_road_skip
         cmp #TILE_GROUND
         beq _cps_road_skip
+        cmp #RADIATION_CELL             ; fallout can't be bulldozed (it decays)
+        beq _cps_road_skip
         ; Debris cells require an edge-triggered click (no held drag) so the
         ; same bulldoze action that demolished a plant doesn't immediately
         ; scrub the cursor's resulting debris back to ground on the next

@@ -6,6 +6,12 @@
 ; The overlay opens a large modal popup, installs body/OK click hooks that
 ; remain valid in the shared $A000 window while the popup is active, and then
 ; returns to the main loop.
+;
+; Service funding: ROADS / POLICE / FIRE each get a 10-step slider (click a
+; bar cell for 10..100%, the cell left of the bar for 0%). The year-end bill
+; pays that share of what the service asked for (finance_fund_* in
+; finance.asm); underfunded police and fire cover less ground and roads and
+; rails wear out (landvalue.asm, ovr-sim.asm).
 ;=======================================================================================
 
         .cpu "45gs02"
@@ -14,7 +20,7 @@
         * = OVR_WINDOW_ADDR
 
 ANNUAL_POPUP_W                 = 34
-ANNUAL_POPUP_H                 = 20
+ANNUAL_POPUP_H                 = 22
 ANNUAL_POPUP_L                 = 5
 ANNUAL_POPUP_T                 = 3
 
@@ -26,6 +32,14 @@ AB_RATE_UP_COL                 = 23
 AB_RATE_DOWN_COL               = 25
 AB_RES_RATE_ROW                = 5
 AB_COM_RATE_ROW                = 7
+AB_IND_RATE_ROW                = 9
+AB_FUND_ROW0                   = 13        ; roads, police, fire on rows 13..15
+AB_FUND_ZERO_COL               = 9         ; click here for 0%
+AB_FUND_BAR_COL                = 10        ; 10 cells, 10% each
+AB_FUND_BAR_LEN                = 10
+AB_FUND_PCT_COL                = 20        ; 3 digits
+SLIDER_ON_CHAR                 = SLIDER_GLYPH_BASE
+SLIDER_OFF_CHAR                = SLIDER_GLYPH_BASE + 1
 
 AB_ZERO_4 .macro target
         lda #0
@@ -111,6 +125,7 @@ ovr_budget_main:
         lda #>budget_ok_click
         sta popup_ok_click_hook+1
 
+        jsr ab_build_slider_glyphs
         jsr budget_recompute_review
         lda #<str_annual_budget_title
         ldx #>str_annual_budget_title
@@ -161,7 +176,50 @@ budget_body_click:
         beq _bbc_res
         cmp #AB_COM_RATE_ROW
         beq _bbc_com
+        cmp #AB_IND_RATE_ROW
+        beq _bbc_ind
+        sec
+        sbc #AB_FUND_ROW0
+        cmp #3
+        bcc _bbc_fund
         rts
+
+_bbc_fund:
+        tax                         ; 0 roads, 1 police, 2 fire
+        lda ab_click_col
+        sec
+        sbc #AB_FUND_ZERO_COL
+        bcc _bbc_done
+        cmp #AB_FUND_BAR_LEN + 1
+        bcs _bbc_done
+        sta ab_tmp                  ; 0..10 -> 0..100%
+        asl
+        asl
+        adc ab_tmp
+        asl
+        cmp finance_fund_road,x
+        beq _bbc_done
+        sta finance_fund_road,x
+        bra _bbc_changed
+
+_bbc_ind:
+        lda ab_click_col
+        cmp #AB_RATE_UP_COL
+        beq _bbc_ind_up
+        cmp #AB_RATE_DOWN_COL
+        beq _bbc_ind_down
+        rts
+_bbc_ind_up:
+        lda finance_ind_tax_rate
+        cmp #FINANCE_TAX_RATE_MAX
+        bcs _bbc_done
+        inc finance_ind_tax_rate
+        bra _bbc_changed
+_bbc_ind_down:
+        lda finance_ind_tax_rate
+        beq _bbc_done
+        dec finance_ind_tax_rate
+        bra _bbc_changed
 
 _bbc_res:
         lda ab_click_col
@@ -214,13 +272,29 @@ _bbc_done:
 budget_recompute_review:
         jsr budget_compute_res_income
         jsr budget_compute_com_income
+        jsr budget_compute_ind_income
 
         AB_COPY_4 finance_total_income, finance_res_income
         AB_ADD_32 finance_total_income, finance_com_income
+        AB_ADD_32 finance_total_income, finance_ind_income
 
-        AB_COPY_4 finance_total_expense, finance_ytd_transport_expense
-        AB_ADD_32 finance_total_expense, finance_ytd_police_expense
-        AB_ADD_32 finance_total_expense, finance_ytd_fire_expense
+        ; services are paid at their funding level
+        AB_COPY_4 ab_tax_base, finance_ytd_transport_expense
+        lda finance_fund_road
+        jsr ab_compute_tax_percent
+        AB_COPY_4 ab_paid_road, ab_tax_quotient
+        AB_COPY_4 ab_tax_base, finance_ytd_police_expense
+        lda finance_fund_police
+        jsr ab_compute_tax_percent
+        AB_COPY_4 ab_paid_police, ab_tax_quotient
+        AB_COPY_4 ab_tax_base, finance_ytd_fire_expense
+        lda finance_fund_fire
+        jsr ab_compute_tax_percent
+        AB_COPY_4 ab_paid_fire, ab_tax_quotient
+
+        AB_COPY_4 finance_total_expense, ab_paid_road
+        AB_ADD_32 finance_total_expense, ab_paid_police
+        AB_ADD_32 finance_total_expense, ab_paid_fire
         AB_ADD_32 finance_total_expense, finance_ytd_park_expense
 
         lda finance_total_income
@@ -288,6 +362,30 @@ budget_compute_com_income:
         lda finance_com_tax_rate
         jsr ab_compute_tax_percent
         AB_COPY_4 finance_com_income, ab_tax_quotient
+        rts
+
+; Industry is taxed on its current development, like commerce.
+budget_compute_ind_income:
+        AB_ZERO_4 ab_tax_base
+        ldx #0
+_bcii_loop:
+        cpx industrial_count
+        bcs _bcii_done
+        clc
+        lda ab_tax_base
+        adc industrial_dev_lo_arr,x
+        sta ab_tax_base
+        lda ab_tax_base+1
+        adc industrial_dev_hi_arr,x
+        sta ab_tax_base+1
+        bcc +
+        inc ab_tax_base+2
++       inx
+        bra _bcii_loop
+_bcii_done:
+        lda finance_ind_tax_rate
+        jsr ab_compute_tax_percent
+        AB_COPY_4 finance_ind_income, ab_tax_quotient
         rts
 
 ; Compute floor((ab_tax_base * A) / 100) into ab_tax_quotient.
@@ -361,41 +459,190 @@ budget_render_body:
         sta ab_rate_row
         jsr ab_draw_rate_row
 
-        BUDGET_STRING str_total_income, STR_TOTAL_INCOME_LEN, AB_LABEL_COL, 8
-        BUDGET_MONEY finance_total_income, AB_VALUE_COL, 8
+        BUDGET_STRING str_ind_taxes, STR_IND_TAXES_LEN, AB_LABEL_COL, 8
+        BUDGET_MONEY finance_ind_income, AB_VALUE_COL, 8
 
-        lda #9
+        lda finance_ind_tax_rate
+        sta ab_rate_value
+        lda #AB_IND_RATE_ROW
+        sta ab_rate_row
+        jsr ab_draw_rate_row
+
+        BUDGET_STRING str_total_income, STR_TOTAL_INCOME_LEN, AB_LABEL_COL, 10
+        BUDGET_MONEY finance_total_income, AB_VALUE_COL, 10
+
+        lda #11
         jsr ab_draw_divider
 
-        BUDGET_STRING str_expenditures, STR_EXPENDITURES_LEN, AB_LABEL_COL, 10
-        BUDGET_STRING str_transport, STR_TRANSPORT_LEN, AB_LABEL_COL, 11
-        BUDGET_MONEY finance_ytd_transport_expense, AB_VALUE_COL, 11
-        BUDGET_STRING str_police, STR_POLICE_LEN, AB_LABEL_COL, 12
-        BUDGET_MONEY finance_ytd_police_expense, AB_VALUE_COL, 12
-        BUDGET_STRING str_fire, STR_FIRE_LEN, AB_LABEL_COL, 13
-        BUDGET_MONEY finance_ytd_fire_expense, AB_VALUE_COL, 13
-        BUDGET_STRING str_parks, STR_PARKS_LEN, AB_LABEL_COL, 14
-        BUDGET_MONEY finance_ytd_park_expense, AB_VALUE_COL, 14
+        BUDGET_STRING str_expenditures, STR_EXPENDITURES_LEN, AB_LABEL_COL, 12
+        BUDGET_STRING str_roads, STR_ROADS_LEN, AB_LABEL_COL, AB_FUND_ROW0
+        BUDGET_MONEY ab_paid_road, AB_VALUE_COL, AB_FUND_ROW0
+        BUDGET_STRING str_police, STR_POLICE_LEN, AB_LABEL_COL, AB_FUND_ROW0 + 1
+        BUDGET_MONEY ab_paid_police, AB_VALUE_COL, AB_FUND_ROW0 + 1
+        BUDGET_STRING str_fire, STR_FIRE_LEN, AB_LABEL_COL, AB_FUND_ROW0 + 2
+        BUDGET_MONEY ab_paid_fire, AB_VALUE_COL, AB_FUND_ROW0 + 2
+        ldx #0
+        jsr ab_draw_fund_row
+        ldx #1
+        jsr ab_draw_fund_row
+        ldx #2
+        jsr ab_draw_fund_row
+        BUDGET_STRING str_parks, STR_PARKS_LEN, AB_LABEL_COL, 16
+        BUDGET_MONEY finance_ytd_park_expense, AB_VALUE_COL, 16
 
-        BUDGET_STRING str_total_expenses, STR_TOTAL_EXPENSES_LEN, AB_LABEL_COL, 15
-        BUDGET_MONEY finance_total_expense, AB_VALUE_COL, 15
+        BUDGET_STRING str_total_expenses, STR_TOTAL_EXPENSES_LEN, AB_LABEL_COL, 17
+        BUDGET_MONEY finance_total_expense, AB_VALUE_COL, 17
 
         lda #AB_LABEL_COL
         sta ab_clear_col
-        lda #16
+        lda #18
         sta ab_clear_row
         lda #14
         sta ab_clear_len
         jsr ab_clear_span
         lda finance_net_negative
         bne _brb_loss
-        BUDGET_STRING str_net_revenue, STR_NET_REVENUE_LEN, AB_LABEL_COL, 16
+        BUDGET_STRING str_net_revenue, STR_NET_REVENUE_LEN, AB_LABEL_COL, 18
         bra _brb_net_money
 _brb_loss:
-        BUDGET_STRING str_net_loss, STR_NET_LOSS_LEN, AB_LABEL_COL, 16
+        BUDGET_STRING str_net_loss, STR_NET_LOSS_LEN, AB_LABEL_COL, 18
 _brb_net_money:
-        BUDGET_MONEY finance_net_abs, AB_VALUE_COL, 16
+        BUDGET_MONEY finance_net_abs, AB_VALUE_COL, 18
         rts
+
+; X = 0 roads / 1 police / 2 fire: slider bar + percent digits.
+ab_draw_fund_row:
+        stx ab_fund_idx
+        txa
+        clc
+        adc #AB_FUND_ROW0
+        clc
+        adc popup_t
+        sta ab_fund_row
+        lda finance_fund_road,x
+        sta ab_fund_pct
+        ldx #0                      ; filled cells = pct / 10
+        lda ab_fund_pct
+-       cmp #10
+        bcc +
+        sbc #10
+        inx
+        bra -
++       stx ab_fund_fill
+        lda #0
+        sta ab_fund_i
+_adfr_cell:
+        lda #>SLIDER_ON_CHAR
+        sta snc_char_hi
+        lda ab_fund_i
+        cmp ab_fund_fill
+        lda #<SLIDER_ON_CHAR
+        bcc +
+        lda #<SLIDER_OFF_CHAR
++       pha
+        lda ab_fund_i
+        clc
+        adc #AB_FUND_BAR_COL
+        clc
+        adc popup_l
+        tax
+        ldy ab_fund_row
+        pla
+        jsr set_fcm_char16
+        inc ab_fund_i
+        lda ab_fund_i
+        cmp #AB_FUND_BAR_LEN
+        bne _adfr_cell
+        ; digits: hundreds (blank if 0), tens (blank if both 0), units
+        lda ab_fund_pct
+        ldx #0
+-       cmp #100
+        bcc +
+        sbc #100
+        inx
+        bra -
++       stx ab_fund_d100
+        ldx #0
+-       cmp #10
+        bcc +
+        sbc #10
+        inx
+        bra -
++       sta ab_fund_d1
+        stx ab_fund_d10
+        lda ab_fund_d100
+        beq +
+        clc
+        adc #UI_TEXT_0
+        bra ++
++       lda #UI_TILE_PANEL
++       ldx #AB_FUND_PCT_COL
+        jsr _adfr_digit
+        lda ab_fund_d100
+        ora ab_fund_d10
+        beq +
+        lda ab_fund_d10
+        clc
+        adc #UI_TEXT_0
+        bra ++
++       lda #UI_TILE_PANEL
++       ldx #AB_FUND_PCT_COL + 1
+        jsr _adfr_digit
+        lda ab_fund_d1
+        clc
+        adc #UI_TEXT_0
+        ldx #AB_FUND_PCT_COL + 2
+_adfr_digit:
+        pha
+        txa
+        clc
+        adc popup_l
+        tax
+        ldy ab_fund_row
+        pla
+        jmp set_fcm_char
+
+; Stamp the two slider glyphs (filled step, empty track) into char RAM.
+ab_build_slider_glyphs:
+        lda #<(CHAR_DATA + SLIDER_GLYPH_BASE * 64)
+        sta MAP_PTR
+        lda #>(CHAR_DATA + SLIDER_GLYPH_BASE * 64)
+        sta MAP_PTR+1
+        lda #`(CHAR_DATA + SLIDER_GLYPH_BASE * 64)
+        sta MAP_PTR+2
+        lda #0
+        sta MAP_PTR+3
+        ldx #0
+_absg_row:
+        lda ab_slider_bits,x
+        sta ab_tmp
+        ldz #0
+_absg_px:
+        lda #$0C                    ; panel
+        asl ab_tmp
+        bcc +
+        lda #$07                    ; filled step: green
+        cpx #8
+        bcc +
+        lda #$0B                    ; empty track: dark grey
++       sta [MAP_PTR],z
+        inz
+        cpz #8
+        bne _absg_px
+        clc
+        lda MAP_PTR
+        adc #8
+        sta MAP_PTR
+        bcc +
+        inc MAP_PTR+1
++       inx
+        cpx #SLIDER_GLYPH_COUNT * 8
+        bne _absg_row
+        rts
+        .cerror SLIDER_GLYPH_COUNT != 2, "ovr-budget stamps exactly two slider glyphs"
+ab_slider_bits:
+        .byte $00, $7E, $7E, $7E, $7E, $7E, $7E, $00    ; filled
+        .byte $00, $00, $00, $FF, $FF, $00, $00, $00    ; empty
 
 ab_draw_rate_row:
         lda #<str_rate
@@ -664,6 +911,12 @@ str_com_taxes:
         .byte UI_TEXT_T, UI_TEXT_A, UI_TEXT_X, UI_TEXT_E, UI_TEXT_S, UI_TEXT_COLON
 STR_COM_TAXES_LEN = * - str_com_taxes
 
+str_ind_taxes:
+        .byte UI_TEXT_I, UI_TEXT_N, UI_TEXT_D, UI_TEXT_U, UI_TEXT_S, UI_TEXT_T, UI_TEXT_R, UI_TEXT_I, UI_TEXT_A, UI_TEXT_L
+        .byte UI_TILE_PANEL
+        .byte UI_TEXT_T, UI_TEXT_A, UI_TEXT_X, UI_TEXT_E, UI_TEXT_S, UI_TEXT_COLON
+STR_IND_TAXES_LEN = * - str_ind_taxes
+
 str_rate:
         .byte UI_TEXT_R, UI_TEXT_A, UI_TEXT_T, UI_TEXT_E, UI_TEXT_COLON
 STR_RATE_LEN = * - str_rate
@@ -678,11 +931,9 @@ str_expenditures:
         .byte UI_TEXT_E, UI_TEXT_X, UI_TEXT_P, UI_TEXT_E, UI_TEXT_N, UI_TEXT_D, UI_TEXT_I, UI_TEXT_T, UI_TEXT_U, UI_TEXT_R, UI_TEXT_E, UI_TEXT_S
 STR_EXPENDITURES_LEN = * - str_expenditures
 
-str_transport:
-        .byte UI_TEXT_T, UI_TEXT_R, UI_TEXT_A, UI_TEXT_N, UI_TEXT_S, UI_TEXT_P, UI_TEXT_O, UI_TEXT_R, UI_TEXT_T
-        .byte UI_TILE_PANEL
-        .byte UI_TEXT_M, UI_TEXT_A, UI_TEXT_I, UI_TEXT_N, UI_TEXT_T, UI_TEXT_COLON
-STR_TRANSPORT_LEN = * - str_transport
+str_roads:
+        .byte UI_TEXT_R, UI_TEXT_O, UI_TEXT_A, UI_TEXT_D, UI_TEXT_S, UI_TEXT_COLON
+STR_ROADS_LEN = * - str_roads
 
 str_police:
         .byte UI_TEXT_P, UI_TEXT_O, UI_TEXT_L, UI_TEXT_I, UI_TEXT_C, UI_TEXT_E, UI_TEXT_COLON
@@ -747,5 +998,17 @@ ab_tax_base:            .byte 0, 0, 0, 0
 ab_tax_product:         .byte 0, 0, 0, 0
 ab_tax_quotient:        .byte 0, 0, 0, 0
 ab_tax_rate:            .byte 0
+ab_paid_road:           .byte 0, 0, 0, 0    ; YTD request * funding %
+ab_paid_police:         .byte 0, 0, 0, 0
+ab_paid_fire:           .byte 0, 0, 0, 0
+ab_tmp:                 .byte 0
+ab_fund_idx:            .byte 0
+ab_fund_row:            .byte 0
+ab_fund_pct:            .byte 0
+ab_fund_fill:           .byte 0
+ab_fund_i:              .byte 0
+ab_fund_d100:           .byte 0
+ab_fund_d10:            .byte 0
+ab_fund_d1:             .byte 0
 
         .cerror * > OVR_WINDOW_ADDR + OVR_WINDOW_SIZE, "budget overlay exceeds OVR_WINDOW_SIZE"

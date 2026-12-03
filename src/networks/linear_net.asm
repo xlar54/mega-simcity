@@ -484,9 +484,14 @@ _ncs_chk_conductor:
         cmp #POLICE_CELL_LAST+1
         bcc _ncs_conductor
 _ncs_chk_firestation:
-        cmp #FIRESTATION_CELL_FIRST
+        cmp #FIRESTATION_CELL_FIRST     ; fire HQ + airport (adjacent ranges)
+        bcc _ncs_chk_special
+        cmp #AIRPORT_CELL_LAST+1
+        bcc _ncs_conductor
+_ncs_chk_special:
+        cmp #SPECIAL_CELL_FIRST         ; stadium + seaport
         bcc _ncs_chk_source
-        cmp #FIRESTATION_CELL_LAST+1
+        cmp #SPECIAL_CELL_LAST+1
         bcc _ncs_conductor
 _ncs_chk_source:
         jsr is_power_source_cell    ; structure table: coal / nuclear

@@ -32,6 +32,13 @@ _ip_keyboard:
         cmp #' '
         beq _ip_paint
 
+        ; E / e: city evaluation. Raw ASCII codes -- the build's -a flag turns
+        ; character literals into PETSCII, but MEGA_KEYQUEUE delivers ASCII.
+        cmp #$45
+        beq _ip_eval
+        cmp #$65
+        beq _ip_eval
+
         cmp #'0'
         beq _ip_water
         cmp #'1'
@@ -48,6 +55,9 @@ _ip_keyboard:
         beq _ip_power
 _ip_done:
         rts
+
+_ip_eval:
+        jmp eval_invoke             ; city evaluation window (evaluation.asm)
 
 _ip_quit:
         lda #INPUT_QUIT

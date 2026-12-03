@@ -129,32 +129,32 @@ btn_stamp_2x2:
         rts
 
 ;---------------------------------------------------------------------------------------
-; Top-strip menu buttons (inspect / disk / speed / budget / disasters). Table-driven so adding a button
+; Top-strip menu buttons (inspect / disk / speed / budget / disasters / evaluation). Table-driven so adding a button
 ; is a one-line append below + new IDLE/SELECTED char bases and bitmaps. Each
 ; button is 2x2 cells. The same table feeds the click hit-test in
 ; _thc_check_top further down.
 ;---------------------------------------------------------------------------------------
-TOP_BTN_COUNT = 5
+TOP_BTN_COUNT = 6
 
 top_btn_col:
-        .byte INSPECT_ICON_COL, DISK_ICON_COL, SPEED_ICON_COL, BUDGET_ICON_COL, DISASTER_ICON_COL
+        .byte INSPECT_ICON_COL, DISK_ICON_COL, SPEED_ICON_COL, BUDGET_ICON_COL, DISASTER_ICON_COL, EVAL_ICON_COL
 top_btn_row:
-        .byte INSPECT_ICON_ROW, DISK_ICON_ROW, SPEED_ICON_ROW, BUDGET_ICON_ROW, DISASTER_ICON_ROW
+        .byte INSPECT_ICON_ROW, DISK_ICON_ROW, SPEED_ICON_ROW, BUDGET_ICON_ROW, DISASTER_ICON_ROW, EVAL_ICON_ROW
 top_btn_tile:
-        .byte TILE_INSPECT, TILE_DISK, TILE_SPEED, TILE_BUDGET, TILE_DISASTER
+        .byte TILE_INSPECT, TILE_DISK, TILE_SPEED, TILE_BUDGET, TILE_DISASTER, TILE_EVAL
 ; Char bases are split into lo/hi parallel arrays so any base can exceed 255
 ; without silently truncating the high byte. Add a row = one entry in each.
 ; SPEED, BUDGET, and DISASTER are one-shot popup triggers -- selected_tile never latches
 ; them, so their sel bases point at the same idle bitmap (the SELECTED path is
 ; unreachable for those rows).
 top_btn_base_idle_lo:
-        .byte <INSPECT_CHAR_BASE, <DISK_CHAR_BASE, <SPEED_CHAR_BASE, <BUDGET_CHAR_BASE, <DISASTER_CHAR_BASE
+        .byte <INSPECT_CHAR_BASE, <DISK_CHAR_BASE, <SPEED_CHAR_BASE, <BUDGET_CHAR_BASE, <DISASTER_CHAR_BASE, <EVAL_ICON_CHAR_BASE
 top_btn_base_idle_hi:
-        .byte >INSPECT_CHAR_BASE, >DISK_CHAR_BASE, >SPEED_CHAR_BASE, >BUDGET_CHAR_BASE, >DISASTER_CHAR_BASE
+        .byte >INSPECT_CHAR_BASE, >DISK_CHAR_BASE, >SPEED_CHAR_BASE, >BUDGET_CHAR_BASE, >DISASTER_CHAR_BASE, >EVAL_ICON_CHAR_BASE
 top_btn_base_sel_lo:
-        .byte <INSPECT_INSET_CHAR_BASE, <DISK_INSET_CHAR_BASE, <SPEED_CHAR_BASE, <BUDGET_CHAR_BASE, <DISASTER_CHAR_BASE
+        .byte <INSPECT_INSET_CHAR_BASE, <DISK_INSET_CHAR_BASE, <SPEED_CHAR_BASE, <BUDGET_CHAR_BASE, <DISASTER_CHAR_BASE, <EVAL_ICON_CHAR_BASE
 top_btn_base_sel_hi:
-        .byte >INSPECT_INSET_CHAR_BASE, >DISK_INSET_CHAR_BASE, >SPEED_CHAR_BASE, >BUDGET_CHAR_BASE, >DISASTER_CHAR_BASE
+        .byte >INSPECT_INSET_CHAR_BASE, >DISK_INSET_CHAR_BASE, >SPEED_CHAR_BASE, >BUDGET_CHAR_BASE, >DISASTER_CHAR_BASE, >EVAL_ICON_CHAR_BASE
 
 ; Redraw every top-strip button. The button whose tile id matches selected_tile
 ; gets its SELECTED (pressed) chars; the rest get IDLE (raised). Called from
@@ -262,6 +262,8 @@ _thct_loop:
         beq _thct_budget_oneshot
         cmp #TILE_DISASTER
         beq _thct_disaster_oneshot
+        cmp #TILE_EVAL
+        beq _thct_eval_oneshot
         sta selected_tile
         jsr audio_click
         jmp render_top_buttons      ; flip idle <-> selected for the new state
@@ -280,6 +282,10 @@ _thct_budget_oneshot:
 _thct_disaster_oneshot:
         jsr audio_click
         jsr disaster_invoke
+        jmp render_top_buttons
+_thct_eval_oneshot:
+        jsr audio_click
+        jsr eval_invoke
         jmp render_top_buttons
 _thct_next:
         iny
@@ -311,86 +317,32 @@ _thc_row:
         inx                         ; right column -> +1
 +
         txa                         ; A = clicked slot 0..15
+        cmp #MINIMAP_SLOT
+        bne _thc_not_minimap
+        jsr audio_click             ; the last slot is not a tool: it toggles the minimap
+        jmp minimap_toggle          ; window (minimap.asm); selected tool + selector stay put
+_thc_not_minimap:
         sta selected_tool
         jsr sprite_position_selector   ; move selector to the clicked slot
         jsr audio_click                ; toolbar button clicked -> click
 
-        lda selected_tool
-        beq _thc_bulldoze           ; slot 0 -> bulldozer
-        cmp #1
-        beq _thc_road               ; slot 1 -> road
-        cmp #2
-        beq _thc_rail               ; slot 2 -> rail (1x1)
-        cmp #3
-        beq _thc_power              ; slot 3 -> power lines (1x1)
-        cmp #4
-        beq _thc_park               ; slot 4 -> park (4x4 cells)
-        cmp #5
-        beq _thc_residential        ; slot 5 -> residential zone (3x3)
-        cmp #6
-        beq _thc_commercial         ; slot 6 -> commercial zone (3x3)
-        cmp #7
-        beq _thc_industrial         ; slot 7 -> industrial zone (3x3)
-        cmp #8
-        beq _thc_police             ; slot 8 -> police department (3x3 cells)
-        cmp #9
-        beq _thc_firestation        ; slot 9 -> fire department (3x3 cells)
-        cmp #12
-        beq _thc_coalpp             ; slot 12 -> coal power plant (3x4)
-        cmp #13
-        beq _thc_nuclearpp          ; slot 13 -> nuclear power plant (3x4)
-        bra _thc_done               ; other slots: selected, no paint tile yet
-
-_thc_road:
-        lda #TILE_ROAD
-        sta selected_tile
-        bra _thc_done
-_thc_rail:
-        lda #TILE_RAIL
-        sta selected_tile
-        bra _thc_done
-_thc_power:
-        lda #TILE_POWER
-        sta selected_tile
-        bra _thc_done
-_thc_park:
-        lda #TILE_PARK
-        sta selected_tile
-        bra _thc_done
-_thc_residential:
-        lda #TILE_RESIDENTIAL
-        sta selected_tile
-        bra _thc_done
-_thc_commercial:
-        lda #TILE_COMMERCIAL
-        sta selected_tile
-        bra _thc_done
-_thc_industrial:
-        lda #TILE_INDUSTRIAL
-        sta selected_tile
-        bra _thc_done
-_thc_police:
-        lda #TILE_POLICE
-        sta selected_tile
-        bra _thc_done
-_thc_firestation:
-        lda #TILE_FIRESTATION
-        sta selected_tile
-        bra _thc_done
-_thc_coalpp:
-        lda #TILE_COALPP
-        sta selected_tile
-        bra _thc_done
-_thc_nuclearpp:
-        lda #TILE_NUCLEARPP
-        sta selected_tile
-        bra _thc_done
-
-_thc_bulldoze:
-        lda #TILE_GROUND
+        ldx selected_tool
+        lda toolbar_slot_tile,x     ; slot -> paint tool id (toolbar_slot_tile below)
         sta selected_tile
 _thc_done:
         jmp render_top_buttons      ; flip raised <-> pressed for any selection change
+
+; Rail slot -> tool id, in slot order (left column even, right column odd).
+; Slot 15 (MINIMAP_SLOT) never reaches the table: it toggles the minimap.
+toolbar_slot_tile:
+        .byte TILE_GROUND, TILE_ROAD            ; 0 bulldozer, 1 road
+        .byte TILE_RAIL, TILE_POWER             ; 2 rail, 3 power line
+        .byte TILE_PARK, TILE_RESIDENTIAL       ; 4 park, 5 residential
+        .byte TILE_COMMERCIAL, TILE_INDUSTRIAL  ; 6 commercial, 7 industrial
+        .byte TILE_POLICE, TILE_FIRESTATION     ; 8 police, 9 fire
+        .byte TILE_STADIUM, TILE_SEAPORT        ; 10 stadium, 11 seaport
+        .byte TILE_COALPP, TILE_NUCLEARPP       ; 12 coal plant, 13 nuclear plant
+        .byte TILE_AIRPORT, TILE_INSPECT        ; 14 airport, 15 (minimap toggle)
 
 toolbar_btn_slot:
         .byte 0
