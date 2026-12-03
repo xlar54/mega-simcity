@@ -101,6 +101,7 @@ STATE_RESULT        = 4
 RESULT_SAVED      = 0
 RESULT_LOADED     = 1
 RESULT_LOAD_ERROR = 2
+RESULT_SAVE_ERROR = 3
 
 ; STATE_RESULT secondary disposition (stored in odv_result_kind), determines
 ; which title the result panel uses ("LOAD CITY" vs "SAVE CITY").
@@ -359,6 +360,8 @@ _odv_res_open:
         beq _odv_res_msg_saved
         cmp #RESULT_LOADED
         beq _odv_res_msg_loaded
+        cmp #RESULT_SAVE_ERROR
+        beq _odv_res_msg_save_err
         ; Otherwise: LOAD_ERROR
         lda #<odv_msg_load_err
         ldx #>odv_msg_load_err
@@ -368,6 +371,11 @@ _odv_res_msg_saved:
         lda #<odv_msg_saved
         ldx #>odv_msg_saved
         ldy #odv_msg_saved_len
+        bra _odv_res_draw
+_odv_res_msg_save_err:
+        lda #<odv_msg_save_err
+        ldx #>odv_msg_save_err
+        ldy #odv_msg_save_err_len
         bra _odv_res_draw
 _odv_res_msg_loaded:
         lda #<odv_msg_loaded
@@ -575,6 +583,8 @@ _odv_fi_load_ok:
         sta odv_state_changed
         rts
 _odv_fi_finish_save:
+        cmp #0                            ; A from odv_do_save: 0 = ok
+        bne odv_save_failed_result
         jsr odv_store_current_filename
         lda #RESULT_SAVED
         sta odv_result_msg
@@ -585,7 +595,18 @@ _odv_fi_finish_save:
         lda #1
         sta odv_state_changed
         rts
-
+odv_save_failed_result:
+        ; Save failed (OPEN / CHKOUT error or the drive reported an error):
+        ; say so instead of "City Saved", and keep the old current filename.
+        lda #RESULT_SAVE_ERROR
+        sta odv_result_msg
+        lda #RESULT_KIND_SAVE
+        sta odv_result_kind
+        lda #STATE_RESULT
+        sta odv_state
+        lda #1
+        sta odv_state_changed
+        rts
 ;---------------------------------------------------------------------------------------
 ; CONFIRM input: OK -> scratch + save; Cancel -> back to filename input.
 ;---------------------------------------------------------------------------------------
@@ -618,6 +639,8 @@ _odv_ci_ok:
         jsr audio_click
         jsr odv_scratch_file
         jsr odv_do_save
+        cmp #0                            ; 0 = ok
+        bne odv_save_failed_result
         jsr odv_store_current_filename
         lda #RESULT_SAVED
         sta odv_result_msg
@@ -667,11 +690,32 @@ _odv_ri_done:
 ;=======================================================================================
 
 ;---------------------------------------------------------------------------------------
+; KERNAL disk entry points. Each opens the kio window (lowram.asm: boot $01 / $D030,
+; KERNAL DDRs, IRQs on) around the real routine; kio_leave preserves A and C/Z/N, so
+; callers see the same result registers as before.
+;---------------------------------------------------------------------------------------
+odv_check_file_exists:
+        jsr kio_enter
+        jsr odv_check_file_exists_io
+        jmp kio_leave
+odv_scratch_file:
+        jsr kio_enter
+        jsr odv_scratch_file_io
+        jmp kio_leave
+odv_do_save:
+        jsr kio_enter
+        jsr odv_do_save_io
+        jmp kio_leave
+odv_do_load:
+        jsr kio_enter
+        jsr odv_do_load_io
+        jmp kio_leave
+;---------------------------------------------------------------------------------------
 ; odv_check_file_exists: try to OPEN-for-read; check status byte $90 after a
 ; single CHRIN. Returns carry SET if file exists (and is readable), CLEAR if
 ; not. Always closes the channel before returning.
 ;---------------------------------------------------------------------------------------
-odv_check_file_exists:
+odv_check_file_exists_io:
         jsr odv_build_read_name
         ; SETLFS 2, 8, 2
         lda #2
@@ -715,7 +759,7 @@ _odv_cfe_not_exists:
 ; odv_scratch_file: delete the file by sending "S0:<name>" over the DOS
 ; command channel (15). Silently ignores any error.
 ;---------------------------------------------------------------------------------------
-odv_scratch_file:
+odv_scratch_file_io:
         jsr odv_build_scratch_cmd
         lda #15
         ldx #8
@@ -735,11 +779,11 @@ odv_scratch_file:
 
 ;---------------------------------------------------------------------------------------
 ; odv_do_save: write the current save file format.
-; Sets odv_save_result = 0 on success, non-zero on error. (Caller doesn't use
-; the value today -- save errors are treated as success and just show "saved";
-; the user can verify via the file list. Future: surface errors in RESULT.)
+; Returns A = 0 on success, non-zero on error: OPEN or CHKOUT failed, or the
+; drive's error channel reports an error (code 20+, e.g. disk full / write
+; protect) after the file is closed. Callers show "Save Error" on non-zero.
 ;---------------------------------------------------------------------------------------
-odv_do_save:
+odv_do_save_io:
         jsr odv_build_write_name
         lda #1
         ldx #8
@@ -753,10 +797,10 @@ odv_do_save:
         ldy #>odv_full_name_buf
         jsr KERNAL_SETNAM
         jsr KERNAL_OPEN
-        bcs _odv_save_done
+        bcs _odv_save_open_err
         ldx #1
         jsr KERNAL_CHKOUT
-        bcs _odv_save_close
+        bcs _odv_save_chkout_err
         ; --- 16-byte header (byte 9 = industrial tax rate, 10..12 = funding) ---
         lda #ODV_SAVE_VERSION
         sta odv_save_header+8
@@ -862,17 +906,64 @@ _odv_save_advance:
 _odv_save_trailer:
         lda #0                            ; v8: scenario state + graph history
         jsr odv_trailer_io
-_odv_save_close:
         lda #1
         jsr KERNAL_CLOSE
         jsr KERNAL_CLRCHN
-_odv_save_done:
+        jmp odv_read_drive_status         ; A = 0 ok / 1 drive error
+_odv_save_chkout_err:
+        lda #1
+        jsr KERNAL_CLOSE
+        jsr KERNAL_CLRCHN
+_odv_save_open_err:
+        lda #1
+        rts
+
+;---------------------------------------------------------------------------------------
+; odv_read_drive_status: read the first two digits of the drive's error channel
+; (15). Codes 00-19 are not errors. Returns A = 0 ok, 1 error (or channel
+; failure). Must run inside the kio window.
+;---------------------------------------------------------------------------------------
+odv_read_drive_status:
+        lda #15
+        ldx #8
+        ldy #15
+        jsr KERNAL_SETLFS
+        lda #$00
+        ldx #$00
+        jsr KERNAL_SETBNK
+        lda #0                            ; no command, just open the channel
+        ldx #<odv_scratch_buf
+        ldy #>odv_scratch_buf
+        jsr KERNAL_SETNAM
+        jsr KERNAL_OPEN
+        bcs _odv_rds_fail_noclose
+        ldx #15
+        jsr KERNAL_CHKIN
+        bcs _odv_rds_fail
+        jsr KERNAL_CHRIN                  ; tens digit, ASCII
+        sta odv_tmp
+        jsr KERNAL_CHRIN                  ; units digit (drain it)
+        jsr KERNAL_CLRCHN
+        lda #15
+        jsr KERNAL_CLOSE
+        lda odv_tmp
+        cmp #'2'                          ; "00".."19" = ok
+        bcs _odv_rds_err
+        lda #0
+        rts
+_odv_rds_fail:
+        jsr KERNAL_CLRCHN
+        lda #15
+        jsr KERNAL_CLOSE
+_odv_rds_fail_noclose:
+_odv_rds_err:
+        lda #1
         rts
 
 ;---------------------------------------------------------------------------------------
 ; odv_do_load: read the save file. Returns A = 0 on success, non-zero on error.
 ;---------------------------------------------------------------------------------------
-odv_do_load:
+odv_do_load_io:
         jsr odv_build_read_name
         lda #1
         ldx #8
@@ -1057,6 +1148,11 @@ _odv_load_ok_close:
         lda #1
         jsr KERNAL_CLOSE
         jsr KERNAL_CLRCHN
+        ; Disk I/O is done: close the kio window now (sei + game state) so the
+        ; recompute passes below, which use KERNAL-range zero page such as
+        ; POWER_STACK_PTR, never run with the KERNAL IRQ live. The wrapper's
+        ; own kio_leave after we return is a harmless repeat.
+        jsr kio_leave
         ; Re-sum the total population from the freshly-loaded zone_pop_*
         ; arrays and flag the readout so the next frame redraws it.
         jsr population_recompute_total
@@ -1611,6 +1707,10 @@ odv_msg_saved_len = * - odv_msg_saved
 odv_msg_loaded:
         .byte UI_TEXT_L, UI_TEXT_O, UI_TEXT_A, UI_TEXT_D, UI_TEXT_E, UI_TEXT_D
 odv_msg_loaded_len = * - odv_msg_loaded
+
+odv_msg_save_err:
+        .byte UI_TEXT_S, UI_TEXT_A, UI_TEXT_V, UI_TEXT_E, UI_TILE_PANEL, UI_TEXT_E, UI_TEXT_R, UI_TEXT_R, UI_TEXT_O, UI_TEXT_R
+odv_msg_save_err_len = * - odv_msg_save_err
 
 odv_msg_load_err:
         .byte UI_TEXT_L, UI_TEXT_O, UI_TEXT_A, UI_TEXT_D, UI_TILE_PANEL, UI_TEXT_E, UI_TEXT_R, UI_TEXT_R, UI_TEXT_O, UI_TEXT_R

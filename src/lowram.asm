@@ -382,3 +382,85 @@ dv_apply_tax_diff:
         jmp dv_apply_tax
 diff_tax_shift: .char -2, 0, 2
         .send
+
+;=======================================================================================
+; In-game KERNAL I/O window (kio_*).
+;
+; IF YOU ARE ABOUT TO CALL THE KERNAL FROM IN-GAME CODE, READ THIS FIRST.
+; Boot LOADs run in the pristine BASIC65 environment: IRQs on, boot $01 and
+; $D030, KERNAL keyboard DDRs. The game then runs with IRQs off (sei at the end
+; of app_init), 40 MHz, and mouse.asm repointing the CIA1 DDRs. Xemu lets the
+; KERNAL disk routines run in that state; real hardware may hang HYPPO. So every
+; in-game KERNAL disk call goes through this pair:
+;
+;       jsr kio_enter       ; boot $01 / $D030, KERNAL DDRs, cli
+;       ... SETBNK / SETLFS / SETNAM / OPEN / CHRIN / CHROUT / CLOSE ...
+;       jmp kio_leave       ; sei, game $01 / $D030 / DDRs; A, X, Y and the
+;                           ; other flags (C, Z, N) are preserved
+;
+; kio_capture_boot runs first thing in main_entry, before enable_40mhz, so the
+; values restored are the ones that actually worked at boot (never hardcoded).
+; This lives in lowram (< $2000), so it is never MAP'd out, and nothing here
+; changes MAP: the game keeps the SYS map the KERNAL expects. While the window
+; is open the KERNAL IRQ runs; it only touches KERNAL zero page ($90-$FA), so
+; game code must not keep live values in POWER_STACK_PTR / MAP_PTR / PTR2 across
+; the window (the disk routines already have to assume the KERNAL owns them).
+;=======================================================================================
+        .section lowram
+kio_capture_boot:
+        lda $01
+        sta kio_boot_01
+        lda $D030
+        sta kio_boot_d030
+        rts
+
+kio_enter:
+        sei                             ; normally already set; make it certain
+        lda $01
+        sta kio_game_01
+        lda $D030
+        sta kio_game_d030
+        lda CIA1_DDRA
+        sta kio_game_ddra
+        lda CIA1_DDRB
+        sta kio_game_ddrb
+        lda kio_boot_01
+        sta $01
+        lda kio_boot_d030
+        sta $D030
+        lda #$FF                        ; KERNAL keyboard scan: PRA out, PRB in
+        sta CIA1_DDRA
+        lda #$00
+        sta CIA1_DDRB
+        cli                             ; KERNAL IRQ live, as during the boot LOADs
+        rts
+
+kio_leave:
+        sei                             ; sei / sta / php leave C, Z, N alone
+        sta kio_a
+        php
+        pla
+        sta kio_p                       ; caller's flags, with I already set
+        lda kio_game_01
+        sta $01
+        lda kio_game_d030
+        sta $D030
+        lda kio_game_ddra
+        sta CIA1_DDRA
+        lda kio_game_ddrb
+        sta CIA1_DDRB
+        lda kio_p
+        pha
+        lda kio_a
+        plp
+        rts
+
+kio_boot_01:    .byte 0
+kio_boot_d030:  .byte 0
+kio_game_01:    .byte 0
+kio_game_d030:  .byte 0
+kio_game_ddra:  .byte 0
+kio_game_ddrb:  .byte 0
+kio_a:          .byte 0
+kio_p:          .byte 0
+        .send

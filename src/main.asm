@@ -30,6 +30,8 @@ main_entry:
         cld
         cli
 
+        jsr kio_capture_boot        ; boot $01 / $D030 for in-game KERNAL I/O (lowram.asm);
+                                    ; must run before enable_40mhz touches $00
         jsr app_init
 
 app_loop:
