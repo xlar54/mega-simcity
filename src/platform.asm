@@ -104,7 +104,8 @@ PTR                     = $FC
 POWER_STACK_PTR         = $F0
 ; 4-byte zero-page pointer for 32-bit indirect access to the world map in Attic.
 ; Sits below PTR2 and survives set_fcm_char (which only clobbers PTR at $FC-$FF).
-; Safe here because the runtime never calls KERNAL (only boot loading does).
+; Inside the KERNAL range ($90-$FA): safe only because in-game KERNAL calls
+; are confined to the kio window (lowram.asm), which never holds MAP_PTR live.
 MAP_PTR                 = $F6
 
 MODE_BASIC              = 0
