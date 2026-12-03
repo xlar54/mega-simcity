@@ -46,6 +46,7 @@ app_loop:
         jsr clock_tick              ; advance the in-game month every 3 wall minutes
         jsr render_frame
         jsr sprites_refresh
+        jsr actors_frame            ; monster / fire truck / plane / ship sprites (actors.asm)
         jsr power_update            ; recompute zone power if the network changed
         jsr bolt_test_update        ; round-robin the bolt over UNPOWERED zones
         jsr funds_update            ; redraw FUNDS readout if it changed
@@ -80,6 +81,7 @@ app_init:
 
         jsr mouse_init
         jsr sprites_init
+        jsr actors_init             ; sprites 6 / 7 for map actors
         jsr minimap_init            ; title-bar glyph chars + blank map-area chars (window starts closed)
         jsr render_init
         jsr sprites_refresh
@@ -314,6 +316,7 @@ ovr_inspect_invoke:
         .include "demand.asm"
         .include "news.asm"
         .include "evaluation.asm"
+        .include "actors.asm"       ; logic in lowram, drawing + state in main
         .include "render.asm"
         .include "mouse.asm"
         .include "sprites.asm"

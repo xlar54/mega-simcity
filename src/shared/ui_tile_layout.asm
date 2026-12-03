@@ -262,6 +262,17 @@ AIRPORT_LAYOUT_ADDR     = AIRPORT_ASSET_ADDR + $200
 AIRPORT_CHAR_BASE       = (AIRPORT_ASSET_ADDR + $300 - CHAR_DATA) / 64
         .cerror AIRPORT_ASSET_ADDR + $300 + AIRPORT_ART_CHARS * 64 > $60000, "airport art overflows bank 5"
         .cerror BLDG_CHAR_BASE + BLDG_CHAR_COUNT > 1024, "building art chars exceed resident char-bank window"
+; Map-actor sprite shapes (actors.asm / assets/actor_shapes.asm): five 64-byte
+; mono sprites, DMA'd here by the loader; the top of bank 5, above the airport.
+ACTOR_SPR_ADDR          = $5F000
+ACT_SHAPE_MONSTER       = 0
+ACT_SHAPE_TRUCK         = 1
+ACT_SHAPE_PLANE_R       = 2
+ACT_SHAPE_PLANE_L       = 3
+ACT_SHAPE_SHIP          = 4
+ACT_SHAPE_COUNT         = 5
+        .cerror AIRPORT_ASSET_ADDR + $300 + AIRPORT_ART_CHARS * 64 > ACTOR_SPR_ADDR, "airport art runs into the actor sprites"
+        .cerror ACTOR_SPR_ADDR + ACT_SHAPE_COUNT * 64 > $60000, "actor sprites overflow bank 5"
 ; City-evaluation glyphs (%, +, -, ?): stamped at runtime by ovr-eval.asm each
 ; time the window opens; the text set has no such punctuation.
 EVAL_GLYPH_BASE         = BLDG_CHAR_BASE + BLDG_CHAR_COUNT

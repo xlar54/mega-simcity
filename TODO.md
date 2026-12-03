@@ -105,7 +105,8 @@ when we cross either limit.
       (4x4 cells) and coal-plant (3x4 cells) cursor shapes because free map-cell
       values are scarce (28..59 and 243..254 are now used). Bigger buildings
       need the cell-encoding rework under "Encoding ceilings".
-- [ ] **Airport / seaport extras.** No planes, ships, crashes or flight paths;
+- [~] **Airport / seaport extras.** Planes take off from a powered airport and
+      ships sail out of a powered seaport (`src/actors.asm`, sprites 6 / 7). Still no crashes or flight paths;
       seaports do not need a coastline orientation; no stadium game-day traffic.
 - [~] **Evaluation history.** Stage 4 adds the history graphs (112 months
       of R/C/I, crime, pollution, cash), saved with the city since v8 (stage
@@ -127,10 +128,10 @@ when we cross either limit.
       wear, news-bar goto.
 - [x] **Riot and monster disasters.** (stage 4)
 - [x] **Random disasters** with the RANDOM toggle in the picker (stage 4).
-- [ ] **Monster is one cell.** It shares the tornado path; a bigger animated
-      sprite would read better.
-- [ ] **Fire engines / visible fire-fighting.** Coverage just raises the
-      chance a fire goes out; no dispatched trucks.
+- [x] **Monster is one cell.** A 16x16 sprite (actor slot 0) now follows it.
+- [x] **Fire engines / visible fire-fighting.** A fire truck (actor slot 1)
+      drives from the first fire station to the first fire, one cell per sim
+      tick, and fires within one cell of it go out.
 - [x] **Disaster cleanup refreshes.** (stage 4: `reorient` / `reorient_cell`
       in ovr-sim after every wrecked footprint or cell, wear included.)
 - [x] **Disaster state is saved** (v11): ovr-sim's state block at

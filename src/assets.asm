@@ -261,6 +261,25 @@ airport_name:
         .text "airport"
 airport_name_end:
 
+; Map-actor sprite shapes (monster, fire truck, plane, ship) -> ACTOR_SPR_ADDR.
+; Boot-only: they live in this PRG and in bank 5, never in resident RAM.
+boot_load_actor_shapes:
+        lda #$00
+        sta $D707
+        .byte $80, $00
+        .byte $81, $00
+        .byte $00
+        .byte $00
+        .word ACT_SHAPE_COUNT * 64
+        .word actor_shapes
+        .byte $00
+        .word <>ACTOR_SPR_ADDR
+        .byte `ACTOR_SPR_ADDR
+        .byte $00
+        .word $0000
+        rts
+        .include "assets/actor_shapes.asm"
+
 ;---------------------------------------------------------------------------------------
 ; Palette (shared by both tilesets)
 ;

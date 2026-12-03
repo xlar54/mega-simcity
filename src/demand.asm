@@ -361,7 +361,12 @@ _dcs_hit:
         tya
         beq _dcs_next               ; unpowered building does not count
         inc demand_have,x
+        tza                         ; remember where (map offset) for actors.asm
+        sta dv_special_pos_lo,x
+        lda MAP_PTR+1
+        sta dv_special_pos_hi,x
         bra _dcs_next
+        .cerror (ATTIC_MAP_PHYS & $FFFF) != 0, "dv_special_pos assumes the map starts on a bank boundary"
         .cerror (ATTIC_POWER_PHYS ^ ATTIC_MAP_PHYS) & $FF00FFFF != 0, "power / map arrays must differ only in byte 2"
         .cerror FIN_SCAN_FULL_PAGES * 256 + FIN_SCAN_REMAINDER != CELL_COLS * CELL_ROWS, "special-building scan must cover the map exactly"
         .cerror FIN_SCAN_REMAINDER == 0, "special-building scan expects a partial last page"
@@ -693,6 +698,8 @@ demand_com:     .byte 0     ; (lv_growth_scale and the meter index them by kind)
 demand_ind:     .byte 0
 demand_have:    .byte 0, 0, 0   ; powered stadium / seaport / airport count (SPECIAL_*)
 demand_need:    .byte 0, 0, 0   ; 1 = city is big enough to want one and has none
+dv_special_pos_lo: .byte 0, 0, 0   ; map offset of the last powered origin seen
+dv_special_pos_hi: .byte 0, 0, 0   ; per SPECIAL_* (valid while demand_have > 0)
 dv_special_size:   .byte DEMAND_STADIUM_POP / 16, DEMAND_SEAPORT_DEV / 16, DEMAND_AIRPORT_DEV / 16
 dv_special_origin: .byte STADIUM_CELL_FIRST, SEAPORT_CELL_FIRST, AIRPORT_CELL_FIRST
 dm_bar_h:       .byte 0, 0, 0

@@ -90,6 +90,7 @@ loader_entry:
         jsr ui_load
         jsr boot_load_buildings              ; stadium/seaport art -> char RAM
         jsr boot_load_airport                ; 16x16 airport art + cursor -> bank 5
+        jsr boot_load_actor_shapes           ; monster / truck / plane / ship sprites -> bank 5
 
         ; --- Stage 3: hand off to the tail trampoline ---------------------------------
         ; The next step KERNAL_LOADs mega-simcity.prg over us, which means the

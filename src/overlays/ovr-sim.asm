@@ -140,7 +140,9 @@ _st_run:
 +       lda tor_steps
         beq +
         jsr tor_tick
-+       ; fall through
++       jsr truck_step              ; fire truck sprite (actors.asm)
+        jsr monster_export
+        ; fall through
 sim_update_active:
         lda #0
         ldx fire_n
@@ -224,6 +226,24 @@ _ft_live:
         jsr rnd
         cmp f_tmp
         bcc _ft_out                 ; fire fighters
+        lda actor_kind+1            ; the fire truck puts out everything
+        cmp #ACT_TRUCK              ; within one cell of it
+        bne +
+        lda f_cx
+        sec
+        sbc actor_cx+1
+        clc
+        adc #1
+        cmp #3
+        bcs +
+        lda f_cy
+        sec
+        sbc actor_cy+1
+        clc
+        adc #1
+        cmp #3
+        bcc _ft_out
++
         lda f_v
         eor #(FIRE_CELL_A ^ FIRE_CELL_B)
         jsr cell_write              ; flicker
@@ -262,6 +282,71 @@ _ft_next:
         ldx f_i
         inx
         jmp _ft_loop
+
+;---------------------------------------------------------------------------------------
+; Fire truck (actor slot 1): while fires burn and the city has a fire station,
+; it starts at the first station and drives one cell per tick (x first, then y)
+; towards the first live fire; fire_tick puts out fires within one cell of it.
+; actors.asm removes it when DIS_ACTIVE_FIRE clears.
+;---------------------------------------------------------------------------------------
+truck_step:
+        lda fire_n
+        beq _ts_done
+        lda actor_kind+1
+        cmp #ACT_TRUCK
+        beq _ts_move
+        lda firestation_count
+        beq _ts_done
+        lda firestation_org_x_arr   ; station centre (3x3)
+        inc a
+        sta act_cx
+        lda firestation_org_y_arr
+        inc a
+        sta act_cy
+        bra _ts_place
+_ts_move:
+        lda actor_cx+1
+        sta act_cx
+        lda actor_cy+1
+        sta act_cy
+        lda fire_x                  ; list is compact after fire_tick
+        cmp act_cx
+        beq _ts_y
+        bcc +
+        inc act_cx
+        bra _ts_place
++       dec act_cx
+        bra _ts_place
+_ts_y:
+        lda fire_y
+        cmp act_cy
+        beq _ts_done                ; on the fire: stay and fight it
+        bcc +
+        inc act_cy
+        bra _ts_place
++       dec act_cy
+_ts_place:
+        ldx #1
+        lda #ACT_TRUCK
+        jmp actor_place_cell
+_ts_done:
+        rts
+
+; Monster (actor slot 0): follow tor_x / tor_y while the monster walks.
+monster_export:
+        lda tor_steps
+        beq _me_done
+        lda tor_kind
+        beq _me_done
+        lda tor_x
+        sta act_cx
+        lda tor_y
+        sta act_cy
+        ldx #0
+        lda #ACT_MONSTER
+        jmp actor_place_cell
+_me_done:
+        rts
 
 list_compact_fire:
         ldx #0
