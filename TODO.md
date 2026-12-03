@@ -59,21 +59,25 @@ Both are guarded by `.cerror` lines (see `src/platform.asm` and
 `src/shared/ui_tile_layout.asm`); the build will fail with a pointed message
 when we cross either limit.
 
-- [ ] **`cell_to_char` returns an 8-bit char id.** `set_fcm_char16` already
-      exists, but `cell_to_char` (`src/render.asm`) only `adc`s
-      `struct_char_base_lo,y` and `render_draw_tile` calls plain
-      `set_fcm_char`. The next wave of structure art that pushes past char 255
-      would silently truncate. Fix: widen `cell_to_char` to return the high
-      byte (e.g. in `snc_char_hi`) and have `render_draw_tile` route through
-      `set_fcm_char16`. The `.cerror` guard catches the day this matters.
+- [x] **`cell_to_char` returns an 8-bit char id.** Done: `render_draw_tile`
+      writes through `set_fcm_char16` with `snc_char_hi` (the airport's art
+      lives at char 1548+ in bank 5).
 
-- [ ] **Map-cell `$80` zone-literal collision.** Structure cell values live
-      below `ZONE_CELL_LITERAL` ($80); today the highest is 94. A handful more
-      3x4 structures will push past $80 and clash with the zone-literal bit. Fix
-      options: (a) reserve a sub-range below $80 for power sources and a higher
-      one above for non-power structures; (b) repack to a `(struct_idx<<4 |
-      position)` byte (16 structures, ≤16 cells each); (c) widen the map cell to
-      2 bytes (most invasive). Decide before the encoding actually overflows.
+- [x] **Map-cell `$80` zone-literal collision.** Gone: the bit-7 encoding was
+      retired and zones are ordinary values (126..152).
+
+- [ ] **The one-byte map cell is nearly full.** Free values 28..70 and
+      243..254 went to the stadium, seaport, disaster cells and the airport's
+      cell classes. The next large building needs a decision:
+      (a) more "class + Attic side plane" buildings like the airport (map
+      holds a class, `ATTIC_APAUX` holds the art char; cheap, no save change),
+      or (b) widen the map cell to 2 bytes (most invasive: render, sim,
+      save format, every `[MAP_PTR],z` read).
+
+- [ ] **Resident RAM is nearly full.** After the actor sprites, main has
+      about 340 bytes before `$A000` and the lowram segment about 25 bytes
+      before `$1F00`. New resident features should go into overlays, or free
+      `$0200-$15FF` the way the template's `kst_low_take` does.
 
 ## Save / load
 
