@@ -92,18 +92,20 @@ loader_entry:
         jsr boot_load_airport                ; 16x16 airport art + cursor -> bank 5
 
         ; --- Stage 3: hand off to the tail trampoline ---------------------------------
-        ; The next step KERNAL_LOADs mega-simcity.prg over us at $2001, which
-        ; means the running instruction stream cannot be inside the loader
-        ; anymore. Copy a tiny trampoline (KERNAL_SETBNK/SETLFS/SETNAM/LOAD +
-        ; JMP) into TRAMP_DEST ($1600, reserved in platform.asm) and jump to
-        ; it. mega-simcity.prg's load range is $2001..end so $1600 is
-        ; untouched by the second LOAD.
+        ; The next step KERNAL_LOADs mega-simcity.prg over us, which means the
+        ; running instruction stream cannot be inside the loader anymore. Copy
+        ; a tiny trampoline (KERNAL_SETBNK/SETLFS/SETNAM/LOAD + JMP) into
+        ; TRAMP_DEST ($1600, reserved in platform.asm) and jump to it.
+        ; mega-simcity.prg's load range starts at LOWRAM_ADDR ($1700: the
+        ; lowram segment, then the BASIC stub at $2001 and resident code), so
+        ; the $1600 page is untouched by the second LOAD. The trampoline must
+        ; stay inside $1600-$16FF (asserted below).
         ;
-        ; LOAD convention: secondary=1 (use PRG header). The 2-byte header in
-        ; mega-simcity.prg places the body starting at $2001+2 = $2003. Today
-        ; main.asm puts a BASIC stub at $2001..$2011 and main_entry at $2012
-        ; (the SYS target). In Phase 1 main is unchanged, so the trampoline
-        ; just JMPs to main_entry's address as imported via the .lbl file.
+        ; LOAD convention: secondary=1 (use the PRG header, $1700). main.asm
+        ; still puts its BASIC stub at $2001..$2011 and main_entry at $2012,
+        ; which is pinned above. The LOAD gets BOOT_LOAD_TRIES attempts; after
+        ; that the border goes red and a message is printed (the loader body is
+        ; partly overwritten by then, so the trampoline carries its own text).
         ldx #tramp_size
 _lcp:   lda tramp_src-1,x
         sta TRAMP_DEST-1,x
@@ -113,6 +115,9 @@ _lcp:   lda tramp_src-1,x
 
 tramp_src:
 .logical TRAMP_DEST
+        lda #BOOT_LOAD_TRIES
+        sta tr_tries
+tr_try:
         lda #$00                             ; data bank = 0 (chip RAM)
         ldx #$00                             ; filename bank = 0
         jsr KERNAL_SETBNK
@@ -128,14 +133,39 @@ tramp_src:
         ldx #$00                             ; X/Y unused when secondary=1
         ldy #$00
         jsr KERNAL_LOAD
-        ; mega-simcity is now resident at $2001. JMP to its entry point.
+        bcc tr_ok
+        dec tr_tries
+        bne tr_try
+        lda #2                               ; red border = boot failed
+        sta $D020
+        ldx #0
+-       lda tr_msg,x
+        beq tr_park
+        stx tr_tries
+        jsr KERNAL_CHROUT
+        ldx tr_tries
+        inx
+        bne -
+tr_park:
+        jmp tr_park
+tr_ok:
+        ; mega-simcity is now resident from $1700. JMP to its entry point.
         jmp main_entry
+tr_tries:
+        .byte 0
+tr_msg:
+        .byte $0D
+        .text "DISK ERROR LOADING MEGA-SIMCITY"
+        .byte $0D
+        .text "CHECK THE DISK, THEN RESET."
+        .byte $0D, 0
 main_prg_name:
         .text "mega-simcity"
 main_prg_name_end:
 .endlogical
 tramp_size = * - tramp_src
         .cerror tramp_size > 255, "loader trampoline > 255 bytes; X-indexed copy loop overflows"
+        .cerror TRAMP_DEST + tramp_size > LOWRAM_ADDR, "loader trampoline runs into LOWRAM_ADDR; the main PRG LOAD would overwrite it"
 
 ;=======================================================================================
 ; Modules pulled in from the existing tree -- ONLY the boot/asset surface.

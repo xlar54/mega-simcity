@@ -9,25 +9,122 @@
 ; the runtime-built map cursor chars.
 ;=======================================================================================
 
-; KERNAL-LOAD a disk file into staging RAM, then DMA it up to an Attic bank.
-LOAD_ASSET .macro name, namelen, size, attic_mb, attic_addr, attic_bank
--
-        lda #TILESET_STAGE_BANK         ; .A = data bank (5); .X = filename bank (0)
+;---------------------------------------------------------------------------------------
+; Bounded boot LOAD.
+;
+; Every required boot asset goes through boot_kload: SETBNK / SETLFS / SETNAM /
+; LOAD ($40 = ignore the PRG header, load to X/Y) with BOOT_LOAD_TRIES
+; attempts. When every attempt fails it does NOT spin: boot_fatal_disk turns
+; the border red, prints "DISK ERROR LOADING <name>" through CHROUT (we are
+; still in the pristine BASIC65 boot environment, so the KERNAL screen editor
+; works) and parks. A visible error beats the old silent `bcs -` hang.
+;
+; Inputs (set by the BOOT_LOAD_FILE macro): bkl_bank = data bank, bkl_addr = load
+; address in that bank, bkl_name / bkl_len = filename (bank 0).
+;---------------------------------------------------------------------------------------
+BOOT_LOAD_TRIES = 3
+
+BOOT_LOAD_FILE .macro name, namelen, bank, addr
+        lda #\bank
+        sta bkl_bank
+        lda #<(\addr)
+        sta bkl_addr
+        lda #>(\addr)
+        sta bkl_addr+1
+        lda #<\name
+        sta bkl_name
+        lda #>\name
+        sta bkl_name+1
+        lda #\namelen
+        sta bkl_len
+        jsr boot_kload
+.endmacro
+
+boot_kload:
+        lda #BOOT_LOAD_TRIES
+        sta bkl_tries
+_bkl_try:
+        lda bkl_bank                    ; .A = data bank; .X = filename bank (0)
         ldx #$00
-        jsr KERNAL_SETBNK
+        jsr KERNAL_SETBNK               ; before every SETLFS/SETNAM/LOAD (CLAUDE.md)
         lda #0
         ldx #8
         ldy #0
         jsr KERNAL_SETLFS
-        lda #\namelen
-        ldx #<\name
-        ldy #>\name
+        lda bkl_len
+        ldx bkl_name
+        ldy bkl_name+1
         jsr KERNAL_SETNAM
         lda #$40
-        ldx #<TILESET_STAGE_ADDR
-        ldy #>TILESET_STAGE_ADDR
+        ldx bkl_addr
+        ldy bkl_addr+1
         jsr KERNAL_LOAD
-        bcs -
+        bcc _bkl_ok
+        dec bkl_tries
+        bne _bkl_try
+        jmp boot_fatal_disk
+_bkl_ok:
+        rts
+
+bkl_bank:  .byte 0
+bkl_addr:  .word 0
+bkl_name:  .word 0
+bkl_len:   .byte 0
+bkl_tries: .byte 0
+
+; Never returns. Screen is still the BASIC65 text screen at this point.
+boot_fatal_disk:
+        lda #2                          ; red border = boot failed
+        sta $D020
+        ldx #0
+-       lda bfd_msg1,x
+        beq +
+        jsr KERNAL_CHROUT
+        inx
+        bne -
++       lda bkl_name                    ; self-modify the filename read below
+        sta _bfd_src+1
+        lda bkl_name+1
+        sta _bfd_src+2
+        ldx #0
+_bfd_name:
+        cpx bkl_len
+        beq _bfd_name_done
+_bfd_src:
+        lda $FFFF,x
+        cmp #'a'                        ; ASCII lower -> PETSCII upper
+        bcc +
+        cmp #'z'+1
+        bcs +
+        sec
+        sbc #$20
++       stx bkl_tries                   ; CHROUT may clobber X
+        jsr KERNAL_CHROUT
+        ldx bkl_tries
+        inx
+        bne _bfd_name
+_bfd_name_done:
+        ldx #0
+-       lda bfd_msg2,x
+        beq _bfd_park
+        jsr KERNAL_CHROUT
+        inx
+        bne -
+_bfd_park:
+        jmp _bfd_park                   ; IRQs stay on; RESET to retry
+
+bfd_msg1:
+        .byte $0D
+        .text "DISK ERROR LOADING "
+        .byte 0
+bfd_msg2:
+        .byte $0D
+        .text "CHECK THE DISK, THEN RESET."
+        .byte $0D, 0
+
+; KERNAL-LOAD a disk file into staging RAM, then DMA it up to an Attic bank.
+LOAD_ASSET .macro name, namelen, size, attic_mb, attic_addr, attic_bank
+        #BOOT_LOAD_FILE \name, \namelen, TILESET_STAGE_BANK, TILESET_STAGE_ADDR
         lda #$00
         sta $D707
         .byte $80, $00
@@ -139,22 +236,7 @@ ovr_newcity_name_end:
 ; one DMA straight into char RAM at BLDG_CHAR_BASE (no Attic copy -- nothing
 ; reloads these chars at runtime).
 boot_load_buildings:
--       lda #TILESET_STAGE_BANK
-        ldx #$00
-        jsr KERNAL_SETBNK
-        lda #0
-        ldx #8
-        ldy #0
-        jsr KERNAL_SETLFS
-        lda #bldg_name_end - bldg_name
-        ldx #<bldg_name
-        ldy #>bldg_name
-        jsr KERNAL_SETNAM
-        lda #$40
-        ldx #<TILESET_STAGE_ADDR
-        ldy #>TILESET_STAGE_ADDR
-        jsr KERNAL_LOAD
-        bcs -
+        #BOOT_LOAD_FILE bldg_name, bldg_name_end - bldg_name, TILESET_STAGE_BANK, TILESET_STAGE_ADDR
         lda #$00
         sta $D707
         .byte $80, $00
@@ -178,22 +260,7 @@ bldg_name_end:
 ; AIRPORT_ASSET_ADDR (the 2-byte PRG header lands just below it). Runs last,
 ; after every load that uses the bank-5 stage below it.
 boot_load_airport:
--       lda #`AIRPORT_ASSET_ADDR
-        ldx #$00
-        jsr KERNAL_SETBNK
-        lda #0
-        ldx #8
-        ldy #0
-        jsr KERNAL_SETLFS
-        lda #airport_name_end - airport_name
-        ldx #<airport_name
-        ldy #>airport_name
-        jsr KERNAL_SETNAM
-        lda #$40
-        ldx #<(AIRPORT_ASSET_ADDR - 2)
-        ldy #>(AIRPORT_ASSET_ADDR - 2)
-        jsr KERNAL_LOAD
-        bcs -
+        #BOOT_LOAD_FILE airport_name, airport_name_end - airport_name, `AIRPORT_ASSET_ADDR, <>(AIRPORT_ASSET_ADDR - 2)
         rts
 
 airport_name:
