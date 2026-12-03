@@ -84,13 +84,18 @@ REM AFTER main. Phase 1: loader runs on SYS, stages assets, trampoline-loads
 REM mega-simcity.prg, JMPs main_entry. Main is unchanged in Phase 1.
 .\64tass.exe --cbm-prg -a src\loader.asm -L target\loader.lst -o target\loader
 if errorlevel 1 exit /b 1
+.\64tass.exe --cbm-prg -a src\autoboot.asm -o target\autoboot
+if errorlevel 1 exit /b 1
 
 cd target
 ..\c1541.exe -format "simcity,01" d81 mega-simcity.d81
 if errorlevel 1 exit /b 1
-REM Disk-image order matters: loader is first so MEGA65 autoboot (F1/RUN
-REM the first PRG) picks it up; then mega-simcity (trampoline target), then
+REM Disk-image order matters: AUTOBOOT.C65 (10 RUN "LOADER") is first, so a
+REM real MEGA65 starts the game at power-on and Xemu -autoload (first file)
+REM does the same; then loader, mega-simcity (trampoline target), then
 REM overlays the main game streams during gameplay, then bulk tile data.
+..\c1541.exe -attach mega-simcity.d81 -write autoboot autoboot.c65
+if errorlevel 1 exit /b 1
 ..\c1541.exe -attach mega-simcity.d81 -write loader loader
 if errorlevel 1 exit /b 1
 ..\c1541.exe -attach mega-simcity.d81 -write mega-simcity mega-simcity

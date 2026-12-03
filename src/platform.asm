@@ -88,6 +88,7 @@ KERNAL_CHRIN            = $FFCF     ; one byte from current input channel
 KERNAL_LOAD             = $FFD5
 KERNAL_SAVE             = $FFD8
 KERNAL_PLOT             = $FFF0
+KERNAL_READST           = $FFB7     ; I/O status byte (bit 7 = device not present)
 
 ; Keep runtime display buffers away from the KERNAL/DOS workspace range at
 ; $10000-$11FFF and the color-RAM mirror near the top of bank 1.

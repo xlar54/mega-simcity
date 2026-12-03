@@ -31,10 +31,11 @@ for o in ovr-disk ovr-inspect ovr-budget ovr-disaster ovr-eval ovr-sim ovr-mmap 
     64tass --cbm-prg -a "src/overlays/$o.asm" -L "target/$o.lst" -o "target/$o"
 done
 64tass --cbm-prg -a src/loader.asm -L target/loader.lst -o target/loader
+64tass --cbm-prg -a src/autoboot.asm -o target/autoboot
 
-# Disk image. Order matters (see build.bat): loader first for autoboot.
+# Disk image. Order matters (see build.bat): AUTOBOOT.C65 first, then loader.
 cd target
-args=(-n simcity -i 01 -f loader -w loader -f mega-simcity -w mega-simcity -f tile-edit -w tile-edit)
+args=(-n simcity -i 01 -f autoboot.c65 -w autoboot -f loader -w loader -f mega-simcity -w mega-simcity -f tile-edit -w tile-edit)
 for f in ovr-disk ovr-inspect ovr-budget ovr-disaster ovr-eval ovr-sim ovr-mmap ovr-sim2 ovr-graph ovr-newcity ovr-scenario tileset uitiles palette bldgart airport; do args+=(-f "$f" -w "$f"); done
 rm -f mega-simcity.d81
 # Scenario cities (stage 5): ordinary v8 save files, written as SEQ so the

@@ -940,6 +940,8 @@ odv_read_drive_status:
         ldx #15
         jsr KERNAL_CHKIN
         bcs _odv_rds_fail
+        jsr KERNAL_READST                 ; no device: CHRIN would wait on the
+        bmi _odv_rds_fail                 ; keyboard for ever (lib/kstream_tramp)
         jsr KERNAL_CHRIN                  ; tens digit, ASCII
         sta odv_tmp
         jsr KERNAL_CHRIN                  ; units digit (drain it)
