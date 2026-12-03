@@ -109,8 +109,8 @@ when we cross either limit.
       seaports do not need a coastline orientation; no stadium game-day traffic.
 - [~] **Evaluation history.** Stage 4 adds the history graphs (112 months
       of R/C/I, crime, pollution, cash), saved with the city since v8 (stage
-      5), but the score has no annual change, and `eval_pop_year` is not saved (a
-      loaded city counts net migration from the load).
+      5), and (v11) the evaluation shows the score change since the last year end;
+      `eval_pop_year` and `eval_score_last` are saved.
 - [x] **Top-strip button for the evaluation.** (stage 4: report-card icon) It opens from the `E` key only;
       a 2x2 icon in the top strip would match the other popups.
 - [x] **Save/load in the xemu harness.** Stage 4: the test ROM stubs OPEN /
@@ -133,14 +133,15 @@ when we cross either limit.
       chance a fire goes out; no dispatched trucks.
 - [x] **Disaster cleanup refreshes.** (stage 4: `reorient` / `reorient_cell`
       in ovr-sim after every wrecked footprint or cell, wear included.)
-- [ ] **Disaster state is not saved.** A city saved mid-fire is reloaded with
-      static fire cells; the monthly pass adopts them into the fire list (and
-      clears stray flood / tornado cells), so they resume within a month.
+- [x] **Disaster state is saved** (v11): ovr-sim's state block at
+      `SIM_STATE_ADDR` plus `disaster_active` / `disaster_pending` go in the
+      file, so fires, floods and tornadoes carry on after a load.
 - [ ] **Funding is per-service, not per-month.** The sliders change what the
       year-end bill pays; the monthly running total in finance.asm is still the
       full request.
-- [ ] **Traffic overlay is road-only and coarse** (5 levels from the existing
-      per-cell traffic snapshot); no pollution-from-traffic yet.
+- [~] **Traffic overlay is road-only and coarse** (5 levels from the existing
+      per-cell traffic snapshot). Traffic now feeds pollution: the land-value
+      sample pass adds level * `LV_TRAFFIC_POLL` per sampled road cell.
 - [ ] **The minimap data overlays are rebuilt every 64 frames from the
       overlay** (DMA 4 KB in + one pass); fine today, but it is the first
       thing to optimise if the frame budget gets tight.

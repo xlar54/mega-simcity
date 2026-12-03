@@ -18,7 +18,10 @@
 ;                      three raw layers through lv_class_tab:
 ;                        terrain : water/shore, trees, parks   (scenery)
 ;                        density : houses, apartments, shops    (people)
-;                        pollution source: heavy industry, coal plants
+;                        pollution source: heavy industry, coal plants,
+;                                          and road traffic (the same 4
+;                                          cells' levels from the Attic
+;                                          traffic array, * LV_TRAFFIC_POLL)
 ;   2. Blur         -- 1-2-1 x 1-2-1 kernel spreads each raw layer one block,
 ;                      so a park helps its neighbours and smoke drifts.
 ;   3. Police       -- every POWERED police station stamps a diamond of coverage
@@ -35,8 +38,9 @@
 ; amount, or asks for decay when a block is too dangerous / dirty / unwanted.
 ;
 ; Zero page: LYR_P0..LYR_P5 ($D0-$EB) are 32-bit layer row pointers. The game
-; runs with interrupts masked and never calls KERNAL after boot, so the BASIC /
-; KERNAL zero page is free (same reasoning as MAP_PTR at $F6, see MEMORY.md).
+; runs with interrupts masked and only calls the KERNAL inside the kio window
+; (lowram.asm, disk save / load), which never runs while these passes hold
+; pointers, so the BASIC / KERNAL zero page is free (same as MAP_PTR at $F6).
 ;=======================================================================================
 
 LYR_P0                  = $D0       ; 32-bit [lo, hi, bank, mb] layer row pointers
@@ -78,6 +82,11 @@ LYR_COUNT               = 9
 
 ; --- tuning ---
 LV_BASE                 = 40        ; land value of plain ground far from town
+LV_TRAFFIC_POLL         = 3         ; pollution per traffic level per sampled road cell
+                                    ; (4 cells * level 4 * 3 = 48, about one coal-plant cell)
+LV_TRAFFIC_DELTA        = ATTIC_TRAFFIC_PHYS - ATTIC_MAP_PHYS
+        .cerror (LV_TRAFFIC_DELTA & $FFFF) != 0, "traffic array must sit a whole number of banks from the map"
+        .cerror ATTIC_TRAFFIC_PHYS < ATTIC_MAP_PHYS, "traffic array below the map: fix the LV_TRAFFIC_DELTA add"
 LV_DOWNTOWN_RADIUS      = 40        ; blocks; bonus = radius - distance (Manhattan)
 LV_POLICE_RADIUS        = 3         ; blocks (12 cells) -- a bit wider than the 10-cell growth bonus
 LV_POLICE_STRENGTH      = 120
@@ -430,6 +439,28 @@ _lsp_row:
         lda MAP_PTR+3
         adc #0
         sta LYR_P3+3
+        ; LYR_P4 / LYR_P5: the same two rows in the traffic array
+        ldx #3
+-       lda MAP_PTR,x
+        sta LYR_P4,x
+        lda LYR_P3,x
+        sta LYR_P5,x
+        dex
+        bpl -
+        clc
+        lda LYR_P4+2
+        adc #<(LV_TRAFFIC_DELTA >> 16)
+        sta LYR_P4+2
+        lda LYR_P4+3
+        adc #>(LV_TRAFFIC_DELTA >> 16)
+        sta LYR_P4+3
+        clc
+        lda LYR_P5+2
+        adc #<(LV_TRAFFIC_DELTA >> 16)
+        sta LYR_P5+2
+        lda LYR_P5+3
+        adc #>(LV_TRAFFIC_DELTA >> 16)
+        sta LYR_P5+3
         ; raw output rows (padded row = by+1)
         lda lv_by
         inc a
@@ -472,6 +503,27 @@ _lsp_col:
         inz
         lda [LYR_P3],z
         jsr lv_sample_add
+        ; traffic pollution: sum the 4 cells' levels (0..16), * 3, saturate
+        dez
+        dez
+        lda [LYR_P4],z
+        inz
+        inz
+        clc
+        adc [LYR_P4],z
+        adc [LYR_P5],z
+        dez
+        dez
+        adc [LYR_P5],z
+        sta lv_tr_sum
+        asl
+        adc lv_tr_sum               ; * LV_TRAFFIC_POLL (3); no carry: <= 48
+        .cerror LV_TRAFFIC_POLL != 3, "traffic pollution multiply is hard-coded as x3"
+        clc
+        adc lv_acc_poll
+        bcc +
+        lda #255
++       sta lv_acc_poll
         ldz lv_bx
         inz                         ; padded column
         lda lv_acc_poll
@@ -1234,6 +1286,7 @@ lv_sum:         .word 0
 lv_sum2:        .word 0
 lv_sum3:        .word 0
 lv_acc_poll:    .byte 0
+lv_tr_sum:      .byte 0
 lv_acc_terr:    .byte 0
 lv_acc_dens:    .byte 0
 lv_blur_src:    .byte 0
