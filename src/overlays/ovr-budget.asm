@@ -19,25 +19,47 @@
 
         * = OVR_WINDOW_ADDR
 
-ANNUAL_POPUP_W                 = 34
+ANNUAL_POPUP_W                 = 29
 ANNUAL_POPUP_H                 = 22
 ANNUAL_POPUP_L                 = 5
-ANNUAL_POPUP_T                 = 3
+ANNUAL_POPUP_T                 = 2
 
-AB_LABEL_COL                   = 2
-AB_VALUE_COL                   = 23
-AB_RATE_LABEL_COL              = 4
-AB_RATE_DIGIT_COL              = 10
-AB_RATE_UP_COL                 = 23
-AB_RATE_DOWN_COL               = 25
-AB_RES_RATE_ROW                = 5
-AB_COM_RATE_ROW                = 7
-AB_IND_RATE_ROW                = 9
-AB_FUND_ROW0                   = 13        ; roads, police, fire on rows 13..15
-AB_FUND_ZERO_COL               = 9         ; click here for 0%
-AB_FUND_BAR_COL                = 10        ; 10 cells, 10% each
+; Layout. Rows are popup-local. AB_X_* are popup-local PHYSICAL columns (thin
+; 640-mode text: two per logical cell); *_COL are logical cells (click
+; targets and the doubled slider glyphs).
+AB_X_HEAD                      = 3         ; section headers
+AB_X_LABEL                     = 5         ; line items
+AB_X_MONEY                     = 44        ; "$1,234,567"
+AB_X_RATE                      = 28        ; "07%"
+AB_X_PCT                       = 37        ; "100%"
+AB_RATE_DOWN_COL               = 13        ; "-" (logical col 13 = phys 26)
+AB_RATE_UP_COL                 = 16        ; "+" (phys 32)
+AB_ROW_INCOME                  = 3
+AB_RES_RATE_ROW                = 4
+AB_COM_RATE_ROW                = 5
+AB_IND_RATE_ROW                = 6
+AB_ROW_TOTAL_IN                = 7
+AB_ROW_DIV1                    = 9
+AB_ROW_EXP                     = 10
+AB_FUND_ROW0                   = 11        ; roads, police, fire on rows 11..13
+AB_ROW_PARKS                   = 14
+AB_ROW_TOTAL_EXP               = 15
+AB_ROW_DIV2                    = 16
+AB_ROW_NET                     = 17
+AB_FUND_ZERO_COL               = 7         ; click here for 0%
+AB_FUND_BAR_COL                = 8         ; 10 cells, 10% each
 AB_FUND_BAR_LEN                = 10
-AB_FUND_PCT_COL                = 20        ; 3 digits
+        .cerror (AB_FUND_BAR_COL + AB_FUND_BAR_LEN) * 2 > AB_X_PCT, "budget slider runs into the percent column"
+        .cerror AB_X_MONEY + 10 > (ANNUAL_POPUP_W - 1) * 2, "budget money column runs into the border"
+
+; Thin glyph bytes (text_put: $80 | ROM screen code).
+TH_SPACE                       = $A0
+TH_DOLLAR                      = $A4
+TH_PCT                         = $A5
+TH_PLUS                        = $AB
+TH_COMMA                       = $AC
+TH_MINUS                       = $AD
+TH_0                           = $B0
 SLIDER_ON_CHAR                 = SLIDER_GLYPH_BASE
 SLIDER_OFF_CHAR                = SLIDER_GLYPH_BASE + 1
 
@@ -76,26 +98,24 @@ AB_ADD_32 .macro target, src
         sta \target+3
 .endmacro
 
-BUDGET_STRING .macro str, len, col, row
+BUDGET_STRING .macro str, x, row
         lda #<\str
         sta ab_str_ptr
         lda #>\str
         sta ab_str_ptr+1
-        lda #\len
-        sta ab_str_len
-        lda #\col
+        lda #\x
         sta ab_str_col
         lda #\row
         sta ab_str_row
         jsr ab_draw_string
 .endmacro
 
-BUDGET_MONEY .macro amount, col, row
+BUDGET_MONEY .macro amount, row
         lda #<\amount
         sta ab_amount_ptr
         lda #>\amount
         sta ab_amount_ptr+1
-        lda #\col
+        lda #AB_X_MONEY
         sta ab_money_col
         lda #\row
         sta ab_money_row
@@ -440,82 +460,73 @@ _actp_done:
 ;---------------------------------------------------------------------------------------
 
 budget_render_body:
-        BUDGET_STRING str_income, STR_INCOME_LEN, AB_LABEL_COL, 3
-        BUDGET_STRING str_res_taxes, STR_RES_TAXES_LEN, AB_LABEL_COL, 4
-        BUDGET_MONEY finance_res_income, AB_VALUE_COL, 4
-
+        BUDGET_STRING str_income, AB_X_HEAD, AB_ROW_INCOME
+        BUDGET_STRING str_res_taxes, AB_X_LABEL, AB_RES_RATE_ROW
+        BUDGET_MONEY finance_res_income, AB_RES_RATE_ROW
         lda finance_res_tax_rate
-        sta ab_rate_value
-        lda #AB_RES_RATE_ROW
-        sta ab_rate_row
+        ldx #AB_RES_RATE_ROW
         jsr ab_draw_rate_row
-
-        BUDGET_STRING str_com_taxes, STR_COM_TAXES_LEN, AB_LABEL_COL, 6
-        BUDGET_MONEY finance_com_income, AB_VALUE_COL, 6
-
+        BUDGET_STRING str_com_taxes, AB_X_LABEL, AB_COM_RATE_ROW
+        BUDGET_MONEY finance_com_income, AB_COM_RATE_ROW
         lda finance_com_tax_rate
-        sta ab_rate_value
-        lda #AB_COM_RATE_ROW
-        sta ab_rate_row
+        ldx #AB_COM_RATE_ROW
         jsr ab_draw_rate_row
-
-        BUDGET_STRING str_ind_taxes, STR_IND_TAXES_LEN, AB_LABEL_COL, 8
-        BUDGET_MONEY finance_ind_income, AB_VALUE_COL, 8
-
+        BUDGET_STRING str_ind_taxes, AB_X_LABEL, AB_IND_RATE_ROW
+        BUDGET_MONEY finance_ind_income, AB_IND_RATE_ROW
         lda finance_ind_tax_rate
-        sta ab_rate_value
-        lda #AB_IND_RATE_ROW
-        sta ab_rate_row
+        ldx #AB_IND_RATE_ROW
         jsr ab_draw_rate_row
+        BUDGET_STRING str_total_income, AB_X_LABEL, AB_ROW_TOTAL_IN
+        BUDGET_MONEY finance_total_income, AB_ROW_TOTAL_IN
 
-        BUDGET_STRING str_total_income, STR_TOTAL_INCOME_LEN, AB_LABEL_COL, 10
-        BUDGET_MONEY finance_total_income, AB_VALUE_COL, 10
-
-        lda #11
+        lda #AB_ROW_DIV1
         jsr ab_draw_divider
 
-        BUDGET_STRING str_expenditures, STR_EXPENDITURES_LEN, AB_LABEL_COL, 12
-        BUDGET_STRING str_roads, STR_ROADS_LEN, AB_LABEL_COL, AB_FUND_ROW0
-        BUDGET_MONEY ab_paid_road, AB_VALUE_COL, AB_FUND_ROW0
-        BUDGET_STRING str_police, STR_POLICE_LEN, AB_LABEL_COL, AB_FUND_ROW0 + 1
-        BUDGET_MONEY ab_paid_police, AB_VALUE_COL, AB_FUND_ROW0 + 1
-        BUDGET_STRING str_fire, STR_FIRE_LEN, AB_LABEL_COL, AB_FUND_ROW0 + 2
-        BUDGET_MONEY ab_paid_fire, AB_VALUE_COL, AB_FUND_ROW0 + 2
+        BUDGET_STRING str_expenditures, AB_X_HEAD, AB_ROW_EXP
+        BUDGET_STRING str_roads, AB_X_LABEL, AB_FUND_ROW0
+        BUDGET_MONEY ab_paid_road, AB_FUND_ROW0
+        BUDGET_STRING str_police, AB_X_LABEL, AB_FUND_ROW0 + 1
+        BUDGET_MONEY ab_paid_police, AB_FUND_ROW0 + 1
+        BUDGET_STRING str_fire, AB_X_LABEL, AB_FUND_ROW0 + 2
+        BUDGET_MONEY ab_paid_fire, AB_FUND_ROW0 + 2
         ldx #0
         jsr ab_draw_fund_row
         ldx #1
         jsr ab_draw_fund_row
         ldx #2
         jsr ab_draw_fund_row
-        BUDGET_STRING str_parks, STR_PARKS_LEN, AB_LABEL_COL, 16
-        BUDGET_MONEY finance_ytd_park_expense, AB_VALUE_COL, 16
+        BUDGET_STRING str_parks, AB_X_LABEL, AB_ROW_PARKS
+        BUDGET_MONEY finance_ytd_park_expense, AB_ROW_PARKS
+        BUDGET_STRING str_total_expenses, AB_X_LABEL, AB_ROW_TOTAL_EXP
+        BUDGET_MONEY finance_total_expense, AB_ROW_TOTAL_EXP
 
-        BUDGET_STRING str_total_expenses, STR_TOTAL_EXPENSES_LEN, AB_LABEL_COL, 17
-        BUDGET_MONEY finance_total_expense, AB_VALUE_COL, 17
+        lda #AB_ROW_DIV2
+        jsr ab_draw_divider
 
-        lda #AB_LABEL_COL
+        lda #1                      ; clear the net label (revenue / loss differ)
         sta ab_clear_col
-        lda #18
+        lda #AB_ROW_NET
         sta ab_clear_row
-        lda #14
+        lda #9
         sta ab_clear_len
         jsr ab_clear_span
         lda finance_net_negative
         bne _brb_loss
-        BUDGET_STRING str_net_revenue, STR_NET_REVENUE_LEN, AB_LABEL_COL, 18
+        BUDGET_STRING str_net_revenue, AB_X_HEAD, AB_ROW_NET
         bra _brb_net_money
 _brb_loss:
-        BUDGET_STRING str_net_loss, STR_NET_LOSS_LEN, AB_LABEL_COL, 18
+        BUDGET_STRING str_net_loss, AB_X_HEAD, AB_ROW_NET
 _brb_net_money:
-        BUDGET_MONEY finance_net_abs, AB_VALUE_COL, 18
+        BUDGET_MONEY finance_net_abs, AB_ROW_NET
         rts
 
-; X = 0 roads / 1 police / 2 fire: slider bar + percent digits.
+; X = 0 roads / 1 police / 2 fire: slider bar + percent.
 ab_draw_fund_row:
         stx ab_fund_idx
         txa
         clc
         adc #AB_FUND_ROW0
+        sta ab_fund_lrow
         clc
         adc popup_t
         sta ab_fund_row
@@ -553,7 +564,7 @@ _adfr_cell:
         lda ab_fund_i
         cmp #AB_FUND_BAR_LEN
         bne _adfr_cell
-        ; digits: hundreds (blank if 0), tens (blank if both 0), units
+        ; "100%" / " 50%" / "  0%"
         lda ab_fund_pct
         ldx #0
 -       cmp #100
@@ -570,37 +581,31 @@ _adfr_cell:
         bra -
 +       sta ab_fund_d1
         stx ab_fund_d10
-        lda ab_fund_d100
+        lda #TH_SPACE
+        ldx ab_fund_d100
         beq +
-        clc
-        adc #UI_TEXT_0
-        bra ++
-+       lda #UI_TILE_PANEL
-+       ldx #AB_FUND_PCT_COL
-        jsr _adfr_digit
-        lda ab_fund_d100
-        ora ab_fund_d10
-        beq +
-        lda ab_fund_d10
-        clc
-        adc #UI_TEXT_0
-        bra ++
-+       lda #UI_TILE_PANEL
-+       ldx #AB_FUND_PCT_COL + 1
-        jsr _adfr_digit
-        lda ab_fund_d1
-        clc
-        adc #UI_TEXT_0
-        ldx #AB_FUND_PCT_COL + 2
-_adfr_digit:
-        pha
         txa
-        clc
-        adc popup_l
-        tax
-        ldy ab_fund_row
-        pla
-        jmp set_fcm_char
+        ora #TH_0
++       ldx #AB_X_PCT
+        jsr _adfr_put
+        lda #TH_SPACE
+        ldx ab_fund_d100
+        bne +
+        ldx ab_fund_d10
+        beq ++
++       lda ab_fund_d10
+        ora #TH_0
++       ldx #AB_X_PCT + 1
+        jsr _adfr_put
+        lda ab_fund_d1
+        ora #TH_0
+        ldx #AB_X_PCT + 2
+        jsr _adfr_put
+        lda #TH_PCT
+        ldx #AB_X_PCT + 3
+_adfr_put:
+        ldy ab_fund_lrow
+        jmp ab_text
 
 ; Stamp the two slider glyphs (filled step, empty track) into char RAM.
 ab_build_slider_glyphs:
@@ -662,51 +667,38 @@ ab_slider_bits:
         .byte $00, $7E, $7E, $7E, $7E, $7E, $7E, $00    ; filled
         .byte $00, $00, $00, $FF, $FF, $00, $00, $00    ; empty
 
+; A = rate %, X = popup-local row: "-  07%  +" (the - / + are click targets).
 ab_draw_rate_row:
-        lda #<str_rate
-        sta ab_str_ptr
-        lda #>str_rate
-        sta ab_str_ptr+1
-        lda #STR_RATE_LEN
-        sta ab_str_len
-        lda #AB_RATE_LABEL_COL
-        sta ab_str_col
-        lda ab_rate_row
-        sta ab_str_row
-        jsr ab_draw_string
-
+        sta ab_rate_value
+        stx ab_rate_row
+        lda #TH_MINUS
+        ldx #AB_RATE_DOWN_COL * 2
+        ldy ab_rate_row
+        jsr ab_text
         lda ab_rate_value
         ldx #0
-_adrr_tens:
-        cmp #10
-        bcc _adrr_digits
+-       cmp #10
+        bcc +
         sec
         sbc #10
         inx
-        bra _adrr_tens
-_adrr_digits:
-        sta ab_rate_units
-        stx ab_rate_tens
+        bra -
++       sta ab_rate_units
         txa
-        clc
-        adc #UI_TEXT_0
-        ldx #AB_RATE_DIGIT_COL
+        ora #TH_0
+        ldx #AB_X_RATE
         ldy ab_rate_row
-        jsr ab_draw_char_local
+        jsr ab_text
         lda ab_rate_units
-        clc
-        adc #UI_TEXT_0
-        ldx #AB_RATE_DIGIT_COL+1
-        ldy ab_rate_row
-        jsr ab_draw_char_local
-        lda #UI_TEXT_U
-        ldx #AB_RATE_UP_COL
-        ldy ab_rate_row
-        jsr ab_draw_char_local
-        lda #UI_TEXT_D
-        ldx #AB_RATE_DOWN_COL
-        ldy ab_rate_row
-        jmp ab_draw_char_local
+        ora #TH_0
+        ldx #AB_X_RATE + 1
+        jsr ab_text
+        lda #TH_PCT
+        ldx #AB_X_RATE + 2
+        jsr ab_text
+        lda #TH_PLUS
+        ldx #AB_RATE_UP_COL * 2
+        jmp ab_text
 
 ab_draw_divider:
         sta ab_divider_row
@@ -731,35 +723,54 @@ _add_loop:
         bne _add_loop
         rts
 
+; Draw the 0-terminated thin string ab_str_ptr at popup-local physical column
+; ab_str_col, row ab_str_row.
 ab_draw_string:
         lda ab_str_ptr
         sta PTR2
         lda ab_str_ptr+1
         sta PTR2+1
-        lda #0
-        sta ab_str_idx
-_ads_loop:
-        lda ab_str_idx
-        cmp ab_str_len
-        bcs _ads_done
-        ldy ab_str_idx
-        lda (PTR2),y
-        pha
-        clc
         lda popup_l
+        asl
+        clc
         adc ab_str_col
-        clc
-        adc ab_str_idx
-        tax
-        clc
+        sta ab_str_x
         lda popup_t
+        clc
         adc ab_str_row
+        sta ab_str_y
+        ldy #0
+-       lda (PTR2),y
+        beq +
+        phy
+        ldx ab_str_x
+        ldy ab_str_y
+        jsr text_put
+        inc ab_str_x
+        ply
+        iny
+        bra -
++       rts
+
+; A = glyph byte (text_put), X = popup-local physical column, Y = local row.
+; Preserves X and Y (the local values).
+ab_text:
+        sta ab_ch
+        stx ab_str_x
+        sty ab_str_y
+        lda popup_l
+        asl
+        clc
+        adc ab_str_x
+        tax
+        tya
+        clc
+        adc popup_t
         tay
-        pla
-        jsr set_fcm_char
-        inc ab_str_idx
-        bra _ads_loop
-_ads_done:
+        lda ab_ch
+        jsr text_put
+        ldx ab_str_x
+        ldy ab_str_y
         rts
 
 ab_draw_char_local:
@@ -782,10 +793,6 @@ _acs_loop:
         lda ab_clear_idx
         cmp ab_clear_len
         bcs _acs_done
-        ; Compute X = ab_clear_col + ab_clear_idx, then load the panel char
-        ; into A *after* the math -- the original sequence did `lda #UI_TILE_PANEL`
-        ; then `txa` which clobbered A, so set_fcm_char drew col+idx as the
-        ; char value (a row of road cells appearing across the net-revenue row).
         clc
         lda ab_clear_col
         adc ab_clear_idx
@@ -798,6 +805,8 @@ _acs_loop:
 _acs_done:
         rts
 
+; "$1,234,567" at popup-local physical column ab_money_col, row ab_money_row;
+; leading zeros (and their commas) are blank.
 ab_draw_money:
         lda ab_amount_ptr
         sta PTR2
@@ -816,49 +825,60 @@ ab_draw_money:
         lda (PTR2),y
         sta ab_amount_work+3
         jsr ab_amount_to_digits
-
-        lda #UI_TEXT_DOLLAR
-        ldx ab_money_col
-        ldy ab_money_row
-        jsr ab_draw_char_local
-
+        lda ab_money_col
+        sta ab_mx
+        lda #TH_SPACE               ; the "$" floats: drawn left of the first digit
+        jsr _adm_put
         lda #0
         sta ab_seen
         sta ab_digit_idx
 _adm_loop:
-        lda ab_digit_idx
-        cmp #7
+        ldx ab_digit_idx
+        cpx #7
         bcs _adm_done
-        cmp #6
-        beq _adm_digit
-        tax
-        lda ab_digits,x
-        ora ab_seen
-        beq _adm_blank
-_adm_digit:
+        cpx #1                      ; separators before digits 1 and 4
+        beq _adm_sep
+        cpx #4
+        bne _adm_dig
+_adm_sep:
+        lda #TH_SPACE
+        ldy ab_seen
+        beq +
+        lda #TH_COMMA
++       jsr _adm_put
+_adm_dig:
         ldx ab_digit_idx
         lda ab_digits,x
-        ldx #1
-        stx ab_seen
-        clc
-        adc #UI_TEXT_0
-        bra _adm_stamp
-_adm_blank:
-        lda #UI_TILE_PANEL
-_adm_stamp:
+        cpx #6
+        beq _adm_show
+        ora ab_seen
+        beq _adm_blank
+        lda ab_digits,x
+_adm_show:
+        ldy ab_seen
+        bne +
         pha
-        clc
-        lda ab_money_col
-        adc #1
-        clc
-        adc ab_digit_idx
-        tax
-        ldy ab_money_row
+        dec ab_mx
+        lda #TH_DOLLAR
+        jsr _adm_put
         pla
-        jsr ab_draw_char_local
++       ldy #1
+        sty ab_seen
+        ora #TH_0
+        bra _adm_out
+_adm_blank:
+        lda #TH_SPACE
+_adm_out:
+        jsr _adm_put
         inc ab_digit_idx
         bra _adm_loop
 _adm_done:
+        rts
+_adm_put:
+        ldx ab_mx
+        ldy ab_money_row
+        jsr ab_text
+        inc ab_mx
         rts
 
 ab_amount_to_digits:
@@ -907,81 +927,25 @@ ab_powers_up:  .byte $0F,$01,$00,$00,$00,$00,$00
 ; Strings
 ;---------------------------------------------------------------------------------------
 
+        .include "../shared/thin_enc.asm"
+        .enc "thin"
 str_annual_budget_title:
-        .byte UI_TEXT_A, UI_TEXT_N, UI_TEXT_N, UI_TEXT_U, UI_TEXT_A, UI_TEXT_L
-        .byte UI_TILE_PANEL
-        .byte UI_TEXT_B, UI_TEXT_U, UI_TEXT_D, UI_TEXT_G, UI_TEXT_E, UI_TEXT_T
+        .text "Annual Budget"
 STR_ANNUAL_BUDGET_TITLE_LEN = * - str_annual_budget_title
-
-str_income:
-        .byte UI_TEXT_I, UI_TEXT_N, UI_TEXT_C, UI_TEXT_O, UI_TEXT_M, UI_TEXT_E
-STR_INCOME_LEN = * - str_income
-
-str_res_taxes:
-        .byte UI_TEXT_R, UI_TEXT_E, UI_TEXT_S, UI_TEXT_I, UI_TEXT_D, UI_TEXT_E, UI_TEXT_N, UI_TEXT_T, UI_TEXT_I, UI_TEXT_A, UI_TEXT_L
-        .byte UI_TILE_PANEL
-        .byte UI_TEXT_T, UI_TEXT_A, UI_TEXT_X, UI_TEXT_E, UI_TEXT_S, UI_TEXT_COLON
-STR_RES_TAXES_LEN = * - str_res_taxes
-
-str_com_taxes:
-        .byte UI_TEXT_C, UI_TEXT_O, UI_TEXT_M, UI_TEXT_M, UI_TEXT_E, UI_TEXT_R, UI_TEXT_C, UI_TEXT_I, UI_TEXT_A, UI_TEXT_L
-        .byte UI_TILE_PANEL
-        .byte UI_TEXT_T, UI_TEXT_A, UI_TEXT_X, UI_TEXT_E, UI_TEXT_S, UI_TEXT_COLON
-STR_COM_TAXES_LEN = * - str_com_taxes
-
-str_ind_taxes:
-        .byte UI_TEXT_I, UI_TEXT_N, UI_TEXT_D, UI_TEXT_U, UI_TEXT_S, UI_TEXT_T, UI_TEXT_R, UI_TEXT_I, UI_TEXT_A, UI_TEXT_L
-        .byte UI_TILE_PANEL
-        .byte UI_TEXT_T, UI_TEXT_A, UI_TEXT_X, UI_TEXT_E, UI_TEXT_S, UI_TEXT_COLON
-STR_IND_TAXES_LEN = * - str_ind_taxes
-
-str_rate:
-        .byte UI_TEXT_R, UI_TEXT_A, UI_TEXT_T, UI_TEXT_E, UI_TEXT_COLON
-STR_RATE_LEN = * - str_rate
-
-str_total_income:
-        .byte UI_TEXT_T, UI_TEXT_O, UI_TEXT_T, UI_TEXT_A, UI_TEXT_L
-        .byte UI_TILE_PANEL
-        .byte UI_TEXT_I, UI_TEXT_N, UI_TEXT_C, UI_TEXT_O, UI_TEXT_M, UI_TEXT_E, UI_TEXT_COLON
-STR_TOTAL_INCOME_LEN = * - str_total_income
-
-str_expenditures:
-        .byte UI_TEXT_E, UI_TEXT_X, UI_TEXT_P, UI_TEXT_E, UI_TEXT_N, UI_TEXT_D, UI_TEXT_I, UI_TEXT_T, UI_TEXT_U, UI_TEXT_R, UI_TEXT_E, UI_TEXT_S
-STR_EXPENDITURES_LEN = * - str_expenditures
-
-str_roads:
-        .byte UI_TEXT_R, UI_TEXT_O, UI_TEXT_A, UI_TEXT_D, UI_TEXT_S, UI_TEXT_COLON
-STR_ROADS_LEN = * - str_roads
-
-str_police:
-        .byte UI_TEXT_P, UI_TEXT_O, UI_TEXT_L, UI_TEXT_I, UI_TEXT_C, UI_TEXT_E, UI_TEXT_COLON
-STR_POLICE_LEN = * - str_police
-
-str_fire:
-        .byte UI_TEXT_F, UI_TEXT_I, UI_TEXT_R, UI_TEXT_E, UI_TEXT_COLON
-STR_FIRE_LEN = * - str_fire
-
-str_parks:
-        .byte UI_TEXT_P, UI_TEXT_A, UI_TEXT_R, UI_TEXT_K, UI_TEXT_S, UI_TEXT_COLON
-STR_PARKS_LEN = * - str_parks
-
-str_total_expenses:
-        .byte UI_TEXT_T, UI_TEXT_O, UI_TEXT_T, UI_TEXT_A, UI_TEXT_L
-        .byte UI_TILE_PANEL
-        .byte UI_TEXT_E, UI_TEXT_X, UI_TEXT_P, UI_TEXT_E, UI_TEXT_N, UI_TEXT_S, UI_TEXT_E, UI_TEXT_S, UI_TEXT_COLON
-STR_TOTAL_EXPENSES_LEN = * - str_total_expenses
-
-str_net_revenue:
-        .byte UI_TEXT_N, UI_TEXT_E, UI_TEXT_T
-        .byte UI_TILE_PANEL
-        .byte UI_TEXT_R, UI_TEXT_E, UI_TEXT_V, UI_TEXT_E, UI_TEXT_N, UI_TEXT_U, UI_TEXT_E, UI_TEXT_COLON
-STR_NET_REVENUE_LEN = * - str_net_revenue
-
-str_net_loss:
-        .byte UI_TEXT_N, UI_TEXT_E, UI_TEXT_T
-        .byte UI_TILE_PANEL
-        .byte UI_TEXT_L, UI_TEXT_O, UI_TEXT_S, UI_TEXT_S, UI_TEXT_COLON
-STR_NET_LOSS_LEN = * - str_net_loss
+str_income:             .text "INCOME", 0
+str_res_taxes:          .text "Residential taxes", 0
+str_com_taxes:          .text "Commercial taxes", 0
+str_ind_taxes:          .text "Industrial taxes", 0
+str_total_income:       .text "Total income", 0
+str_expenditures:       .text "EXPENSES", 0
+str_roads:              .text "Roads", 0
+str_police:             .text "Police", 0
+str_fire:               .text "Fire", 0
+str_parks:              .text "Parks", 0
+str_total_expenses:     .text "Total expenses", 0
+str_net_revenue:        .text "NET REVENUE", 0
+str_net_loss:           .text "NET LOSS", 0
+        .enc "none"
 
 ;---------------------------------------------------------------------------------------
 ; Scratch
@@ -998,6 +962,10 @@ ab_str_len:             .byte 0
 ab_str_col:             .byte 0
 ab_str_row:             .byte 0
 ab_str_idx:             .byte 0
+ab_str_x:               .byte 0
+ab_str_y:               .byte 0
+ab_ch:                  .byte 0
+ab_mx:                  .byte 0
 ab_divider_row:         .byte 0
 ab_divider_col:         .byte 0
 ab_clear_col:           .byte 0
@@ -1024,6 +992,7 @@ ab_g:                   .byte 0
 ab_pix:                 .byte 0
 ab_fund_idx:            .byte 0
 ab_fund_row:            .byte 0
+ab_fund_lrow:           .byte 0
 ab_fund_pct:            .byte 0
 ab_fund_fill:           .byte 0
 ab_fund_i:              .byte 0

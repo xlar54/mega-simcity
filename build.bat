@@ -25,6 +25,7 @@ del target\ovr-sim2 2>nul
 del target\ovr-graph 2>nul
 del target\ovr-newcity 2>nul
 del target\ovr-scenario 2>nul
+del target\ovr-loaddlg 2>nul
 del target\bldgart 2>nul
 del target\airport 2>nul
 
@@ -78,6 +79,8 @@ if errorlevel 1 exit /b 1
 if errorlevel 1 exit /b 1
 .\64tass.exe --cbm-prg -a src\overlays\ovr-scenario.asm -L target\ovr-scenario.lst -o target\ovr-scenario
 if errorlevel 1 exit /b 1
+.\64tass.exe --cbm-prg -a src\overlays\ovr-loaddlg.asm -L target\ovr-loaddlg.lst -o target\ovr-loaddlg
+if errorlevel 1 exit /b 1
 
 REM Boot loader. Imports main's .lbl to resolve main_entry, so it must build
 REM AFTER main. Phase 1: loader runs on SYS, stages assets, trampoline-loads
@@ -123,6 +126,8 @@ if errorlevel 1 exit /b 1
 ..\c1541.exe -attach mega-simcity.d81 -write ovr-newcity ovr-newcity
 if errorlevel 1 exit /b 1
 ..\c1541.exe -attach mega-simcity.d81 -write ovr-scenario ovr-scenario
+if errorlevel 1 exit /b 1
+..\c1541.exe -attach mega-simcity.d81 -write ovr-loaddlg ovr-loaddlg
 if errorlevel 1 exit /b 1
 ..\c1541.exe -attach mega-simcity.d81 -write tileset tileset
 if errorlevel 1 exit /b 1
