@@ -94,6 +94,7 @@ loader_entry:
                                              ; memory is about to be reused
         jsr tiles_apply_palette
         jsr boot_expand_chars                ; 640 mode: double every char's pixels (see below)
+        jsr boot_wait_screen                 ; "Building your city..." for main's init
 
         ; --- Stage 3: hand off to the tail trampoline ---------------------------------
         ; The next step copies mega-simcity.prg over us, which means the running
@@ -224,6 +225,81 @@ FCM_LOADER = 1                               ; fcm_core stamps originals here; b
 EXP_IDS        = GRAPH_SWATCH_BASE + 6      ; highest char id in use + 1
 EXP_SRC        = $F0                        ; 32-bit Attic source pointer
 EXP_DST        = $F4                        ; 32-bit chip-RAM destination pointer
+
+;---------------------------------------------------------------------------------------
+; boot_wait_screen: prepare the game's SCREEN_RAM as a black screen with a small
+; "Building your city..." box, so the seconds main spends in city_init (display
+; on from set_screen_mode, before render_init paints the UI) look intentional.
+; Needs the thin font (boot_expand_chars). Black = a zeroed 64-byte char in the
+; gap below the actor sprites; render_init overwrites the whole screen later.
+;---------------------------------------------------------------------------------------
+WAIT_BLACK_ADDR = ACTOR_SPR_ADDR - 64
+WAIT_BLACK_CODE = WAIT_BLACK_ADDR / 64
+        .cerror DBL_CHAR_ADDR + (GRAPH_SWATCH_BASE + 6) * 128 > WAIT_BLACK_ADDR, "doubled chars run into the wait-screen black char"
+WAIT_ROW        = VIEW_ROWS / 2
+WAIT_BOX_W      = 28
+WAIT_BOX_X      = (PHYS_COLS - WAIT_BOX_W) / 2
+
+boot_wait_screen:
+        lda #$00
+        sta $D707                            ; zero the black char
+        .byte $80, $00, $81, $00, $00
+        .byte $03                            ; fill
+        .word 64
+        .word $0000
+        .byte $00
+        .word <>WAIT_BLACK_ADDR
+        .byte `WAIT_BLACK_ADDR
+        .byte $00
+        .word $0000
+        lda #FCM_SCREEN_MODE                 ; fcm_scr_ptr's row stride
+        sta screen_mode
+        ldy #VIEW_ROWS - 1
+_bws_row:
+        sty snc_row
+        ldx #PHYS_COLS - 1
+_bws_col:
+        txa
+        jsr fcm_scr_ptr                      ; PTR = screen word (X/Y kept)
+        ldz #0
+        lda #<WAIT_BLACK_CODE
+        sta [PTR],z
+        inz
+        lda #>WAIT_BLACK_CODE
+        sta [PTR],z
+        dex
+        bpl _bws_col
+        dey
+        bpl _bws_row
+        ; the grey box: three rows of thin blanks, the message in the middle
+        ldy #WAIT_ROW - 1
+_bws_brow:
+        ldx #WAIT_BOX_X
+-       lda #$A0
+        jsr text_put
+        inx
+        cpx #WAIT_BOX_X + WAIT_BOX_W
+        bne -
+        iny
+        cpy #WAIT_ROW + 2
+        bne _bws_brow
+        lda #<str_wait
+        sta text_src
+        lda #>str_wait
+        sta text_src+1
+        ldx #(PHYS_COLS - STR_WAIT_LEN) / 2
+        ldy #WAIT_ROW
+        jsr text_print
+        ldz #0                               ; Z = 0, as the rest of the loader expects
+        rts
+
+        .include "shared/thin_enc.asm"
+        .enc "thin"
+str_wait:
+        .text "Building your city..."
+STR_WAIT_LEN = * - str_wait
+        .byte 0
+        .enc "none"
 
 boot_expand_chars:
         sei
