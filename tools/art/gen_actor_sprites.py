@@ -148,6 +148,22 @@ MON_LOWER = [
 ]
 
 
+# The masks above are drawn 32 wide, which read too fat on screen. Slim the
+# tail and torso by dropping these columns (the head, jaws and teeth at
+# cols 20+ are untouched), then centre the result back in 32 columns.
+SLIM_DROP = (3, 6, 9, 12, 15, 18)
+SLIM_PAD_L = len(SLIM_DROP) // 2
+
+
+def slim(rows):
+    out = []
+    for r in rows:
+        keep = [c for x, c in enumerate(r) if x not in SLIM_DROP]
+        pad_r = W - SLIM_PAD_L - len(keep)
+        out.append(["."] * SLIM_PAD_L + keep + ["."] * pad_r)
+    return out
+
+
 def mon_mask(f, breath=False):
     rows = [list(r) for r in MON_UPPER + MON_LOWER[f]]
     assert len(rows) == H and all(len(r) == W for r in rows), f
@@ -159,10 +175,10 @@ def mon_mask(f, breath=False):
         rows[4] = list("..............s#######c#c#c.....")
         rows[5] = list("............ss.#####mmmmmm......")
         rows[6] = list("...........sss.######c#c#.......")
-        # lean back 3 px (the tail tip curls out of frame) to make room
-        rows = [r[3:] + ["."] * 3 for r in rows]
-        for r in rows:
-            r[0] = "."
+    rows = slim(rows)
+    if breath:
+        # slimming shifted the head 3 px left, so the mouth already ends
+        # where the flame starts (col 23)
         for x in range(23, W - 1):
             half = 0.6 + (x - 23) * 0.62
             for y in range(1, H - 1):
