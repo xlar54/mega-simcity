@@ -513,9 +513,11 @@ fcm_scr_ptr:
 ;---------------------------------------------------------------------------------------
 ; Thin hi-res text (see platform.asm THIN_*). One glyph = one PHYSICAL cell, so
 ; a string takes half the width it would with the doubled UI font.
-;   text_put       A = UI char id (UI_TEXT_A..Z, 0..9, comma, dot, dollar,
-;                  colon; anything else draws a space), X = physical column
-;                  (0..PHYS_COLS-1), Y = row.
+;   text_put       A = $80 | ROM glyph code (the "thin" text encoding,
+;                  src/shared/thin_enc.asm: mixed case and punctuation), or a
+;                  UI char id below $80 (UI_TEXT_A..Z, 0..9, comma, dot,
+;                  dollar, colon; any other id draws a space).
+;                  X = physical column (0..PHYS_COLS-1), Y = row.
 ;   text_put_glyph same, but A = thin glyph index (ROM screen code 0..127),
 ;                  for punctuation and lower case.
 ; Both preserve X and Y (callers loop on them).
@@ -536,8 +538,10 @@ text_put_glyph:
         rts
         .cerror (THIN_CODE & $FF) != 0, "text_put assumes THIN_CODE is page aligned"
 
-; A = UI char id -> A = thin glyph index. Preserves X, Y.
+; A = UI char id or $80|glyph -> A = thin glyph index. Preserves X, Y.
 text_glyph:
+        cmp #$80                    ; (not bmi: N is the caller's last load, e.g. ldy)
+        bcs _tg_direct
         cmp #UI_TEXT_A
         bcc _tg_space
         cmp #UI_TEXT_Z + 1
@@ -560,6 +564,9 @@ _tg_digit:
         rts
 _tg_space:
         lda #32
+        rts
+_tg_direct:
+        and #$7F
         rts
 _tg_punct:
         .byte 44, 46, 36, 58        ; comma, dot, dollar, colon
