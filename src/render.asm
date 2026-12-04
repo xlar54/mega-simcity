@@ -270,10 +270,13 @@ _rdt_stamp_char:
 ;   POWER_BRIDGE_CELL_FIRST..LAST -> bridge;    char = POWER_BRIDGE_CHAR_BASE + (value - POWER_BRIDGE_CELL_FIRST)
 ;   RAIL_CELL_FIRST..LAST       -> rail;        char = RAIL_CHAR_BASE + (value - RAIL_CELL_FIRST)
 ;   DEBRIS_CELL_FIRST..LAST     -> debris;      char = DEBRIS_CHAR_BASE + (value - DEBRIS_CELL_FIRST)
+;     (tree .. debris: one table, ctc_rng_*, below)
+;   RES_HOUSE_CELL_FIRST..COM_HEAVY_CELL_LAST -> developed zone: a building
+;                                 variant picked by zv_char (below)
 ;   structures (structures.asm rows)   -> char_base + building side-plane byte
 ;   otherwise (water/ground/power base types) -> 2x2 tile, char = type*4 + parity
 ;
-; The translated ranges (tree, water-shore, zone, power-bridge) and the
+; The translated ranges, the zone variants and the
 ; structure-table path all carry into ctc_char_hi: low byte add carry + the hi
 ; half of the base = the full 16-bit char id. ctc_char_hi defaults to 0 (cleared
 ; at entry) for the no-translate paths (road, power line, base-type), which
@@ -516,7 +519,9 @@ ctc_rng_dhi:    .byte >(CTC_RNG[:,2] - CTC_RNG[:,0])
 ; shared/zonevar_art.asm). The choice depends only on the zone origin and the
 ; land value there, so a zone keeps its look while the land value holds and
 ; "evolves" when it moves to another band:
-;   band   = land value of the origin's block against zv_lv_thr (0..3)
+;   band   = the origin's block against zv_thr (0..3): land value for houses
+;            and industry, people density + land value / 4 for apartments and
+;            commercial (the dense core gets towers and skyscrapers)
 ;   choice = a hash of the origin's cell coordinates, 0..3
 ;   slot   = zv_band[tier*4 + band] + choice;  char = zv_slot[slot] + pos.
 ; Houses are per cell instead: every cell is its own lot, hashed on its own
@@ -583,14 +588,35 @@ zv_char:
         lda #LAYER_PHYS >> 24
         sta PTR+3
         ldz #0
+        lda [PTR],z                 ; land value
+        ldy zv_tier
+        ldx zv_thr_off,y
+        cpy #ZV_TIER_APT
+        beq _zvc_dense
+        cpy #ZV_TIER_COM
+        bne _zvc_band
+_zvc_dense:                         ; apartments / commercial: people density + land value / 4
+        lsr                         ; (land value alone misses the core: crime and
+        lsr                         ; pollution pull it down downtown)
+        sta zv_t
+        lda PTR+1
+        ora #LYR_DENS
+        sta PTR+1
         lda [PTR],z
-        ldx #0
--       cmp zv_lv_thr,x
+        clc
+        adc zv_t
+        bcc _zvc_band
+        lda #255
+_zvc_band:
+        ldy #3
+-       cmp zv_thr,x
         bcc +
         inx
-        cpx #3
+        dey
         bne -
-+       stx zv_t                    ; band
++       tya
+        eor #3                      ; band = 3 - Y
+        sta zv_t
         lda zv_tier
         asl
         asl
@@ -636,7 +662,15 @@ zv_char:
         txa
         rts
 
-zv_lv_thr:      .byte 64, 82, 98    ; land value -> band 0..3 (LV is ~40 + downtown bonus 0..40 + scenery - pollution - crime)
+; Band thresholds per tier. Land value is ~40 + downtown bonus (0..40) +
+; scenery - pollution / 2 - crime / 4; density is the blurred people layer.
+ZV_TIER_APT = 1
+ZV_TIER_COM = 3
+zv_thr_off:     .byte 0, 3, 6, 9
+zv_thr:         .byte 64, 82, 98    ; houses: land value
+                .byte 40, 66, 92    ; apartments: density + land value / 4
+                .byte 64, 82, 98    ; industrial: land value
+                .byte 40, 66, 92    ; commercial: density + land value / 4
 zv_hash:        .byte 73, 40, 5, 135, 62, 230, 126, 18, 69, 61, 2, 15, 68, 99, 56, 93
 zv_band:        .byte ZV_BAND_FIRST
 zv_slot_lo:     .byte <ZV_SLOT_IDS

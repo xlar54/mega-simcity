@@ -161,9 +161,10 @@ POLICE_CHAR_BASE        = PARK_CHAR_BASE + PARK_CELL_COUNT
 ; init / population_render, never by cell_to_char.
 POP_ICON_CHAR           = POLICE_CHAR_BASE + POLICE_CELL_COUNT
 
-; Residential houses chars: 9 cells (3x3) that replace the empty residential
-; zone art once that zone's pop crosses POP_HOUSES_THRESHOLD. cell_to_char
-; maps RES_HOUSE_CELL_FIRST + offset -> RES_HOUSE_CHAR_BASE + offset.
+; Developed-zone chars: four blocks of 9 (RES_HOUSE / APT / IND_HEAVY /
+; COM_HEAVY_CHAR_BASE). They no longer belong to one tier each: they hold four
+; of the zone building-variant pictures (slots 0..3 in shared/zonevar_art.asm,
+; tools/art/gen_zonevar.py); render.asm zv_char picks a picture per zone.
 RES_HOUSE_CHAR_BASE     = POP_ICON_CHAR + 1
 
 ; Apartment chars: second residential tier. Same shape as houses; 9 cells

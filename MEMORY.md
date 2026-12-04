@@ -26,17 +26,24 @@ The MEGA65 has three memory areas this project uses:
 | Text set TOP | `$0B000-$0C7FF` | `TXS_TOP_ADDR`: thin glyphs 0..95 cut for the upper half of a navy title bar / button (built by the loader's `boot_build_text_sets`) |
 | Text set BOT | `$0C800-$0DFFF` | `TXS_BOT_ADDR`: the lower half of the same bars |
 | Text set PAPER | `$0E000-$0F7FF` | `TXS_PAPER_ADDR`: glyphs on ledger paper (the budget) |
-| (free) | `$0F800-$0FFFF` | pattern-tested untouched by the game |
+| Zone variants F | `$0F800-$0FC7F` | one building picture (9 doubled chars), see "Zone variants" |
+| Wait-screen black char | `$0FFC0-$0FFFF` | `ZV_WAIT_BLACK_ADDR`: the loader's boot wait screen only |
 | **Bank 1** | `$10000-$11FFF` | **RESERVED — C65 KERNAL/DOS workspace, do not use** |
 | Airport cursor | `$12000` | `AIRPORT_RT_ADDR` (`boot_expand_chars`) |
+| Zone variants C | `$12300-$13EFF` | six building pictures + four house lots |
 | Text set PANEL | `$14000-$157FF` | `TXS_PANEL_ADDR` = `THIN_FONT_ADDR`: thin glyphs on popup grey, plus the frame / groove pieces |
+| Zone variants D | `$15800-$15FFF` | one building picture + seven house lots |
 | FCM screen | `$16000` | `SCREEN_RAM` — char-code matrix the VIC-IV displays |
 | Doubled airport chars | `$17000-$1D97F` | `DBL_AP_ADDR` (211 chars x 128 B) |
+| Zone variants E | `$1D980-$1DF7F` | one building picture + three house lots |
 | Big actor sprites | `$1E000-$1F4FF` | `BIG_SPR_ADDR`: tornado / monster frames, 14 x 384 B, 16-colour (`boot_big_sprites`); the colour-RAM mirror starts at `$1F800` |
 | **Bank 4** | `$40000` | `CHAR_DATA` — FCM glyph bitmaps (64 bytes/char) |
 | **Bank 5** | `$50000` | boot asset staging buffer (`TILESET_STAGE_BANK`) |
 | Actor shapes | `$5F000-$5F17F` | `ACTOR_SPR_ADDR`: 64-byte slots 0..3 = truck, plane right / left, ship (16x16 mono sprites); slots 4..5 = the unpowered bolt as one doubled 640-mode char, char id `BOLT_CHAR_ID` = 994 (`$5F100`) |
 | Boot splash (loader only) | see below | picture shown while the loader runs |
+
+Char ids 965..991 and 995..1023 (doubled, `$5E280-$5EFFF` / `$5F180-$5FFFF`) are
+zone variant regions A / B (see "Zone variants").
 
 Char data detail: bank 4 holds 64 KB / 64 = **1024 chars**; ~174 used (city
 tiles, zone cells, cursor, UI chrome, font, toolbar buttons). See `TODO.md`
@@ -86,7 +93,7 @@ layer / news pointers at `$D0-$E9`.
 
 | Region | Address | MB | Size | Contents |
 |---|---|---|---|---|
-| Tile/asset library | `$08000000` | `$80` | 2 MB reserved | `tileset` `$08000000` (1792 B), `uitiles` `$08001000` (7040 B) |
+| Tile/asset library | `$08000000` | `$80` | 2 MB reserved | `tileset` `$08000000` (1792 B), `uitiles` `$08001000` (7040 B), `zonevar` `$08010000` (`ATTIC_ZONEVAR_PHYS`, 151 chars x 64 B, boot only) |
 | Overlay slots | `$08100000` | `$81` | 4 KB each | budget `$08100000`, disaster `$08101000`, evaluation `$08102000` (`ATTIC_OVR_EVAL_*`), simulation `$08103000` (`ATTIC_OVR_SIM_*`, written back after every call), minimap data overlays `$08104000` (`ATTIC_OVR_MMAP_*`), sim2 `$08105000` (written back; graph history at `$08105600`), graphs `$08106000`, new city `$08107000`, scenario `$08108000`, load-city dialog `$08109000` (`ATTIC_OVR_LOADDLG_*`) |
 | **World map** | `$08200000` | `$82` | 48,000 B | `ATTIC_MAP_PHYS` — 240x200 cell array, 1 byte/cell |
 | Power | `$08300000` | `$83` | 48,000 B | power-grid array, same 16-bit offsets as the map |
@@ -360,3 +367,51 @@ at `DEMAND_METER_CHAR_BASE` (`src/shared/ui_tile_layout.asm`).
   `DBL_CHAR_ADDR + GRAPH_CHAR_BASE * 128`); ovr-graph rebuilds that block on
   every open, so the two never conflict.
 
+
+## Zone variants (display only)
+
+- **What**: developed zones are drawn from several pictures per tier instead of
+  one. The map encoding, the save format and the sim are unchanged: a cell is
+  still `RES_HOUSE` / `APT` / `IND_HEAVY` / `COM_HEAVY_CELL_FIRST` + position.
+  `render.asm` `zv_char` (called by `cell_to_char`) picks the look:
+  - tier = (value - `RES_HOUSE_CELL_FIRST`) / 9: 0 houses, 1 apartments,
+    2 industrial, 3 commercial; pos = the rest (dy*3+dx); the zone origin is
+    the cell minus `offset_to_dx/dy[pos]`.
+  - band 0..3 from the layer block of the origin (`((x+1)>>2)+1`, like
+    `lv_growth_scale`) against `zv_thr[tier]`: land value for houses and
+    industry; people density (`LYR_DENS`) + land value / 4 for apartments and
+    commercial (crime and pollution pull land value down downtown, density
+    finds the core).
+  - choice 0..3 = `(T[(x + T[y & 15]) & 15] + x/16 + y/8) & 3` on the origin
+    (`zv_hash` = T; neighbours at pitch 3..8 match ~25% of the time).
+  - slot = `zv_band[tier*4 + band] + choice`; char = `zv_slot[slot]` + pos.
+    Houses work per cell: every cell is a one-char lot hashed on its own
+    coordinates, and pos is not added.
+  A zone's look changes only when its band does (the layers are recomputed at
+  month end, and by ovr-disk after a load), so it "evolves"; a save / load
+  round trip of METROPOLIS redraws identically.
+- **Art**: `tools/art/gen_zonevar.py` (run it, or `gen_zones.py`, which calls it;
+  it reuses gen_zones' Pic helpers, palette 64.. and light; new colours were
+  appended to gen_zones' palette). 19 pictures: apartments walk-ups, garden
+  apartments, condos, twin towers, tower; industry factory, tank farm,
+  container yard, warehouses, light works; commercial gas station, diner +
+  motel, strip mall + cinema, supermarket, shopping plaza, shopping mall,
+  hotel / department store, office park, skyscrapers. 16 house lots, cheap to
+  rich (shack .. estate). Each tier lists its pictures cheap -> dear and a band
+  takes 4 consecutive entries (`BAND_START`; `DUPS` repeats a picture without
+  new chars).
+- **Memory**: a picture needs 9 contiguous doubled chars (128 B each), a lot one.
+  Region G is the tileset's four old tier blocks (chars 293..328); the rest is
+  the disk asset `zonevar` (151 chars), KERNAL-loaded at boot into Attic
+  `$08010000`, and doubled by `boot_expand_chars` into regions A (ids
+  965..991), B (ids 995..1023), C `$12300`, D `$15800`, E `$1D980`, F `$0F800`
+  (table `ZV_REGIONS`, overflow `.cerror`s in `shared/zonevar_art.asm`).
+  Chars outside the ids-below-1024 block get ids through `ZV_ID(addr)`: bit 15
+  set, so `set_fcm_char16` takes its airport path, whose 16-bit code =
+  id*2 + (`DBL_AP_CODE` - `AIRPORT_CHAR_BASE`*2) lands on the address. The
+  loader's wait-screen black char moved from `$5EFC0` to `$0FFC0`.
+- **Resident space**: `world_gen.asm` (boot / New City terrain, ~1.4 KB) moved
+  into `ovr-newcity` behind a jump vector (`WORLDGEN_VECTOR` = `$A003`); main
+  loads ovr-newcity before `city_init` at boot, and New City already runs from
+  it. `worldgen_rng` stays resident (city.asm; ovr-sim / ovr-sim2 seed from it).
+  `cell_to_char`'s tree .. debris checks are one table (`ctc_rng_*`).
