@@ -57,7 +57,7 @@ layer / news pointers at `$D0-$E9`.
 | Region | Address | MB | Size | Contents |
 |---|---|---|---|---|
 | Tile/asset library | `$08000000` | `$80` | 2 MB reserved | `tileset` `$08000000` (1792 B), `uitiles` `$08001000` (7040 B) |
-| Overlay slots | `$08100000` | `$81` | 4 KB each | budget `$08100000`, disaster `$08101000`, evaluation `$08102000` (`ATTIC_OVR_EVAL_*`), simulation `$08103000` (`ATTIC_OVR_SIM_*`, written back after every call), minimap data overlays `$08104000` (`ATTIC_OVR_MMAP_*`), sim2 `$08105000` (written back; graph history at `$08105600`), graphs `$08106000`, new city `$08107000` |
+| Overlay slots | `$08100000` | `$81` | 4 KB each | budget `$08100000`, disaster `$08101000`, evaluation `$08102000` (`ATTIC_OVR_EVAL_*`), simulation `$08103000` (`ATTIC_OVR_SIM_*`, written back after every call), minimap data overlays `$08104000` (`ATTIC_OVR_MMAP_*`), sim2 `$08105000` (written back; graph history at `$08105600`), graphs `$08106000`, new city `$08107000`, scenario `$08108000`, load-city dialog `$08109000` (`ATTIC_OVR_LOADDLG_*`) |
 | **World map** | `$08200000` | `$82` | 48,000 B | `ATTIC_MAP_PHYS` — 240x200 cell array, 1 byte/cell |
 
 | World-gen scratch | `$08210000` | `$82` | 256 KB | boot-time only (`world_gen.asm`) |
@@ -244,4 +244,26 @@ at `DEMAND_METER_CHAR_BASE` (`src/shared/ui_tile_layout.asm`).
 - **Scenario files**: `src/assets/scenarios/scn-*.sav`, written to the disk as
   SEQ `scn-fire` .. `scn-traffic` (build.sh `-T SEQ`, build.bat `"name,s"`).
   They were generated with `work/fg5/gen.py` in the test harness.
+
+## Load City dialog (ovr-loaddlg)
+
+- Player saves are SEQ files `<NAME>.SIM` (NAME up to `CITY_FILENAME_MAX` = 12,
+  so 16 characters with the suffix). ovr-disk appends `.SIM` in
+  `odv_copy_filename` (also used for the existence check and the scratch
+  command); the save field no longer accepts `.`. Scenario loads
+  (`DAL_SCENARIO`) still use the exact name (`SCN-*`). The save format is
+  unchanged.
+- Disk menu "Load City" sets `ui_request` = `UI_REQ_LOADDLG` (slot
+  `OVL_LOADDLG` 4, Attic `$08109000`). The dialog reads the directory through
+  the KERNAL (`OPEN 2,8,0,"$"` in the kio window), keeps the `*.SIM` names
+  (max 64, sorted) and shows 8 rows with a scroll bar. Load stores the bare
+  name in `current_city_filename`, `disk_auto_load` = `DAL_PLAYER` - 1 and
+  `ui_request` = `UI_REQ_DISKLOAD`; lowram `_sth_diskload` increments
+  `disk_auto_load` (scenario requests leave it 0 -> `DAL_SCENARIO`) and enters
+  ovr-disk, whose `odv_auto_load` loads `NAME.SIM` and shows "Loaded" / the
+  load error.
+- Its list / frame / scroll-bar / button chars are built at open time in the
+  graph window's char block (`GRAPH_CHAR_BASE`, 215 physical chars at
+  `DBL_CHAR_ADDR + GRAPH_CHAR_BASE * 128`); ovr-graph rebuilds that block on
+  every open, so the two never conflict.
 
