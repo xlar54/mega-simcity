@@ -120,19 +120,21 @@ RESULT_SAVE_ERROR = 3
 RESULT_KIND_LOAD = 0
 RESULT_KIND_SAVE = 1
 
-; Menu button rows (within the popup, popup-local).
-ODV_MENU_BTN1_ROW = 2        ; "LOAD CITY"
-ODV_MENU_BTN2_ROW = 4        ; "SAVE CITY"
-ODV_MENU_BTN4_ROW = 6        ; "NEW CITY" (opens ovr-newcity after we close)
-ODV_MENU_BTN3_ROW = 8        ; "CANCEL"
+; Menu: four navy buttons (ui_bar), two rows each, stacked from popup-local
+; row ODV_MENU_ROW0: Load City, Save City, New City, Cancel.
+ODV_MENU_ROW0     = 3
+ODV_MENU_COL      = 3        ; logical cells
+ODV_MENU_W        = 14
 
-; OK / Cancel hit areas live in two stamped text labels in the filename and
-; confirm states. Cells (popup-local):
-ODV_FN_OK_COL     = 3        ; "OK" column start
-ODV_FN_OK_W       = 2        ; "OK" 2 chars
-ODV_FN_CANCEL_COL = 8        ; "CANCEL" column start
+; Filename / confirm states: two buttons on rows ODV_FN_BTN_ROW..+1 (cells,
+; popup-local, logical).
+ODV_FN_OK_COL     = 3        ; "Save" / "Replace"
+ODV_FN_OK_W       = 6
+ODV_FN_CANCEL_COL = 11       ; "Cancel"
 ODV_FN_CANCEL_W   = 6
-ODV_FN_BTN_ROW    = 5        ; row where the OK / CANCEL labels sit
+ODV_FN_BTN_ROW    = 8
+ODV_FN_FIELD_COL  = 4        ; physical: the filename field
+ODV_FN_FIELD_ROW  = 5
 
 ;=======================================================================================
 ; Entry point
@@ -194,7 +196,7 @@ odv_enter_state:
         jmp odv_result_enter
 
 ;---------------------------------------------------------------------------------------
-; MENU state: 3 buttons (Load City / Save City / Cancel).
+; MENU state: four buttons (Load City / Save City / New City / Cancel).
 ;---------------------------------------------------------------------------------------
 odv_menu_enter:
         jsr odv_set_uniform_geometry
@@ -202,55 +204,28 @@ odv_menu_enter:
         ldx #>odv_title_disk
         ldy #odv_title_disk_len
         jsr overlay_open
-        ; Overwrite the framework's OK button (drawn by overlay_open) with
-        ; panel tiles -- this state has its own buttons drawn as text.
+        ; This state has its own buttons: paint the panel over the framework's OK.
         jsr odv_blank_ok
-        ; Border lines around each button row. The buttons sit on rows 2/4/6
-        ; with HLINE rows at 3/5/7 -- adjacent buttons share their border. The
-        ; old hline at row 1 is dropped because the popup's title now sits
-        ; there (POPUP_TITLE_ROW_LOCAL = 1, just inside the popup top border).
-        lda #3
-        jsr odv_draw_hline_row
-        lda #5
-        jsr odv_draw_hline_row
-        lda #7
-        jsr odv_draw_hline_row
-        lda #9
-        jsr odv_draw_hline_row
-        lda #<odv_label_new_city
-        sta odv_dcl_lo
-        lda #>odv_label_new_city
-        sta odv_dcl_hi
-        lda #odv_label_new_city_len
-        sta odv_dcl_len
-        lda #ODV_MENU_BTN4_ROW
-        jsr odv_draw_centered_label
-
-        ; Draw the other menu labels centred horizontally on rows 2, 4, 8.
-        lda #<odv_label_load_city
-        sta odv_dcl_lo
-        lda #>odv_label_load_city
-        sta odv_dcl_hi
-        lda #odv_label_load_city_len
-        sta odv_dcl_len
-        lda #ODV_MENU_BTN1_ROW
-        jsr odv_draw_centered_label
-        lda #<odv_label_save_city
-        sta odv_dcl_lo
-        lda #>odv_label_save_city
-        sta odv_dcl_hi
-        lda #odv_label_save_city_len
-        sta odv_dcl_len
-        lda #ODV_MENU_BTN2_ROW
-        jsr odv_draw_centered_label
-        lda #<odv_label_cancel
-        sta odv_dcl_lo
-        lda #>odv_label_cancel
-        sta odv_dcl_hi
-        lda #odv_label_cancel_len
-        sta odv_dcl_len
-        lda #ODV_MENU_BTN3_ROW
-        jsr odv_draw_centered_label
+        ldx #0
+-       stx odv_draw_idx
+        lda odv_menu_lo,x
+        ldy odv_menu_hi,x
+        pha
+        lda odv_menu_len,x
+        tax
+        pla
+        jsr odv_set_label
+        lda odv_draw_idx
+        asl
+        adc #ODV_MENU_ROW0
+        tay
+        ldx #ODV_MENU_COL
+        lda #ODV_MENU_W
+        jsr odv_button
+        ldx odv_draw_idx
+        inx
+        cpx #4
+        bne -
         rts
 
 ;---------------------------------------------------------------------------------------
@@ -269,43 +244,26 @@ _odv_save_fn_copy:
         cpx current_city_filename_len
         bne _odv_save_fn_copy
 _odv_save_fn_no_copy:
+        jsr odv_set_uniform_geometry
         lda #<odv_title_save
         ldx #>odv_title_save
         ldy #odv_title_save_len
-        ; fall through
-
-odv_fn_open_panel:
-        sta odv_title_ptr
-        stx odv_title_ptr+1
-        sty odv_title_len_save
-        jsr odv_set_uniform_geometry
-        lda odv_title_ptr
-        ldx odv_title_ptr+1
-        ldy odv_title_len_save
         jsr overlay_open
         jsr odv_blank_ok
-        ; "FILE:" label on row 2, col 1.
-        lda #UI_TEXT_F
-        clc
-        ldx #1
-        jsr odv_stamp_at_popup_2
-        lda #UI_TEXT_I
-        ldx #2
-        jsr odv_stamp_at_popup_2
-        lda #UI_TEXT_L
-        ldx #3
-        jsr odv_stamp_at_popup_2
-        lda #UI_TEXT_E
-        ldx #4
-        jsr odv_stamp_at_popup_2
-        lda #UI_TEXT_COLON
-        ldx #5
-        jsr odv_stamp_at_popup_2
-        ; Filename input field on row 3 (col 1..ODV_FILENAME_MAX).
+        lda #<odv_msg_file
+        ldx #>odv_msg_file
+        ldy #odv_msg_file_len
+        jsr odv_set_msg
+        lda #ST_PANEL_NAVY
+        sta text_style
+        lda #3
+        ldx #ODV_FN_FIELD_COL
+        jsr odv_print_at
         jsr odv_draw_filename
-        ; "OK" + "CANCEL" labels on row 5.
-        jsr odv_draw_ok_cancel
-        rts
+        lda #<odv_label_save
+        ldy #>odv_label_save
+        ldx #odv_label_save_len
+        jmp odv_draw_ok_cancel
 
 ;---------------------------------------------------------------------------------------
 ; SAVE_CONFIRM state: prompt to replace an existing file.
@@ -317,29 +275,28 @@ odv_save_confirm_enter:
         ldy #odv_title_save_len
         jsr overlay_open
         jsr odv_blank_ok
-        ; "FILE EXISTS." centred on row 2.
         lda #<odv_msg_exists
-        sta odv_dcl_lo
-        lda #>odv_msg_exists
-        sta odv_dcl_hi
-        lda #odv_msg_exists_len
-        sta odv_dcl_len
-        lda #2
-        jsr odv_draw_centered_label
-        ; "REPLACE?" centred on row 3.
-        lda #<odv_msg_replace
-        sta odv_dcl_lo
-        lda #>odv_msg_replace
-        sta odv_dcl_hi
-        lda #odv_msg_replace_len
-        sta odv_dcl_len
+        ldx #>odv_msg_exists
+        ldy #odv_msg_exists_len
+        jsr odv_set_msg
         lda #3
         jsr odv_draw_centered_label
-        jsr odv_draw_ok_cancel
-        rts
+        lda #ST_PANEL_AMBER
+        sta text_style
+        lda #<odv_msg_replace
+        ldx #>odv_msg_replace
+        ldy #odv_msg_replace_len
+        jsr odv_set_msg
+        lda #5
+        jsr odv_draw_centered_label
+        lda #<odv_label_replace
+        ldy #>odv_label_replace
+        ldx #odv_label_replace_len
+        jmp odv_draw_ok_cancel
 
 ;---------------------------------------------------------------------------------------
-; RESULT state: one of "City Saved.", "Loaded.", "Load Error." + OK only.
+; RESULT state: one of "City saved.", "City loaded.", "Load error.", "Save
+; error." + OK only (green for success, red for an error).
 ;---------------------------------------------------------------------------------------
 odv_result_enter:
         jsr odv_set_uniform_geometry
@@ -356,41 +313,27 @@ _odv_res_save_title:
         ldy #odv_title_save_len
 _odv_res_open:
         jsr overlay_open
-        ; Pick the body message based on odv_result_msg.
-        lda odv_result_msg
-        cmp #RESULT_SAVED
-        beq _odv_res_msg_saved
-        cmp #RESULT_LOADED
-        beq _odv_res_msg_loaded
-        cmp #RESULT_SAVE_ERROR
-        beq _odv_res_msg_save_err
-        ; Otherwise: LOAD_ERROR
-        lda #<odv_msg_load_err
-        ldx #>odv_msg_load_err
-        ldy #odv_msg_load_err_len
-        bra _odv_res_draw
-_odv_res_msg_saved:
-        lda #<odv_msg_saved
-        ldx #>odv_msg_saved
-        ldy #odv_msg_saved_len
-        bra _odv_res_draw
-_odv_res_msg_save_err:
-        lda #<odv_msg_save_err
-        ldx #>odv_msg_save_err
-        ldy #odv_msg_save_err_len
-        bra _odv_res_draw
-_odv_res_msg_loaded:
-        lda #<odv_msg_loaded
-        ldx #>odv_msg_loaded
-        ldy #odv_msg_loaded_len
-_odv_res_draw:
-        sta odv_dcl_lo
-        stx odv_dcl_hi
-        sty odv_dcl_len
-        lda #2
-        jsr odv_draw_centered_label
+        ldx odv_result_msg              ; RESULT_SAVED / LOADED / LOAD_ERROR / SAVE_ERROR
+        lda odv_res_style,x
+        sta text_style
+        lda odv_res_lo,x
+        ldy odv_res_len,x
+        pha
+        lda odv_res_hi,x
+        tax
+        pla
+        jsr odv_set_msg
+        lda #4
+        jmp odv_draw_centered_label
         ; The framework's OK button stays; that's the single click target.
-        rts
+odv_res_style:  .byte ST_PANEL_GREEN, ST_PANEL_GREEN, ST_PANEL_RED, ST_PANEL_RED
+odv_res_lo:     .byte <odv_msg_saved, <odv_msg_loaded, <odv_msg_load_err, <odv_msg_save_err
+odv_res_hi:     .byte >odv_msg_saved, >odv_msg_loaded, >odv_msg_load_err, >odv_msg_save_err
+odv_res_len:    .byte odv_msg_saved_len, odv_msg_loaded_len, odv_msg_load_err_len, odv_msg_save_err_len
+        .cerror RESULT_SAVED != 0 || RESULT_LOADED != 1 || RESULT_LOAD_ERROR != 2 || RESULT_SAVE_ERROR != 3, "odv_res_* order"
+odv_menu_lo:    .byte <odv_label_load_city, <odv_label_save_city, <odv_label_new_city, <odv_label_cancel
+odv_menu_hi:    .byte >odv_label_load_city, >odv_label_save_city, >odv_label_new_city, >odv_label_cancel
+odv_menu_len:   .byte odv_label_load_city_len, odv_label_save_city_len, odv_label_new_city_len, odv_label_cancel_len
 
 ;=======================================================================================
 ; State input dispatch
@@ -415,16 +358,23 @@ odv_menu_input:
         ; Convert mouse coords to popup-local cell coords.
         jsr odv_mouse_to_popup_cell      ; out: odv_click_col, odv_click_row, carry
         bcc _odv_mi_done
-        ; Row check: 2 = LOAD, 4 = SAVE, 6 = CANCEL. All are 1 row tall.
+        ; Button = (row - ODV_MENU_ROW0) / 2: 0 Load, 1 Save, 2 New City, 3 Cancel.
+        lda odv_click_col
+        sec
+        sbc #ODV_MENU_COL
+        cmp #ODV_MENU_W
+        bcs _odv_mi_done
         lda odv_click_row
-        cmp #ODV_MENU_BTN1_ROW
+        sec
+        sbc #ODV_MENU_ROW0
+        lsr
         beq _odv_mi_load
-        cmp #ODV_MENU_BTN2_ROW
+        cmp #1
         beq _odv_mi_save
-        cmp #ODV_MENU_BTN3_ROW
+        cmp #3
         beq _odv_mi_cancel
-        cmp #ODV_MENU_BTN4_ROW
-        bne _odv_mi_done
+        bcs _odv_mi_done
+        ; 2: New City
         lda #UI_REQ_NEWCITY               ; lowram sim_tick_hook opens it
         sta ui_request
         bra _odv_mi_cancel
@@ -516,8 +466,10 @@ _odv_fi_no_key:
         jsr odv_mouse_to_popup_cell
         bcc _odv_fi_done
         lda odv_click_row
-        cmp #ODV_FN_BTN_ROW
-        bne _odv_fi_done
+        sec
+        sbc #ODV_FN_BTN_ROW
+        cmp #2
+        bcs _odv_fi_done
         ; Row matches. Column?
         lda odv_click_col
         cmp #ODV_FN_OK_COL
@@ -594,8 +546,10 @@ odv_confirm_input:
         jsr odv_mouse_to_popup_cell
         bcc _odv_ci_done
         lda odv_click_row
-        cmp #ODV_FN_BTN_ROW
-        bne _odv_ci_done
+        sec
+        sbc #ODV_FN_BTN_ROW
+        cmp #2
+        bcs _odv_ci_done
         lda odv_click_col
         cmp #ODV_FN_OK_COL
         bcc _odv_ci_done
@@ -1359,103 +1313,101 @@ _odv_tak_done:
         rts
 
 ;---------------------------------------------------------------------------------------
-; Draw the filename input on popup row 3, cols 1..ODV_FILENAME_MAX. Empty
-; positions show UI_TILE_PANEL.
+; The filename field: a strip of ledger-paper cells on row ODV_FN_FIELD_ROW,
+; the name in black and a caret after it. Filename bytes are A-Z, 0-9 or '-',
+; which are their own screen codes: thin byte = ASCII | $80.
 ;---------------------------------------------------------------------------------------
 odv_draw_filename:
-        lda #0
+        lda #ST_PAPER
+        sta text_style
+        lda #$FF                          ; cell 0 = a blank lead-in
         sta odv_draw_idx
 _odv_df_loop:
+        lda #$A0                          ; blank
         ldx odv_draw_idx
+        bmi _odv_df_put
         cpx odv_filename_len
-        bcs _odv_df_blank
-        lda odv_filename_buf,x
-        jsr odv_ascii_to_char
-        bra _odv_df_stamp
-_odv_df_blank:
-        lda #UI_TILE_PANEL
-_odv_df_stamp:
+        bcc +
+        bne _odv_df_put
+        lda #$80 | TG_RULE1               ; the caret: a dark underline
+        bra _odv_df_put
++       lda odv_filename_buf,x
+        ora #$80
+_odv_df_put:
         pha
         lda odv_draw_idx
         clc
-        adc popup_l
-        adc #1                            ; col 1 of the popup (inset)
+        adc #ODV_FN_FIELD_COL + 1
         tax
-        clc
-        lda popup_t
-        adc #3                            ; row 3
-        tay
+        ldy #ODV_FN_FIELD_ROW
         pla
-        jsr set_fcm_char
+        jsr odv_text
         inc odv_draw_idx
         lda odv_draw_idx
-        cmp #ODV_FILENAME_MAX
+        cmp #ODV_FILENAME_MAX + 2
         bne _odv_df_loop
         rts
 
-;---------------------------------------------------------------------------------------
-; Stamp a char (A) at popup-local (X, 2). Used by the "FILE:" label.
-;---------------------------------------------------------------------------------------
-odv_stamp_at_popup_2:
+; A = thin byte at popup-local physical column X, row Y (current text_style).
+odv_text:
         pha
         txa
         clc
-        adc popup_l
+        adc odv_pl
         tax
+        tya
         clc
-        lda popup_t
-        adc #2
+        adc popup_t
         tay
         pla
-        jmp set_fcm_char
+        jmp text_put
 
 ;---------------------------------------------------------------------------------------
-; Draw "OK" + "CANCEL" labels on popup row ODV_FN_BTN_ROW. Cell positions are
-; popup-local: OK at cols 3-4, CANCEL at cols 8-13.
+; Buttons. odv_set_label: A / Y = label lo / hi, X = length (ui_bar's ub_src /
+; ub_len). odv_button: X = popup-local logical column, Y = popup-local row,
+; A = width in logical cells: a navy ui_bar with the label in white.
 ;---------------------------------------------------------------------------------------
-odv_draw_ok_cancel:
-        ; OK
-        lda #UI_TEXT_O
-        ldx #ODV_FN_OK_COL
-        jsr _odv_doc_stamp
-        lda #UI_TEXT_K
-        ldx #(ODV_FN_OK_COL + 1)
-        jsr _odv_doc_stamp
-        ; CANCEL
-        lda #UI_TEXT_C
-        ldx #ODV_FN_CANCEL_COL
-        jsr _odv_doc_stamp
-        lda #UI_TEXT_A
-        ldx #(ODV_FN_CANCEL_COL + 1)
-        jsr _odv_doc_stamp
-        lda #UI_TEXT_N
-        ldx #(ODV_FN_CANCEL_COL + 2)
-        jsr _odv_doc_stamp
-        lda #UI_TEXT_C
-        ldx #(ODV_FN_CANCEL_COL + 3)
-        jsr _odv_doc_stamp
-        lda #UI_TEXT_E
-        ldx #(ODV_FN_CANCEL_COL + 4)
-        jsr _odv_doc_stamp
-        lda #UI_TEXT_L
-        ldx #(ODV_FN_CANCEL_COL + 5)
-        jsr _odv_doc_stamp
+odv_set_label:
+        sta ub_src
+        sty ub_src+1
+        stx ub_len
         rts
-_odv_doc_stamp:
+odv_button:
+        asl
         pha
+        lda #INK_WHITE
+        sta ub_ink
         txa
         clc
         adc popup_l
+        asl
         tax
+        tya
         clc
-        lda popup_t
-        adc #ODV_FN_BTN_ROW
+        adc popup_t
         tay
         pla
-        jmp set_fcm_char
+        jmp ui_bar
+
+; The filename / confirm states' two buttons: A / Y / X = the left button's
+; label (lo / hi / length), then "Cancel".
+odv_draw_ok_cancel:
+        jsr odv_set_label
+        ldx #ODV_FN_OK_COL
+        ldy #ODV_FN_BTN_ROW
+        lda #ODV_FN_OK_W
+        jsr odv_button
+        lda #<odv_label_cancel
+        ldy #>odv_label_cancel
+        ldx #odv_label_cancel_len
+        jsr odv_set_label
+        ldx #ODV_FN_CANCEL_COL
+        ldy #ODV_FN_BTN_ROW
+        lda #ODV_FN_CANCEL_W
+        jmp odv_button
 
 ;---------------------------------------------------------------------------------------
-; Set the unified popup geometry every state uses (20 wide x 9 tall, centred
+; Set the unified popup geometry every state uses (20 wide x 12 tall, centred
 ; horizontally on the 40-col screen, anchored at row 8). Keeps the panel a
 ; consistent size as the state machine walks the player through menu -> input
 ; -> confirm -> result so the visible window doesn't jump around.
@@ -1463,43 +1415,14 @@ _odv_doc_stamp:
 odv_set_uniform_geometry:
         lda #20
         sta popup_w
-        lda #11
+        lda #12
         sta popup_h
         lda #10
         sta popup_l
+        asl
+        sta odv_pl
         lda #8
         sta popup_t
-        rts
-
-;---------------------------------------------------------------------------------------
-; Stamp DISK_LINE_CHAR across the popup width on popup-local row A. Produces
-; a horizontal divider line spanning the entire popup body.
-;---------------------------------------------------------------------------------------
-odv_draw_hline_row:
-        sta odv_tmp                       ; popup-local row
-        clc
-        adc popup_t
-        sta odv_tmp+1                     ; absolute row
-        ; Skip the popup's vertical border columns (col 0 and col popup_w-1)
-        ; so the divider line sits cleanly between the side borders instead
-        ; of overwriting them.
-        lda #1
-        sta odv_dcl_idx
-_odv_dhr_loop:
-        ldx odv_dcl_idx
-        inx
-        cpx popup_w                       ; stop before col popup_w - 1
-        bcs _odv_dhr_done
-        lda popup_l
-        clc
-        adc odv_dcl_idx
-        tax
-        ldy odv_tmp+1
-        lda #DISK_LINE_CHAR
-        jsr set_fcm_char
-        inc odv_dcl_idx
-        bra _odv_dhr_loop
-_odv_dhr_done:
         rts
 
 ;---------------------------------------------------------------------------------------
@@ -1537,144 +1460,92 @@ _odv_blank_col:
         rts
 
 ;---------------------------------------------------------------------------------------
-; ASCII (in filename buffer) -> UI_TEXT_* char id.
+; Messages: odv_set_msg (A / X / Y = lo / hi / length), then
+; odv_draw_centered_label (A = popup-local row) or odv_print_at (A = row,
+; X = popup-local physical column), in the current text_style.
 ;---------------------------------------------------------------------------------------
-odv_ascii_to_char:
-        cmp #$41
-        bcc _odv_atc_digit
-        cmp #$5B
-        bcs _odv_atc_digit
-        sec
-        sbc #$41
-        clc
-        adc #UI_TEXT_A
+odv_set_msg:
+        sta odv_dcl_lo
+        stx odv_dcl_hi
+        sty odv_dcl_len
         rts
-_odv_atc_digit:
-        cmp #$30
-        bcc _odv_atc_dot
-        cmp #$3A
-        bcs _odv_atc_dot
-        sec
-        sbc #$30
-        clc
-        adc #UI_TEXT_0
-        rts
-_odv_atc_dot:
-        cmp #$2D
-        beq _odv_atc_punct_dash
-        lda #UI_TEXT_DOT
-        rts
-_odv_atc_punct_dash:
-        ; No UI_TEXT_DASH char in the glyph set; fall back to dot for
-        ; rendering. The on-disk filename still uses '-' literally.
-        lda #UI_TEXT_DOT
-        rts
-
-;---------------------------------------------------------------------------------------
-; Draw a centred label. Caller pre-sets odv_dcl_lo / odv_dcl_hi / odv_dcl_len
-; (string ptr + length), then passes the popup-local row in A.
-;---------------------------------------------------------------------------------------
 odv_draw_centered_label:
-        sta odv_dcl_row
-        ; col = popup_l + (popup_w - len) / 2
-        sec
+        tay
         lda popup_w
+        asl
+        sec
         sbc odv_dcl_len
         lsr
-        clc
-        adc popup_l
-        sta odv_dcl_col
-        clc
-        lda popup_t
-        adc odv_dcl_row
-        sta odv_dcl_screen_row
+        tax
+        tya
+odv_print_at:
+        sta odv_dcl_row
+        stx odv_dcl_col
         lda #0
         sta odv_dcl_idx
 _odv_dcl_loop:
         ldy odv_dcl_idx
         cpy odv_dcl_len
         bcs _odv_dcl_done
-        ; Re-seat PTR each iteration -- set_fcm_char clobbers it, so we can't
-        ; rely on a one-time setup outside the loop.
         lda odv_dcl_lo
-        sta PTR
+        sta PTR2
         lda odv_dcl_hi
-        sta PTR+1
-        lda (PTR),y
+        sta PTR2+1
+        lda (PTR2),y
         pha
         tya
         clc
         adc odv_dcl_col
         tax
-        ldy odv_dcl_screen_row
+        ldy odv_dcl_row
         pla
-        jsr set_fcm_char
+        jsr odv_text
         inc odv_dcl_idx
         bra _odv_dcl_loop
 _odv_dcl_done:
         rts
 
 ;=======================================================================================
-; Strings & data
+; Strings & data (thin text, src/shared/thin_enc.asm)
 ;=======================================================================================
-
-; Titles (each byte = UI_TEXT_* char id, like the other overlays).
-odv_title_disk:
-        .byte UI_TEXT_D, UI_TEXT_I, UI_TEXT_S, UI_TEXT_K
+        .include "../shared/thin_enc.asm"
+        .enc "thin"
+odv_title_disk:         .text "Disk"
 odv_title_disk_len = * - odv_title_disk
-
-odv_title_load:
-        .byte UI_TEXT_L, UI_TEXT_O, UI_TEXT_A, UI_TEXT_D
+odv_title_load:         .text "Load City"
 odv_title_load_len = * - odv_title_load
-
-odv_title_save:
-        .byte UI_TEXT_S, UI_TEXT_A, UI_TEXT_V, UI_TEXT_E
+odv_title_save:         .text "Save City"
 odv_title_save_len = * - odv_title_save
 
-; Menu button labels. UI_TILE_PANEL acts as a "space" character -- it stamps
-; the popup's panel-background tile, which blends in with the rest of the
-; popup so the gap between words reads as visual whitespace.
-odv_label_load_city:
-        .byte UI_TEXT_L, UI_TEXT_O, UI_TEXT_A, UI_TEXT_D, UI_TILE_PANEL, UI_TEXT_C, UI_TEXT_I, UI_TEXT_T, UI_TEXT_Y
+odv_label_load_city:    .text "Load City"
 odv_label_load_city_len = * - odv_label_load_city
-
-odv_label_save_city:
-        .byte UI_TEXT_S, UI_TEXT_A, UI_TEXT_V, UI_TEXT_E, UI_TILE_PANEL, UI_TEXT_C, UI_TEXT_I, UI_TEXT_T, UI_TEXT_Y
+odv_label_save_city:    .text "Save City"
 odv_label_save_city_len = * - odv_label_save_city
-
-odv_label_cancel:
-        .byte UI_TEXT_C, UI_TEXT_A, UI_TEXT_N, UI_TEXT_C, UI_TEXT_E, UI_TEXT_L
-odv_label_cancel_len = * - odv_label_cancel
-
-odv_label_new_city:
-        .byte UI_TEXT_N, UI_TEXT_E, UI_TEXT_W, UI_TILE_PANEL, UI_TEXT_C, UI_TEXT_I, UI_TEXT_T, UI_TEXT_Y
+odv_label_new_city:     .text "New City"
 odv_label_new_city_len = * - odv_label_new_city
+odv_label_cancel:       .text "Cancel"
+odv_label_cancel_len = * - odv_label_cancel
+odv_label_save:         .text "Save"
+odv_label_save_len = * - odv_label_save
+odv_label_replace:      .text "Replace"
+odv_label_replace_len = * - odv_label_replace
 
-; "FILE EXISTS." / "REPLACE?"  (UI_TILE_PANEL = visual space, see labels above)
-odv_msg_exists:
-        .byte UI_TEXT_F, UI_TEXT_I, UI_TEXT_L, UI_TEXT_E, UI_TILE_PANEL, UI_TEXT_E, UI_TEXT_X, UI_TEXT_I, UI_TEXT_S, UI_TEXT_T, UI_TEXT_S, UI_TEXT_DOT
+odv_msg_file:           .text "City name:"
+odv_msg_file_len = * - odv_msg_file
+odv_msg_exists:         .text "A city with that name exists."
 odv_msg_exists_len = * - odv_msg_exists
-
-odv_msg_replace:
-        .byte UI_TEXT_R, UI_TEXT_E, UI_TEXT_P, UI_TEXT_L, UI_TEXT_A, UI_TEXT_C, UI_TEXT_E
+odv_msg_replace:        .text "Replace it?"
 odv_msg_replace_len = * - odv_msg_replace
-
-; Result messages.
-odv_msg_saved:
-        .byte UI_TEXT_C, UI_TEXT_I, UI_TEXT_T, UI_TEXT_Y, UI_TILE_PANEL, UI_TEXT_S, UI_TEXT_A, UI_TEXT_V, UI_TEXT_E, UI_TEXT_D
+odv_msg_saved:          .text "City saved."
 odv_msg_saved_len = * - odv_msg_saved
-
-odv_msg_loaded:
-        .byte UI_TEXT_L, UI_TEXT_O, UI_TEXT_A, UI_TEXT_D, UI_TEXT_E, UI_TEXT_D
+odv_msg_loaded:         .text "City loaded."
 odv_msg_loaded_len = * - odv_msg_loaded
-
-odv_msg_save_err:
-        .byte UI_TEXT_S, UI_TEXT_A, UI_TEXT_V, UI_TEXT_E, UI_TILE_PANEL, UI_TEXT_E, UI_TEXT_R, UI_TEXT_R, UI_TEXT_O, UI_TEXT_R
+odv_msg_save_err:       .text "Save error."
 odv_msg_save_err_len = * - odv_msg_save_err
-
-odv_msg_load_err:
-        .byte UI_TEXT_L, UI_TEXT_O, UI_TEXT_A, UI_TEXT_D, UI_TILE_PANEL, UI_TEXT_E, UI_TEXT_R, UI_TEXT_R, UI_TEXT_O, UI_TEXT_R
+odv_msg_load_err:       .text "Load error."
 odv_msg_load_err_len = * - odv_msg_load_err
+        .enc "none"
+odv_pl:                 .byte 0           ; popup_l * 2
 
 ; 16-byte save file header. Version byte is at offset 8 ($06 written, $04..$06
 ; accepted); offset 9 holds the industrial tax rate and 10..12 the road /
@@ -1996,7 +1867,6 @@ odv_tmp_len:                .byte 0
 
 odv_dcl_row:                .byte 0       ; centred-label scratch
 odv_dcl_col:                .byte 0
-odv_dcl_screen_row:         .byte 0
 odv_dcl_lo:                 .byte 0
 odv_dcl_hi:                 .byte 0
 odv_dcl_len:                .byte 0

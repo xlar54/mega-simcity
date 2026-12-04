@@ -34,18 +34,29 @@ AB_X_RATE                      = 28        ; "07%"
 AB_X_PCT                       = 37        ; "100%"
 AB_RATE_DOWN_COL               = 13        ; "-" (logical col 13 = phys 26)
 AB_RATE_UP_COL                 = 16        ; "+" (phys 32)
+; The body is a ledger page (TXS_PAPER: cream, ruled, a red margin) on rows
+; AB_PAPER_ROW0..AB_PAPER_ROW1 between the title bar and the OK strip.
+AB_PAPER_ROW0                  = 2
+AB_PAPER_ROW1                  = 18
+AB_X_MARGIN                    = 2         ; the margin line's cell
+AB_ROW_HEAD                    = 2         ; "Item ... Amount"
 AB_ROW_INCOME                  = 3
 AB_RES_RATE_ROW                = 4
 AB_COM_RATE_ROW                = 5
 AB_IND_RATE_ROW                = 6
-AB_ROW_TOTAL_IN                = 7
-AB_ROW_DIV1                    = 9
-AB_ROW_EXP                     = 10
-AB_FUND_ROW0                   = 11        ; roads, police, fire on rows 11..13
-AB_ROW_PARKS                   = 14
+AB_ROW_RULE1                   = 7         ; single rule above the total
+AB_ROW_TOTAL_IN                = 8
+AB_ROW_EXP                     = 9
+AB_FUND_ROW0                   = 10        ; roads, police, fire on rows 10..12
+AB_ROW_PARKS                   = 13
+AB_ROW_RULE2                   = 14
 AB_ROW_TOTAL_EXP               = 15
-AB_ROW_DIV2                    = 16
 AB_ROW_NET                     = 17
+AB_ROW_RULE3                   = 18        ; double rule under the net figure
+AB_X_RATE_HEAD                 = 26        ; "Tax rate" over the -/+ controls
+AB_X_FUND_HEAD                 = 16        ; "Funding" over the sliders
+AB_X_AMOUNT_HEAD               = AB_X_MONEY + 10 - 6
+        .cerror AB_ROW_RULE3 > AB_PAPER_ROW1 || AB_PAPER_ROW1 >= ANNUAL_POPUP_H - 3, "ledger rows run into the OK strip"
 AB_FUND_ZERO_COL               = 7         ; click here for 0%
 AB_FUND_BAR_COL                = 8         ; 10 cells, 10% each
 AB_FUND_BAR_LEN                = 10
@@ -96,6 +107,11 @@ AB_ADD_32 .macro target, src
         lda \target+3
         adc \src+3
         sta \target+3
+.endmacro
+
+AB_STYLE .macro st
+        lda #\st
+        sta text_style
 .endmacro
 
 BUDGET_STRING .macro str, x, row
@@ -151,7 +167,60 @@ ovr_budget_main:
         ldx #>str_annual_budget_title
         ldy #STR_ANNUAL_BUDGET_TITLE_LEN
         jsr overlay_open
-        jsr budget_render_body
+        jsr ab_draw_paper
+        jmp budget_render_body
+
+; The ledger page: blank ruled paper with the margin line, the column heads and
+; the total rules. Drawn once; budget_render_body only rewrites the entries.
+ab_draw_paper:
+        #AB_STYLE ST_PAPER
+        lda #AB_PAPER_ROW0
+        sta ab_str_y
+_adp_row:
+        ldx #1
+_adp_cell:
+        lda #$A0
+        cpx #AB_X_MARGIN
+        bne +
+        lda #$80 | TG_MARGIN
++       ldy ab_str_y
+        jsr ab_text
+        inx
+        cpx #ANNUAL_POPUP_W * 2 - 1
+        bne _adp_cell
+        inc ab_str_y
+        lda ab_str_y
+        cmp #AB_PAPER_ROW1 + 1
+        bne _adp_row
+        lda #TG_RULE1
+        ldy #AB_ROW_RULE1
+        jsr ab_rule
+        lda #TG_RULE1
+        ldy #AB_ROW_RULE2
+        jsr ab_rule
+        lda #TG_RULE2
+        ldy #AB_ROW_RULE3
+        jsr ab_rule
+        #AB_STYLE ST_PAPER_NAVY
+        BUDGET_STRING str_item, AB_X_HEAD, AB_ROW_HEAD
+        BUDGET_STRING str_amount, AB_X_AMOUNT_HEAD, AB_ROW_HEAD
+        BUDGET_STRING str_income, AB_X_HEAD, AB_ROW_INCOME
+        BUDGET_STRING str_expenditures, AB_X_HEAD, AB_ROW_EXP
+        #AB_STYLE ST_PAPER_GREY
+        BUDGET_STRING str_rate_head, AB_X_RATE_HEAD, AB_ROW_INCOME
+        BUDGET_STRING str_fund_head, AB_X_FUND_HEAD, AB_ROW_EXP
+        rts
+
+; A = rule glyph, Y = local row: the rule under the money column.
+ab_rule:
+        ora #$80
+        sta ab_tmp
+        ldx #AB_X_MONEY - 1
+-       lda ab_tmp
+        jsr ab_text
+        inx
+        cpx #AB_X_MONEY + 10
+        bne -
         rts
 
 budget_ok_click:
@@ -460,61 +529,61 @@ _actp_done:
 ;---------------------------------------------------------------------------------------
 
 budget_render_body:
-        BUDGET_STRING str_income, AB_X_HEAD, AB_ROW_INCOME
+        #AB_STYLE ST_PAPER
         BUDGET_STRING str_res_taxes, AB_X_LABEL, AB_RES_RATE_ROW
         BUDGET_MONEY finance_res_income, AB_RES_RATE_ROW
+        BUDGET_STRING str_com_taxes, AB_X_LABEL, AB_COM_RATE_ROW
+        BUDGET_MONEY finance_com_income, AB_COM_RATE_ROW
+        BUDGET_STRING str_ind_taxes, AB_X_LABEL, AB_IND_RATE_ROW
+        BUDGET_MONEY finance_ind_income, AB_IND_RATE_ROW
         lda finance_res_tax_rate
         ldx #AB_RES_RATE_ROW
         jsr ab_draw_rate_row
-        BUDGET_STRING str_com_taxes, AB_X_LABEL, AB_COM_RATE_ROW
-        BUDGET_MONEY finance_com_income, AB_COM_RATE_ROW
         lda finance_com_tax_rate
         ldx #AB_COM_RATE_ROW
         jsr ab_draw_rate_row
-        BUDGET_STRING str_ind_taxes, AB_X_LABEL, AB_IND_RATE_ROW
-        BUDGET_MONEY finance_ind_income, AB_IND_RATE_ROW
         lda finance_ind_tax_rate
         ldx #AB_IND_RATE_ROW
         jsr ab_draw_rate_row
+        #AB_STYLE ST_PAPER
         BUDGET_STRING str_total_income, AB_X_LABEL, AB_ROW_TOTAL_IN
+        #AB_STYLE ST_PAPER_GREEN
         BUDGET_MONEY finance_total_income, AB_ROW_TOTAL_IN
 
-        lda #AB_ROW_DIV1
-        jsr ab_draw_divider
-
-        BUDGET_STRING str_expenditures, AB_X_HEAD, AB_ROW_EXP
+        #AB_STYLE ST_PAPER
         BUDGET_STRING str_roads, AB_X_LABEL, AB_FUND_ROW0
-        BUDGET_MONEY ab_paid_road, AB_FUND_ROW0
         BUDGET_STRING str_police, AB_X_LABEL, AB_FUND_ROW0 + 1
-        BUDGET_MONEY ab_paid_police, AB_FUND_ROW0 + 1
         BUDGET_STRING str_fire, AB_X_LABEL, AB_FUND_ROW0 + 2
-        BUDGET_MONEY ab_paid_fire, AB_FUND_ROW0 + 2
+        BUDGET_STRING str_parks, AB_X_LABEL, AB_ROW_PARKS
+        BUDGET_STRING str_total_expenses, AB_X_LABEL, AB_ROW_TOTAL_EXP
         ldx #0
         jsr ab_draw_fund_row
         ldx #1
         jsr ab_draw_fund_row
         ldx #2
         jsr ab_draw_fund_row
-        BUDGET_STRING str_parks, AB_X_LABEL, AB_ROW_PARKS
+        #AB_STYLE ST_PAPER_RED
+        BUDGET_MONEY ab_paid_road, AB_FUND_ROW0
+        BUDGET_MONEY ab_paid_police, AB_FUND_ROW0 + 1
+        BUDGET_MONEY ab_paid_fire, AB_FUND_ROW0 + 2
         BUDGET_MONEY finance_ytd_park_expense, AB_ROW_PARKS
-        BUDGET_STRING str_total_expenses, AB_X_LABEL, AB_ROW_TOTAL_EXP
         BUDGET_MONEY finance_total_expense, AB_ROW_TOTAL_EXP
 
-        lda #AB_ROW_DIV2
-        jsr ab_draw_divider
-
-        lda #1                      ; clear the net label (revenue / loss differ)
+        #AB_STYLE ST_PAPER          ; the net line: green revenue, red loss
+        lda #AB_X_HEAD              ; clear the label (revenue / loss differ)
         sta ab_clear_col
         lda #AB_ROW_NET
         sta ab_clear_row
-        lda #9
+        lda #11
         sta ab_clear_len
         jsr ab_clear_span
         lda finance_net_negative
         bne _brb_loss
+        #AB_STYLE ST_PAPER_GREEN
         BUDGET_STRING str_net_revenue, AB_X_HEAD, AB_ROW_NET
         bra _brb_net_money
 _brb_loss:
+        #AB_STYLE ST_PAPER_RED
         BUDGET_STRING str_net_loss, AB_X_HEAD, AB_ROW_NET
 _brb_net_money:
         BUDGET_MONEY finance_net_abs, AB_ROW_NET
@@ -635,13 +704,16 @@ _absg_row:
         lda ab_slider_bits,x
         sta ab_tmp
 _absg_px:
-        lda #$0C                    ; panel
-        asl ab_tmp
+        lda #PAL_PAPER              ; ledger paper, ruled on pixel row 7
+        cpy #56
+        bcc +
+        lda #PAL_RULE
++       asl ab_tmp
         bcc +
         lda #$07                    ; filled step: green
         ldx ab_g
         beq +
-        lda #$0B                    ; empty track: dark grey
+        lda #$29                    ; empty track: mid grey
 +       sta ab_pix
         tya
         jsr fcm_dbl_off
@@ -664,17 +736,23 @@ _absg_px:
         .cerror (SLIDER_GLYPH_BASE & $FF) + SLIDER_GLYPH_COUNT > 256, "slider glyph ids must not cross a 256 boundary"
         .cerror SLIDER_GLYPH_COUNT != 2, "ovr-budget stamps exactly two slider glyphs"
 ab_slider_bits:
-        .byte $00, $7E, $7E, $7E, $7E, $7E, $7E, $00    ; filled
-        .byte $00, $00, $00, $FF, $FF, $00, $00, $00    ; empty
+        .byte $00, $00, $7E, $7E, $7E, $7E, $7E, $00    ; filled
+        .byte $00, $00, $00, $00, $FF, $00, $00, $00    ; empty
 
 ; A = rate %, X = popup-local row: "-  07%  +" (the - / + are click targets).
 ab_draw_rate_row:
         sta ab_rate_value
         stx ab_rate_row
+        #AB_STYLE ST_PAPER_RED
         lda #TH_MINUS
         ldx #AB_RATE_DOWN_COL * 2
         ldy ab_rate_row
         jsr ab_text
+        #AB_STYLE ST_PAPER_GREEN
+        lda #TH_PLUS
+        ldx #AB_RATE_UP_COL * 2
+        jsr ab_text
+        #AB_STYLE ST_PAPER
         lda ab_rate_value
         ldx #0
 -       cmp #10
@@ -695,33 +773,7 @@ ab_draw_rate_row:
         jsr ab_text
         lda #TH_PCT
         ldx #AB_X_RATE + 2
-        jsr ab_text
-        lda #TH_PLUS
-        ldx #AB_RATE_UP_COL * 2
         jmp ab_text
-
-ab_draw_divider:
-        sta ab_divider_row
-        lda #1
-        sta ab_divider_col
-_add_loop:
-        lda #>DISK_LINE_CHAR
-        sta snc_char_hi
-        clc
-        lda popup_l
-        adc ab_divider_col
-        tax
-        clc
-        lda popup_t
-        adc ab_divider_row
-        tay
-        lda #<DISK_LINE_CHAR
-        jsr set_fcm_char16
-        inc ab_divider_col
-        lda ab_divider_col
-        cmp #ANNUAL_POPUP_W-1
-        bne _add_loop
-        rts
 
 ; Draw the 0-terminated thin string ab_str_ptr at popup-local physical column
 ; ab_str_col, row ab_str_row.
@@ -773,36 +825,16 @@ ab_text:
         ldy ab_str_y
         rts
 
-ab_draw_char_local:
-        pha
-        txa
-        clc
-        adc popup_l
-        tax
-        tya
-        clc
-        adc popup_t
-        tay
-        pla
-        jmp set_fcm_char
-
+; ab_clear_len blank cells (current style) from popup-local physical column
+; ab_clear_col on row ab_clear_row.
 ab_clear_span:
-        lda #0
-        sta ab_clear_idx
-_acs_loop:
-        lda ab_clear_idx
-        cmp ab_clear_len
-        bcs _acs_done
-        clc
-        lda ab_clear_col
-        adc ab_clear_idx
-        tax
+        ldx ab_clear_col
         ldy ab_clear_row
-        lda #UI_TILE_PANEL
-        jsr ab_draw_char_local
-        inc ab_clear_idx
-        bra _acs_loop
-_acs_done:
+-       lda #TH_SPACE
+        jsr ab_text
+        inx
+        dec ab_clear_len
+        bne -
         rts
 
 ; "$1,234,567" at popup-local physical column ab_money_col, row ab_money_row;
@@ -945,6 +977,10 @@ str_parks:              .text "Parks", 0
 str_total_expenses:     .text "Total expenses", 0
 str_net_revenue:        .text "NET REVENUE", 0
 str_net_loss:           .text "NET LOSS", 0
+str_item:               .text "Item", 0
+str_amount:             .text "Amount", 0
+str_rate_head:          .text "Tax rate", 0
+str_fund_head:          .text "Funding", 0
         .enc "none"
 
 ;---------------------------------------------------------------------------------------

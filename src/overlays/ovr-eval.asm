@@ -149,6 +149,7 @@ eval_ok_click:
 ; main loop for the history graph overlay (ovr-graph).
 EV_GRAPHS_COL           = 3
 EV_GRAPHS_ROW           = EVAL_POPUP_H - 3
+EV_GRAPHS_W             = 7         ; logical cells (button at EV_GRAPHS_COL - 1 ..)
 eval_body_click:
         lda mouse_y
         lsr
@@ -170,7 +171,7 @@ eval_body_click:
         sbc popup_l
         sec
         sbc #EV_GRAPHS_COL - 1
-        cmp #9
+        cmp #EV_GRAPHS_W
         bcs +
         lda #UI_REQ_GRAPH
         sta ui_request
@@ -713,27 +714,39 @@ _esm_ind_next:
 ; Rendering
 ;---------------------------------------------------------------------------------------
 
+EV_STYLE .macro st
+        lda #\st
+        sta text_style
+.endmacro
+
 ev_render:
+        #EV_STYLE ST_PANEL_NAVY
         #EV_STRING str_question, EV_LABEL_COL, 3
+        #EV_STYLE ST_PANEL
         #EV_STRING str_yes, EV_INDENT_COL, 4
+        #EV_STRING str_no, EV_NO_LABEL_COL, 4
+        #EV_STYLE ST_PANEL_GREEN
         lda ev_yes
         ldx #EV_YES_PCT_COL
         ldy #4
         jsr ev_draw_pct
-        #EV_STRING str_no, EV_NO_LABEL_COL, 4
+        #EV_STYLE ST_PANEL_RED
         lda ev_no
         ldx #EV_NO_PCT_COL
         ldy #4
         jsr ev_draw_pct
 
+        #EV_STYLE ST_PANEL_NAVY
         #EV_STRING str_worst, EV_LABEL_COL, 6
+        #EV_STYLE ST_PANEL
         lda ev_top_count
         bne +
         #EV_STRING str_none, EV_INDENT_COL, EV_PROBLEM_ROW
         bra _er_stats
 +       lda #0
         sta ev_i
--       ldx ev_i
+-       #EV_STYLE ST_PANEL
+        ldx ev_i
         lda ev_top,x
         tax
         lda ev_problem_lo,x
@@ -763,6 +776,11 @@ ev_render:
         sta MULTINB+1
         sta MULTINB+2
         sta MULTINB+3
+        lda #ST_PANEL_RED           ; the worst one in red, the rest amber
+        ldx ev_i
+        beq +
+        lda #ST_PANEL_AMBER
++       sta text_style
         ldx #EV_PCT_COL
         clc
         lda ev_i
@@ -777,9 +795,14 @@ ev_render:
 
 _er_stats:
         lda #10
-        jsr ev_draw_divider
+        jsr overlay_groove              ; (leaves ST_PANEL)
 
         #EV_STRING str_population, EV_LABEL_COL, 11
+        #EV_STRING str_migration, EV_LABEL_COL, 12
+        #EV_STRING str_assessed, EV_LABEL_COL, 13
+        #EV_STRING str_category, EV_LABEL_COL, 14
+        #EV_STRING str_score, EV_LABEL_COL, 15
+        #EV_STYLE ST_PANEL_NAVY
         lda population
         sta ev_num
         lda population+1
@@ -792,20 +815,22 @@ _er_stats:
         ldy #11
         jsr ev_draw_value
 
-        #EV_STRING str_migration, EV_LABEL_COL, 12
         ldx #3
 -       lda ev_mig,x
         sta ev_num,x
         dex
         bpl -
+        #EV_STYLE ST_PANEL_GREEN
         lda #EV_CODE_PLUS
         ldx ev_mig_neg
         beq +
+        ldx #ST_PANEL_RED
+        stx text_style
         lda #EV_CODE_MINUS
 +       ldy #12
         jsr ev_draw_value
 
-        #EV_STRING str_assessed, EV_LABEL_COL, 13
+        #EV_STYLE ST_PANEL_NAVY
         ldx #3
 -       lda ev_val,x
         sta ev_num,x
@@ -815,7 +840,6 @@ _er_stats:
         ldy #13
         jsr ev_draw_value
 
-        #EV_STRING str_category, EV_LABEL_COL, 14
         ldx ev_class
         lda ev_class_name_lo,x
         pha
@@ -833,7 +857,6 @@ _er_stats:
         ldy #14
         jsr ev_draw_string
 
-        #EV_STRING str_score, EV_LABEL_COL, 15
         lda ev_score
         sta ev_num
         lda ev_score+1
@@ -845,8 +868,25 @@ _er_stats:
         ldy #15
         jsr ev_draw_value
         jsr ev_draw_score_change
-        #EV_STRING str_graphs, EV_GRAPHS_COL, EV_GRAPHS_ROW
-        rts
+        lda #<str_graphs                ; the Graphs button
+        sta ub_src
+        lda #>str_graphs
+        sta ub_src+1
+        lda #STR_GRAPHS_LEN
+        sta ub_len
+        lda #INK_WHITE
+        sta ub_ink
+        lda popup_l
+        clc
+        adc #EV_GRAPHS_COL - 1
+        asl
+        tax
+        lda popup_t
+        clc
+        adc #EV_GRAPHS_ROW
+        tay
+        lda #EV_GRAPHS_W * 2
+        jmp ui_bar
 
 ; Row 16: change of the overall score since the last year end (score now -
 ; eval_score_last), with + / -. Skipped while eval_score_last is $FFFF.
@@ -854,7 +894,9 @@ ev_draw_score_change:
         lda eval_score_last+1
         cmp #$FF
         beq _edsc_done
+        #EV_STYLE ST_PANEL
         #EV_STRING str_score_change, EV_LABEL_COL, 16
+        #EV_STYLE ST_PANEL_GREEN
         sec
         lda ev_score
         sbc eval_score_last
@@ -864,6 +906,8 @@ ev_draw_score_change:
         sta ev_num+1
         lda #EV_CODE_PLUS
         bcs +
+        ldx #ST_PANEL_RED
+        stx text_style
         sec                         ; negative: negate the 16-bit difference
         lda #0
         sbc ev_num
@@ -1073,29 +1117,6 @@ ev_pow_lo:  .byte <1000000, <100000, <10000, <1000, <100, <10, <1
 ev_pow_mid: .byte >1000000, >100000, >10000, >1000, >100, >10, >1
 ev_pow_hi:  .byte `1000000, `100000, `10000, `1000, `100, `10, `1
 
-; A = popup-relative row: a horizontal rule across the panel interior.
-ev_draw_divider:
-        sta ev_row
-        lda #1
-        sta ev_col
--       lda #>DISK_LINE_CHAR
-        sta snc_char_hi
-        clc
-        lda popup_l
-        adc ev_col
-        tax
-        clc
-        lda popup_t
-        adc ev_row
-        tay
-        lda #<DISK_LINE_CHAR
-        jsr set_fcm_char16
-        inc ev_col
-        lda ev_col
-        cmp #EVAL_POPUP_W-1
-        bne -
-        rts
-
 ;---------------------------------------------------------------------------------------
 ; Strings
 ;---------------------------------------------------------------------------------------
@@ -1114,7 +1135,8 @@ str_assessed:   #EV_TEXT "Assessed value"
 str_category:   #EV_TEXT "Category"
 str_score:      #EV_TEXT "Overall score"
 str_score_change: #EV_TEXT "Since last year"
-str_graphs:     #EV_TEXT "Graphs..."
+str_graphs:     .text "Graphs"
+STR_GRAPHS_LEN = * - str_graphs
 
 str_p_crime:    #EV_TEXT "Crime"
 str_p_poll:     #EV_TEXT "Pollution"

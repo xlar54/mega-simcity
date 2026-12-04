@@ -26,8 +26,7 @@
 ;   DL_K_SEL    glyphs 32..95, white on blue      (the selected row)
 ;   DL_K_FRAME  8 list-frame edge cells
 ;   DL_K_SCROLL arrow buttons, track and thumb
-;   DL_K_BTN    Load / Cancel: 2 rows x DL_BTN_W cells each, text drawn in
-;               (a bevelled box 13 lines tall, text centred across the rows)
+;   (Load / Cancel are navy ui_bar buttons and the title is the framework's.)
 ; Coordinates below are popup-local; columns are PHYSICAL (640-mode) cells,
 ; i.e. logical column * 2.
 ;=======================================================================================
@@ -55,7 +54,6 @@ DL_BTN_ROW      = 13                        ; buttons: rows 13..14
 DL_BTN_W        = 10
 DL_LOAD_COL     = DL_FRAME_COL
 DL_CANCEL_COL   = DL_FRAME_R + 1 - DL_BTN_W
-DL_TITLE_COL    = 2                         ; = POPUP_TITLE_COL_LOCAL * 2
 DL_MSG_ROW      = DL_LIST_ROW + 3           ; "No saved cities"
 
 DL_MAX          = 64                        ; files kept
@@ -68,10 +66,10 @@ DL_DBL_FRAMES   = 30                        ; second click on the selection with
         .cerror DL_FRAME_R + 2 > DL_POP_W * 2 - 2, "list frame does not fit the popup"
 
 ; Colours (palette.asm)
-C_PANEL         = THIN_BG                   ; $0C light grey
-C_TEXT          = THIN_FG                   ; $00 black
+C_PANEL         = PAL_PANEL                 ; $0C light grey
+C_TEXT          = $00                       ; black
 C_WHITE         = $0F
-C_SEL           = $08                       ; blue selection bar
+C_SEL           = PAL_NAVY                  ; navy selection bar
 C_FRAME         = $0B                       ; dark grey
 C_TRACK         = $29                       ; mid grey (scroll track, disabled text)
 
@@ -86,8 +84,7 @@ DL_K_DNR        = 171
 DL_K_TRK        = 172
 DL_K_THL        = 173
 DL_K_THR        = 174
-DL_K_BTN        = 175                       ; button b, cell c, half h: + b*20 + c*2 + h
-DL_POOL         = DL_K_BTN + 2 * DL_BTN_W * 2
+DL_POOL         = 175
 DL_PHYS         = DBL_CHAR_ADDR + GRAPH_CHAR_BASE * 128
 DL_CODE         = DL_PHYS / 64
         .cerror DL_POOL > 256, "dl_put takes an 8-bit char index"
@@ -101,7 +98,7 @@ DL_KEY_ESC      = $1B                       ; (KEY_RETURN, KEY_CRSR_DOWN,
 
 ; Thin text: ROM screen codes (1-26 a-z, 32-63 space / punctuation / digits,
 ; 65-90 A-Z).
-        .enc "thin"
+        .enc "dlraw"
         .cdef "az", 1
         .cdef "AZ", 65
         .cdef " ?", 32
@@ -129,19 +126,11 @@ loaddlg_main:
         sta popup_l
         lda #DL_POP_T
         sta popup_t
-        lda #<dl_str_title                ; no framework title (Y = 0): ours is
-        ldx #>dl_str_title                ; mixed case, drawn below
-        ldy #0
+        lda #<dl_str_title
+        ldx #>dl_str_title
+        ldy #DL_STR_TITLE_LEN
         jsr overlay_open
         jsr dl_blank_ok
-        ldx #DL_TITLE_COL
-        ldy #1
-        lda #<dl_str_title
-        sta PTR2
-        lda #>dl_str_title
-        sta PTR2+1
-        lda #DL_STR_TITLE_LEN
-        jsr dl_print
         jsr dl_draw_frame
         jsr dl_draw_list
         jsr dl_draw_buttons
@@ -677,34 +666,6 @@ dl_put:
         plx
         rts
 
-; Thin text on the panel: PTR2 = glyphs, A = length, X / Y = popup-local
-; physical column / row.
-dl_print:
-        sta dl_t
-        txa
-        clc
-        adc dl_pl
-        tax
-        tya
-        clc
-        adc popup_t
-        tay
-        ldz #0
--       cpz dl_t
-        bcs +
-        phz
-        tza
-        phy
-        tay
-        lda (PTR2),y
-        ply
-        jsr text_put_glyph
-        plz
-        inx
-        inz
-        bra -
-+       rts
-
 ; overlay_open drew its OK button; paint the panel back over it.
 dl_blank_ok:
         ldy popup_ok_row
@@ -943,37 +904,43 @@ dl_calc_thumb:
 _dct_done:
         rts
 
+; Load / Cancel: navy ui_bar buttons (popup.asm); Load is greyed out when
+; there is nothing to load.
 dl_draw_buttons:
-        ldx #0
-_ddb_btn:
-        stx dl_b
-        lda dl_btn_col,x
-        sta dl_c
-        lda dl_btn_k,x
-        sta dl_k2
-        ldx #0
--       phx
-        txa
+        lda #<dl_str_load
+        ldx #>dl_str_load
+        ldy #DL_STR_LOAD_LEN
+        sta ub_src
+        stx ub_src+1
+        sty ub_len
+        lda #INK_WHITE
+        ldx dl_count
+        bne +
+        lda #INK_GREY
++       sta ub_ink
+        lda dl_pl
         clc
-        adc dl_c
+        adc #DL_LOAD_COL
+        jsr _ddb_bar
+        lda #<dl_str_cancel
+        ldx #>dl_str_cancel
+        ldy #DL_STR_CANCEL_LEN
+        sta ub_src
+        stx ub_src+1
+        sty ub_len
+        lda #INK_WHITE
+        sta ub_ink
+        lda dl_pl
+        clc
+        adc #DL_CANCEL_COL
+_ddb_bar:
         tax
-        ldy #DL_BTN_ROW
-        lda dl_k2
-        jsr dl_put
-        iny
-        inc a
-        jsr dl_put
-        inc a
-        sta dl_k2
-        plx
-        inx
-        cpx #DL_BTN_W
-        bne -
-        ldx dl_b
-        inx
-        cpx #2
-        bne _ddb_btn
-        rts
+        lda popup_t
+        clc
+        adc #DL_BTN_ROW
+        tay
+        lda #DL_BTN_W
+        jmp ui_bar
 
 ;=======================================================================================
 ; Char building: compose each char in cb_buf (8x8 FCM bytes), then DMA it to
@@ -1095,137 +1062,8 @@ _dbc_white:
         jsr cb_bevel1
         lda #DL_K_THR
         jsr cb_store
-        ; buttons
-        lda #<dl_str_load
-        sta PTR2
-        lda #>dl_str_load
-        sta PTR2+1
-        lda #DL_STR_LOAD_LEN
-        ldx #C_TEXT
-        ldy dl_count                      ; nothing to load: greyed out
-        bne +
-        ldx #C_TRACK
-+       ldy #DL_K_BTN
-        jsr cb_button
-        lda #<dl_str_cancel
-        sta PTR2
-        lda #>dl_str_cancel
-        sta PTR2+1
-        lda #DL_STR_CANCEL_LEN
-        ldx #C_TEXT
-        ldy #DL_K_BTN + DL_BTN_W * 2
-        ; fall through
-
-; Button: PTR2 / A = label, X = text colour, Y = first pool char. Cell c,
-; half h -> char Y + c*2 + h. The box spans lines 1..13 of the 16, the label
-; sits on lines 4..11, i.e. straddles the two rows.
-cb_button:
-        sta dl_t
-        stx cb_tcol
-        sty dl_k2
-        lda #DL_BTN_W                     ; label start cell
-        sec
-        sbc dl_t
-        lsr
-        sta cb_tx
-        lda #0
-        sta dl_c
-_cbb_cell:
-        lda #0
-        sta cb_half
-_cbb_half:
-        lda #C_PANEL
-        jsr cb_fill
-        ldx #0                            ; edge x range of this cell
-        lda dl_c
-        bne +
-        inx
-+       stx cb_from
-        ldx #7
-        lda dl_c
-        cmp #DL_BTN_W - 1
-        bne +
-        dex
-+       stx cb_to
-        lda cb_half
-        bne _cbb_bottom
-        lda #1                            ; top half: white top edge (line 1)
-        sta cb_at
-        ldx #1
-        lda #C_WHITE
-        jsr cb_line
-        lda #1                            ; side edges, lines 1..7
-        sta cb_from
-        lda #7
-        sta cb_to
-        bra _cbb_sides
-_cbb_bottom:
-        lda #5                            ; bottom half: black bottom edge (line 13)
-        sta cb_at
-        ldx #1
-        lda #C_TEXT
-        jsr cb_line
-        lda #0                            ; side edges, lines 0..5
-        sta cb_from
-        lda #5
-        sta cb_to
-_cbb_sides:
-        lda dl_c                          ; right edge: black, x = 6
-        cmp #DL_BTN_W - 1
-        bne +
-        lda #6
-        sta cb_at
-        ldx #0
-        lda #C_TEXT
-        jsr cb_line
-+       lda dl_c                          ; left edge: white, x = 1, stopping
-        bne +                             ; above the black bottom edge
-        lda cb_half
-        beq ++
-        dec cb_to
-+
-+       lda dl_c
-        bne +
-        lda #1
-        sta cb_at
-        ldx #0
-        lda #C_WHITE
-        jsr cb_line
-+       ; label glyph for this cell
-        lda dl_c
-        sec
-        sbc cb_tx
-        bcc _cbb_store
-        cmp dl_t
-        bcs _cbb_store
-        tay
-        lda (PTR2),y
-        ldx #4                            ; top half: glyph lines 0..3 at 4..7
-        ldy cb_half
-        beq +
-        ldx #$FC                          ; bottom half: lines 4..7 at 0..3
-+       ldy cb_tcol
-        jsr cb_glyph
-_cbb_store:
-        lda dl_c
-        asl
-        ora cb_half
-        clc
-        adc dl_k2
-        jsr cb_store
-        inc cb_half
-        lda cb_half
-        cmp #2
-        bne _cbb_half_j
-        inc dl_c
-        lda dl_c
-        cmp #DL_BTN_W
-        bne _cbb_cell_j
         rts
-_cbb_half_j:
-        jmp _cbb_half
-_cbb_cell_j:
-        jmp _cbb_cell
+
 
 ; A = 0 left / 1 right half of a 1-row bevel box (16x8): panel face, white
 ; top + left, black bottom + right.
@@ -1343,7 +1181,7 @@ _cbp_bit:
 
 ; Glyph A (thin font) in colour Y over cb_buf, shifted down X lines (signed:
 ; 4 or -4; 0 = in place). Fetches the glyph's FCM bytes by DMA and treats
-; THIN_FG pixels as ink.
+; its $FF (ink) pixels as ink.
 cb_glyph:
         sty cb_col
         stx cb_dy
@@ -1380,7 +1218,7 @@ cb_glyph:
         ldx #0
 _cbg_px:
         lda cb_gbuf,x
-        cmp #THIN_FG
+        cmp #$FF                          ; ink
         bne _cbg_next
         txa
         clc
@@ -1452,12 +1290,6 @@ dl_dma_dst:
 ;=======================================================================================
 ; Data
 ;=======================================================================================
-dl_str_title:   .text "Load City"
-DL_STR_TITLE_LEN = * - dl_str_title
-dl_str_load:    .text "Load"
-DL_STR_LOAD_LEN = * - dl_str_load
-dl_str_cancel:  .text "Cancel"
-DL_STR_CANCEL_LEN = * - dl_str_cancel
 dl_str_none:    .text "No saved cities"
 DL_STR_NONE_LEN = * - dl_str_none
 dl_str_err:     .text "Disk error"
@@ -1466,15 +1298,21 @@ dl_msg_lo:      .byte <dl_str_none, <dl_str_err      ; by dl_err
 dl_msg_hi:      .byte >dl_str_none, >dl_str_err
 dl_msg_len:     .byte DL_STR_NONE_LEN, DL_STR_ERR_LEN
         .cerror DL_STR_NONE_LEN > DL_LIST_W || DL_STR_ERR_LEN > DL_LIST_W, "message wider than the list"
-        .cerror DL_STR_LOAD_LEN > DL_BTN_W - 2 || DL_STR_CANCEL_LEN > DL_BTN_W - 2, "button label too long"
 
+        .include "../shared/thin_enc.asm"         ; title and buttons: $80 | code
+        .enc "thin"
+dl_str_title:   .text "Load City"
+DL_STR_TITLE_LEN = * - dl_str_title
+dl_str_load:    .text "Load"
+DL_STR_LOAD_LEN = * - dl_str_load
+dl_str_cancel:  .text "Cancel"
+DL_STR_CANCEL_LEN = * - dl_str_cancel
+        .cerror DL_STR_LOAD_LEN > DL_BTN_W - 2 || DL_STR_CANCEL_LEN > DL_BTN_W - 2, "button label too long"
         .enc "none"
 dl_dollar:      .byte $24                 ; "$"
 DL_DOLLAR_LEN = * - dl_dollar
 dl_sim_ext:     .byte $2E, $53, $49, $4D  ; ".SIM" (PETSCII)
 
-dl_btn_col:     .byte DL_LOAD_COL, DL_CANCEL_COL
-dl_btn_k:       .byte DL_K_BTN, DL_K_BTN + DL_BTN_W * 2
 
 ; List frame cells TL T TR L R BL B BR. The line runs 2 px outside the white
 ; area (x / y = 5 on the top / left, 2 on the bottom / right). Per cell: white
@@ -1536,13 +1374,11 @@ dl_q:           .byte 0
 dl_nlen:        .byte 0
 dl_nbuf:        .fill 16, 0
 cb_col:         .byte 0
-cb_tcol:        .byte 0
 cb_at:          .byte 0
 cb_from:        .byte 0
 cb_to:          .byte 0
 cb_dy:          .byte 0
 cb_half:        .byte 0
-cb_tx:          .byte 0
 cb_buf:         .fill 64, 0
 cb_gbuf:        .fill 64, 0
 dl_ord:         .fill DL_MAX, 0

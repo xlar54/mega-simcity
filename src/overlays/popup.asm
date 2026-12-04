@@ -66,13 +66,13 @@ overlay_open:
         sta overlay_title_ptr
         stx overlay_title_ptr+1
 
-        ; Clamp title length to (popup_w - 2) thin glyphs * 2 (1 logical col of
-        ; padding on each side; a thin glyph is half a logical cell).
+        ; Clamp title length to the title bar's inside (popup_w * 2 - 2 thin
+        ; cells: the bar's two end caps).
         sty overlay_title_len
-        sec
         lda popup_w
-        sbc #2
         asl
+        dec a
+        dec a
         cmp overlay_title_len
         bcs +
         sta overlay_title_len
@@ -119,6 +119,8 @@ overlay_open:
 
         lda #1
         sta overlay_active
+        lda #ST_PANEL                   ; the body's default text style
+        sta text_style
         rts
 
 ;---------------------------------------------------------------------------------------
@@ -183,48 +185,67 @@ _ohc_done:
         rts
 
 ;---------------------------------------------------------------------------------------
-; Fill the popup footprint. The outermost ring of cells gets the BORDER_*
-; chars (raised bezel: white top + left, black right + bottom, matching the
-; toolbar buttons); the interior is UI_TILE_PANEL. Title text and OK glyphs
-; are stamped on top by the two helpers below; both now sit INSIDE the
-; border (title at row 1, OK button derived from popup_h - POPUP_OK_H - 1
-; which already lands above the bottom border row).
+; Window look (thin cells, platform.asm TXS_* / TG_*):
+;   rows 0-1        navy title bar (ui_bar), the title centred in white
+;   rows 2..h-2     panel grey; frame edge pieces in the outermost physical
+;                   columns (black outline + white highlight on the left,
+;                   grey shadow + outline on the right)
+;   row h-1         the bottom frame edge
+; The OK button is a navy ui_bar too. Bodies draw on top in text_style.
 ;---------------------------------------------------------------------------------------
 overlay_draw_panel:
-        ; Cache popup_h - 1 and popup_w - 1 for edge tests in the inner loop.
-        sec
-        lda popup_h
-        sbc #1
-        sta odp_max_row
-        sec
+        lda #ST_PANEL
+        sta text_style
         lda popup_w
-        sbc #1
-        sta odp_max_col
-
-        lda #0
+        asl
+        sta odp_pw
+        dec a
+        sta odp_max_col                 ; last physical column (local)
+        lda popup_h
+        dec a
+        sta odp_max_row
+        lda #2                          ; rows 0-1 are the title bar
         sta overlay_row_idx
 _odp_row:
-        lda #0
-        sta overlay_col_idx
+        ldx #0
 _odp_col:
-        jsr odp_pick_char_for_cell      ; A = char_lo, X = char_hi
-        sta odp_char_lo
-        stx odp_char_hi
+        lda #$80 | TG_FRAME_B           ; bottom row
+        ldy overlay_row_idx
+        cpy odp_max_row
+        beq _odp_bottom
+        lda #$80 | TG_LCAP              ; frame left edge
+        cpx #0
+        beq _odp_put
+        lda #$80 | TG_RCAP              ; frame right edge
+        cpx odp_max_col
+        beq _odp_put
+        lda #$A0                        ; inside: blank panel
+        bra _odp_put
+_odp_bottom:
+        cpx #0
+        bne +
+        lda #$80 | TG_FRAME_BL
++       cpx odp_max_col
+        bne _odp_put
+        lda #$80 | TG_FRAME_BR
+_odp_put:
+        phx
+        pha
+        lda popup_l
+        asl
+        stx odp_char_lo
         clc
-        lda overlay_col_idx
-        adc popup_l
+        adc odp_char_lo
         tax
         clc
-        lda overlay_row_idx
-        adc popup_t
+        lda popup_t
+        adc overlay_row_idx
         tay
-        lda odp_char_hi
-        sta snc_char_hi
-        lda odp_char_lo
-        jsr set_fcm_char16
-        inc overlay_col_idx
-        lda overlay_col_idx
-        cmp popup_w
+        pla
+        jsr text_put
+        plx
+        inx
+        cpx odp_pw
         bne _odp_col
         inc overlay_row_idx
         lda overlay_row_idx
@@ -232,142 +253,136 @@ _odp_col:
         bne _odp_row
         rts
 
-; Pick the char for the cell at (overlay_col_idx, overlay_row_idx). Returns
-; A = low byte, X = high byte. Border chars all live above id 255 so X is
-; nonzero for edge cells; interior cells return UI_TILE_PANEL with X = 0.
-odp_pick_char_for_cell:
-        lda overlay_row_idx
-        beq _opc_top
-        cmp odp_max_row
-        beq _opc_bottom
-        ; Middle row -- only edges of the row are bordered.
-        lda overlay_col_idx
-        beq _opc_left_edge
-        cmp odp_max_col
-        beq _opc_right_edge
-        lda #UI_TILE_PANEL
-        ldx #0
-        rts
-_opc_left_edge:
-        lda #<BORDER_L_CHAR
-        ldx #>BORDER_L_CHAR
-        rts
-_opc_right_edge:
-        lda #<BORDER_R_CHAR
-        ldx #>BORDER_R_CHAR
-        rts
-_opc_top:
-        ; Row 0: TL / T / TR
-        lda overlay_col_idx
-        beq _opc_tl
-        cmp odp_max_col
-        beq _opc_tr
-        lda #<BORDER_T_CHAR
-        ldx #>BORDER_T_CHAR
-        rts
-_opc_tl:
-        lda #<BORDER_TL_CHAR
-        ldx #>BORDER_TL_CHAR
-        rts
-_opc_tr:
-        lda #<BORDER_TR_CHAR
-        ldx #>BORDER_TR_CHAR
-        rts
-_opc_bottom:
-        ; Row popup_h-1: BL / B / BR
-        lda overlay_col_idx
-        beq _opc_bl
-        cmp odp_max_col
-        beq _opc_br
-        lda #<BORDER_B_CHAR
-        ldx #>BORDER_B_CHAR
-        rts
-_opc_bl:
-        lda #<BORDER_BL_CHAR
-        ldx #>BORDER_BL_CHAR
-        rts
-_opc_br:
-        lda #<BORDER_BR_CHAR
-        ldx #>BORDER_BR_CHAR
-        rts
-
 ;---------------------------------------------------------------------------------------
-; Stamp the title string starting at popup_l + POPUP_TITLE_COL_LOCAL on the
-; title bar (popup_t + POPUP_TITLE_ROW_LOCAL).
+; The title bar: a full-width ui_bar on rows 0-1 with the title centred.
 ;---------------------------------------------------------------------------------------
 overlay_draw_title_text:
-        lda overlay_title_len
-        beq _odtt_done
-        ; PTR2 is the zero-page pointer for (zp),y addressing. set_fcm_char
-        ; only touches PTR/$FC, so PTR2 survives across the loop body.
         lda overlay_title_ptr
-        sta PTR2
+        sta ub_src
         lda overlay_title_ptr+1
-        sta PTR2+1
-        lda #0
-        sta overlay_col_idx
-_odtt_loop:
-        lda overlay_col_idx
-        cmp overlay_title_len
-        bcs _odtt_done
-        ldy overlay_col_idx
-        lda (PTR2),y
-        pha
-        clc                         ; thin text: physical col = (l + 1) * 2 + i
+        sta ub_src+1
+        lda overlay_title_len
+        sta ub_len
+        lda #INK_WHITE
+        sta ub_ink
         lda popup_l
-        adc #POPUP_TITLE_COL_LOCAL
         asl
-        adc overlay_col_idx
         tax
+        ldy popup_t
+        lda odp_pw
+        jmp ui_bar
+
+;---------------------------------------------------------------------------------------
+; The OK button: a POPUP_OK_W x POPUP_OK_H navy ui_bar at (popup_ok_col,
+; popup_ok_row) labelled "Ok".
+;---------------------------------------------------------------------------------------
+overlay_draw_ok:
+        lda #<str_ok
+        sta ub_src
+        lda #>str_ok
+        sta ub_src+1
+        lda #2
+        sta ub_len
+        lda #INK_WHITE
+        sta ub_ink
+        lda popup_ok_col
+        asl
+        tax
+        ldy popup_ok_row
+        lda #POPUP_OK_W * 2
+        jmp ui_bar
+        .cerror POPUP_OK_H != 2, "the OK button is a two-row ui_bar"
+
+;---------------------------------------------------------------------------------------
+; overlay_groove: an etched divider (TG_GROOVE) across the panel inside on
+; popup-local row A. Leaves text_style = ST_PANEL.
+;---------------------------------------------------------------------------------------
+overlay_groove:
         clc
-        lda popup_t
-        adc #POPUP_TITLE_ROW_LOCAL
+        adc popup_t
         tay
-        pla
+        lda #ST_PANEL
+        sta text_style
+        lda popup_l
+        asl
+        tax
+        inx                             ; first inside column
+        lda odp_max_col
+        dec a
+        sta odp_char_lo                 ; inside cells to draw
+-       lda #$80 | TG_GROOVE
         jsr text_put
-        inc overlay_col_idx
-        bra _odtt_loop
-_odtt_done:
+        inx
+        dec odp_char_lo
+        bne -
         rts
 
 ;---------------------------------------------------------------------------------------
-; Stamp the 4x2 OK button at (popup_ok_col, popup_ok_row).
-; Layout:
-;   row 0: [TL][Top-of-O][Top-of-k][TR]
-;   row 1: [BL][Bot-of-O][Bot-of-k][BR]
-;
-; set_fcm_char preserves X and Y across calls, so we just walk X and bump
-; Y once for the bottom row.
+; ui_bar: a raised navy bar two rows tall (button or title bar).
+;   X = first physical column, Y = top row, A = width in physical cells (>= 2)
+;   ub_src / ub_len = the label (text_put bytes: $80 | glyph or UI_TEXT_* ids),
+;   centred; ub_ink = its ink (INK_*).
+; The top row uses TXS_TOP, the bottom row TXS_BOT: each label glyph is split
+; across the two so it sits centred in the 16 px bar. Leaves text_style set to
+; the bottom half's.
 ;---------------------------------------------------------------------------------------
-overlay_draw_ok:
-        ldx popup_ok_col
-        ldy popup_ok_row
-        lda #BTN_OK_TL_CHAR
-        jsr set_fcm_char
+ui_bar:
+        sta ub_w
+        stx ub_x
+        sty ub_y
+        sec
+        sbc ub_len
+        lsr
+        sta ub_pad                      ; label start (bar-relative)
+        ldx #0
+_ub_cell:
+        stx ub_i
+        lda #$80 | TG_LCAP
+        cpx #0
+        beq _ub_put
+        lda #$80 | TG_RCAP
         inx
-        lda #BTN_OK_TO_CHAR
-        jsr set_fcm_char
-        inx
-        lda #BTN_OK_TK_CHAR
-        jsr set_fcm_char
-        inx
-        lda #BTN_OK_TR_CHAR
-        jsr set_fcm_char
-        ; bottom row
-        ldx popup_ok_col
+        cpx ub_w
+        beq _ub_put
+        lda ub_i
+        sec
+        sbc ub_pad                      ; i - pad: before the label wraps high
+        tay
+        cpy ub_len
+        lda #$A0
+        bcs _ub_put
+        jsr ub_get
+_ub_put:
+        sta ub_ch
+        lda ub_ink
+        ora #TXS_TOP << 4
+        sta text_style
+        lda ub_x
+        clc
+        adc ub_i
+        tax
+        ldy ub_y
+        lda ub_ch
+        jsr text_put
+        lda ub_ink
+        ora #TXS_BOT << 4
+        sta text_style
         iny
-        lda #BTN_OK_BL_CHAR
-        jsr set_fcm_char
+        lda ub_ch
+        jsr text_put
+        ldx ub_i
         inx
-        lda #BTN_OK_BO_CHAR
-        jsr set_fcm_char
-        inx
-        lda #BTN_OK_BK_CHAR
-        jsr set_fcm_char
-        inx
-        lda #BTN_OK_BR_CHAR
-        jsr set_fcm_char
+        cpx ub_w
+        bne _ub_cell
         rts
+ub_get:
+        lda $FFFF,y
+        rts
+ub_src = ub_get + 1
+
+        .enc "thin"
+str_ok: .text "Ok"
+        .enc "none"
 
 ;---------------------------------------------------------------------------------------
 ; State
@@ -406,5 +421,14 @@ popup_ok_click_hook:            .word 0
 ; overlay_draw_panel scratch.
 odp_char_lo:                    .byte 0
 odp_char_hi:                    .byte 0
+odp_pw:                         .byte 0   ; popup_w * 2
+ub_w:                           .byte 0   ; ui_bar scratch
+ub_x:                           .byte 0
+ub_y:                           .byte 0
+ub_len:                         .byte 0
+ub_pad:                         .byte 0
+ub_i:                           .byte 0
+ub_ch:                          .byte 0
+ub_ink:                         .byte 0
 odp_max_row:                    .byte 0   ; popup_h - 1, cached for the inner loop
 odp_max_col:                    .byte 0   ; popup_w - 1, cached for the inner loop

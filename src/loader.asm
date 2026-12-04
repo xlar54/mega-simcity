@@ -387,64 +387,7 @@ boot_expand_chars:
         sta exp_count+1
         jsr exp_run
 
-        ; Thin hi-res font (platform.asm THIN_*): ROM mixed-case set, 1 bit per
-        ; pixel -> FCM glyphs, black on the panel grey, at THIN_FONT_ADDR.
-        lda #<THIN_ROM_CHARSET
-        sta EXP_SRC
-        lda #>THIN_ROM_CHARSET
-        sta EXP_SRC+1
-        lda #`THIN_ROM_CHARSET
-        sta EXP_SRC+2
-        lda #0
-        sta EXP_SRC+3
-        sta EXP_DST+3
-        lda #<THIN_FONT_ADDR
-        sta EXP_DST
-        lda #>THIN_FONT_ADDR
-        sta EXP_DST+1
-        lda #`THIN_FONT_ADDR
-        sta EXP_DST+2
-        ldx #0
-_tf_glyph:
-        ldy #0                              ; glyph row
-_tf_row:
-        tya
-        taz
-        lda [EXP_SRC],z
-        sta exp_pix
-        tya
-        asl
-        asl
-        asl
-        taz                                 ; row * 8
-_tf_px:
-        lda #THIN_BG
-        asl exp_pix
-        bcc +
-        lda #THIN_FG
-+       sta [EXP_DST],z
-        inz
-        tza
-        and #7
-        bne _tf_px
-        iny
-        cpy #8
-        bne _tf_row
-        clc
-        lda EXP_SRC
-        adc #8
-        sta EXP_SRC
-        bcc +
-        inc EXP_SRC+1
-+       clc
-        lda EXP_DST
-        adc #64
-        sta EXP_DST
-        bcc +
-        inc EXP_DST+1
-+       inx
-        cpx #THIN_GLYPHS
-        bne _tf_glyph
+        jsr boot_build_text_sets
 
         ldx #7
 -       lda exp_zp_save,x
@@ -519,6 +462,247 @@ exp_zp_save:    .fill 8
 exp_count:      .word 0
 exp_pix:        .byte 0
 exp_z:          .byte 0
+
+;---------------------------------------------------------------------------------------
+; boot_build_text_sets: the four UI text sets (platform.asm TXS_*), then their
+; custom pieces (TG_*), and the UI palette entries they use (PAL_*).
+;
+; Each set is the ROM's mixed-case charset (THIN_ROM_CHARSET, 1 bit a pixel,
+; screen codes 0..THIN_GLYPHS-1) re-cut through a row map: output row r shows
+; ROM row bts_src[r] ($FF = none) with ink $FF (the cell's colour-RAM colour)
+; on background colour bts_bg[r]. Runs inside boot_expand_chars (IRQs off,
+; EXP_SRC / EXP_DST saved).
+;---------------------------------------------------------------------------------------
+BTS_DESC_LEN = 3 + 16
+
+boot_build_text_sets:
+        jsr boot_ui_palette
+        ldx #0
+_bts_set:
+        lda bts_desc,x
+        sta EXP_DST
+        lda bts_desc+1,x
+        sta EXP_DST+1
+        lda bts_desc+2,x
+        sta EXP_DST+2
+        ldy #0
+-       lda bts_desc+3,x
+        sta bts_map,y
+        inx
+        iny
+        cpy #16
+        bne -
+        txa
+        clc
+        adc #3
+        sta bts_d                           ; = the next descriptor
+        lda #<THIN_ROM_CHARSET
+        sta EXP_SRC
+        lda #>THIN_ROM_CHARSET
+        sta EXP_SRC+1
+        lda #`THIN_ROM_CHARSET
+        sta EXP_SRC+2
+        lda #0
+        sta EXP_SRC+3
+        sta EXP_DST+3
+        sta bts_g
+_bts_glyph:
+        ldy #0                              ; output row
+_bts_row:
+        lda #0
+        sta exp_pix
+        ldx bts_map,y                       ; ROM row, or $FF for none
+        bmi +
+        txa
+        taz
+        lda [EXP_SRC],z
+        sta exp_pix
++       tya
+        asl
+        asl
+        asl
+        taz
+        ldx bts_map+8,y                     ; background colour
+_bts_px:
+        txa
+        asl exp_pix
+        bcc +
+        lda #$FF                            ; ink: the colour-RAM colour
++       sta [EXP_DST],z
+        inz
+        tza
+        and #7
+        bne _bts_px
+        iny
+        cpy #8
+        bne _bts_row
+        clc
+        lda EXP_SRC
+        adc #8
+        sta EXP_SRC
+        bcc +
+        inc EXP_SRC+1
++       clc
+        lda EXP_DST
+        adc #64
+        sta EXP_DST
+        bcc +
+        inc EXP_DST+1
+        bne +
+        inc EXP_DST+2
++       inc bts_g
+        lda bts_g
+        cmp #THIN_GLYPHS
+        bne _bts_glyph
+        ldx bts_d
+        cpx #4 * BTS_DESC_LEN
+        bne _bts_set
+
+        ; Custom pieces: (set, code, 64 pixels) records, $FF ends.
+        lda #<bts_custom
+        sta _bcg_rd+1
+        lda #>bts_custom
+        sta _bcg_rd+2
+_bcg_entry:
+        ldy #0
+        jsr _bcg_rd
+        cmp #$FF
+        beq _bcg_done
+        tax
+        lda bts_set_off,x
+        tax
+        iny
+        jsr _bcg_rd                         ; code -> code * 64
+        sta bts_t
+        lda #0
+        sta bts_t+1
+        ldz #6
+-       asl bts_t
+        rol bts_t+1
+        dez
+        bne -
+        clc
+        lda bts_desc,x
+        adc bts_t
+        sta EXP_DST
+        lda bts_desc+1,x
+        adc bts_t+1
+        sta EXP_DST+1
+        lda bts_desc+2,x
+        adc #0
+        sta EXP_DST+2
+-       iny
+        jsr _bcg_rd
+        sta [EXP_DST],z                     ; (Z = 0 from the shift loop)
+        inz
+        cpz #64
+        bne -
+        clc
+        lda _bcg_rd+1
+        adc #66
+        sta _bcg_rd+1
+        bcc _bcg_entry
+        inc _bcg_rd+2
+        bra _bcg_entry
+_bcg_done:
+        ldz #0
+        rts
+_bcg_rd:
+        lda $FFFF,y
+        rts
+
+; The UI colours (platform.asm PAL_*): nibble-swapped bytes for $D100/$D200/$D300.
+boot_ui_palette:
+        ldx #7
+-       lda bup_r,x
+        sta $D100 + PAL_NAVY,x
+        lda bup_g,x
+        sta $D200 + PAL_NAVY,x
+        lda bup_b,x
+        sta $D300 + PAL_NAVY,x
+        dex
+        bpl -
+        rts
+NSW .function v
+        .endf ((v & $0F) << 4) | (v >> 4)
+;           navy      navy hi   navy lo   paper     rule      margin    shade     ink rule
+bup_r:  .byte NSW(30),  NSW(100), NSW(12),  NSW(252), NSW(172), NSW(214), NSW(136), NSW(52)
+bup_g:  .byte NSW(58),  NSW(136), NSW(24),  NSW(246), NSW(202), NSW(70),  NSW(136), NSW(62)
+bup_b:  .byte NSW(122), NSW(206), NSW(62),  NSW(226), NSW(238), NSW(70),  NSW(136), NSW(104)
+        .cerror PAL_INKRULE != PAL_NAVY + 7, "boot_ui_palette writes PAL_NAVY..PAL_NAVY+7"
+
+; Set descriptors: address (3 bytes), ROM row per output row, background per row.
+BTS_NONE = $FF
+bts_desc:
+        .byte <TXS_PANEL_ADDR, >TXS_PANEL_ADDR, `TXS_PANEL_ADDR
+        .byte 0, 1, 2, 3, 4, 5, 6, 7
+        .fill 8, PAL_PANEL
+        .byte <TXS_TOP_ADDR, >TXS_TOP_ADDR, `TXS_TOP_ADDR
+        .byte BTS_NONE, BTS_NONE, BTS_NONE, BTS_NONE, 0, 1, 2, 3
+        .byte PAL_OUTLINE, PAL_NAVY_HI, PAL_NAVY, PAL_NAVY, PAL_NAVY, PAL_NAVY, PAL_NAVY, PAL_NAVY
+        .byte <TXS_BOT_ADDR, >TXS_BOT_ADDR, `TXS_BOT_ADDR
+        .byte 4, 5, 6, 7, BTS_NONE, BTS_NONE, BTS_NONE, BTS_NONE
+        .byte PAL_NAVY, PAL_NAVY, PAL_NAVY, PAL_NAVY, PAL_NAVY, PAL_NAVY, PAL_NAVY_LO, PAL_OUTLINE
+        .byte <TXS_PAPER_ADDR, >TXS_PAPER_ADDR, `TXS_PAPER_ADDR
+        .byte 0, 1, 2, 3, 4, 5, 6, 7
+        .byte PAL_PAPER, PAL_PAPER, PAL_PAPER, PAL_PAPER, PAL_PAPER, PAL_PAPER, PAL_PAPER, PAL_RULE
+        .cerror * - bts_desc != 4 * BTS_DESC_LEN, "bts_desc size"
+        .cerror TXS_PANEL != 0 || TXS_TOP != 1 || TXS_BOT != 2 || TXS_PAPER != 3, "bts_desc order follows TXS_*"
+bts_set_off:
+        .byte 0, BTS_DESC_LEN, 2 * BTS_DESC_LEN, 3 * BTS_DESC_LEN
+
+; Custom pieces, one pixel a character: k black outline, w white, g panel grey,
+; s frame shadow, n / h / l navy face / highlight / shadow, p paper, r paper
+; rule, m margin red, d total-rule ink.
+        .enc "pix"
+        .cdef "kk", PAL_OUTLINE
+        .cdef "ww", PAL_LIGHT
+        .cdef "gg", PAL_PANEL
+        .cdef "ss", PAL_SHADE
+        .cdef "nn", PAL_NAVY
+        .cdef "hh", PAL_NAVY_HI
+        .cdef "ll", PAL_NAVY_LO
+        .cdef "pp", PAL_PAPER
+        .cdef "rr", PAL_RULE
+        .cdef "mm", PAL_MARGIN
+        .cdef "dd", PAL_INKRULE
+bts_custom:
+        ; --- panel: the dialog frame below the title bar ---
+        .byte TXS_PANEL, TG_LCAP
+        .text "kwgggggg", "kwgggggg", "kwgggggg", "kwgggggg", "kwgggggg", "kwgggggg", "kwgggggg", "kwgggggg"
+        .byte TXS_PANEL, TG_RCAP
+        .text "ggggggsk", "ggggggsk", "ggggggsk", "ggggggsk", "ggggggsk", "ggggggsk", "ggggggsk", "ggggggsk"
+        .byte TXS_PANEL, TG_FRAME_B
+        .text "gggggggg", "gggggggg", "gggggggg", "gggggggg", "gggggggg", "gggggggg", "ssssssss", "kkkkkkkk"
+        .byte TXS_PANEL, TG_FRAME_BL
+        .text "kwgggggg", "kwgggggg", "kwgggggg", "kwgggggg", "kwgggggg", "kwgggggg", "kwssssss", "kkkkkkkk"
+        .byte TXS_PANEL, TG_FRAME_BR
+        .text "ggggggsk", "ggggggsk", "ggggggsk", "ggggggsk", "ggggggsk", "ggggggsk", "sssssssk", "kkkkkkkk"
+        .byte TXS_PANEL, TG_GROOVE
+        .text "gggggggg", "gggggggg", "gggggggg", "ssssssss", "wwwwwwww", "gggggggg", "gggggggg", "gggggggg"
+        ; --- navy bar ends (title bars, buttons) ---
+        .byte TXS_TOP, TG_LCAP
+        .text "kkkkkkkk", "khhhhhhh", "khnnnnnn", "khnnnnnn", "khnnnnnn", "khnnnnnn", "khnnnnnn", "khnnnnnn"
+        .byte TXS_TOP, TG_RCAP
+        .text "kkkkkkkk", "hhhhhhlk", "nnnnnnlk", "nnnnnnlk", "nnnnnnlk", "nnnnnnlk", "nnnnnnlk", "nnnnnnlk"
+        .byte TXS_BOT, TG_LCAP
+        .text "khnnnnnn", "khnnnnnn", "khnnnnnn", "khnnnnnn", "khnnnnnn", "khnnnnnn", "khllllll", "kkkkkkkk"
+        .byte TXS_BOT, TG_RCAP
+        .text "nnnnnnlk", "nnnnnnlk", "nnnnnnlk", "nnnnnnlk", "nnnnnnlk", "nnnnnnlk", "lllllllk", "kkkkkkkk"
+        ; --- ledger paper ---
+        .byte TXS_PAPER, TG_MARGIN
+        .text "ppppmpmp", "ppppmpmp", "ppppmpmp", "ppppmpmp", "ppppmpmp", "ppppmpmp", "ppppmpmp", "rrrrmrmr"
+        .byte TXS_PAPER, TG_RULE1
+        .text "pppppppp", "pppppppp", "pppppppp", "pppppppp", "pppppppp", "pppppppp", "pppppppp", "dddddddd"
+        .byte TXS_PAPER, TG_RULE2
+        .text "pppppppp", "pppppppp", "pppppppp", "pppppppp", "pppppppp", "dddddddd", "pppppppp", "dddddddd"
+        .byte $FF
+        .enc "none"
+
+bts_map:        .fill 16
+bts_d:          .byte 0
+bts_g:          .byte 0
+bts_t:          .word 0
 
         .cerror * > SPLASH_SCREEN, "loader runs into the splash screen / chars in bank 0 ($A000)"
         .cerror ATTIC_EXPAND_PHYS + $10000 + AIRPORT_ART_CHARS * 64 > ATTIC_MAINIMG_PHYS, "expand scratch overlaps the staged main program in Attic"

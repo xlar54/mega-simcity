@@ -171,10 +171,81 @@ DBL_AP_ADDR_END         = $1F800                        ; colour-RAM mirror star
 ; code is THIN_CODE + glyph with no carry.
 THIN_FONT_ADDR          = $14000
 THIN_CODE               = THIN_FONT_ADDR / 64           ; $500
-THIN_GLYPHS             = 128
 THIN_ROM_CHARSET        = $2D800
-THIN_FG                 = $00
-THIN_BG                 = $0C
+;
+; UI text sets. Every set holds THIN_GLYPHS glyphs (ROM screen codes 0..95:
+; lower case, punctuation, digits, upper case) drawn with ink pixel $FF, which
+; the VIC-IV paints in the cell's colour-RAM colour (text_put writes it: the
+; low nibble of colour-RAM byte 1; attribute mode is on, so inks are palette
+; entries 0..15 and the high nibble stays 0). The background is baked into
+; each set. The screen codes ROM text never uses (TG_*) hold frame / button /
+; ledger pieces. The loader builds all four sets (boot_build_text_sets).
+;   TXS_PANEL  dialog bodies, the top bar: ink on panel grey ($0C)
+;   TXS_TOP    upper half of a 16 px navy bar (title bars, buttons): outline,
+;              highlight, face, then ROM rows 0-3
+;   TXS_BOT    lower half: ROM rows 4-7, face, shadow, outline. A label drawn
+;              with TOP on row r and BOT on row r+1 sits centred in the bar.
+;   TXS_PAPER  ledger paper: ink on cream, a pale blue rule on pixel row 7
+; text_style = set << 4 | ink (text_put decodes it; see fcm_core.asm).
+THIN_GLYPHS             = 96
+THIN_SET_BYTES          = THIN_GLYPHS * 64              ; $1800
+TXS_PANEL_ADDR          = THIN_FONT_ADDR                ; bank 1, $14000-$157FF
+; Bank 0 $B000-$F7FF: above the overlay window, nothing in the game, the loader
+; (it ends below $A000) or the in-game KERNAL I/O (kio window) uses it
+; (pattern-tested across boot init, save, load, a scenario load and 5000+
+; frames; see MEMORY.md). The VIC reads the RAM under the ROM / I/O mappings.
+TXS_TOP_ADDR            = $0B000
+TXS_BOT_ADDR            = $0C800
+TXS_PAPER_ADDR          = $0E000
+TXS_PANEL               = 0
+TXS_TOP                 = 1
+TXS_BOT                 = 2
+TXS_PAPER               = 3
+; Custom glyph codes (ROM screen codes thin text never draws).
+TG_LCAP                 = 28        ; TOP/BOT: bar left end; PANEL: frame left edge
+TG_RCAP                 = 30        ; TOP/BOT: bar right end; PANEL: frame right edge
+TG_FRAME_B              = 31        ; PANEL: frame bottom edge
+TG_FRAME_BL             = 64        ; PANEL: frame bottom-left corner
+TG_FRAME_BR             = 91        ; PANEL: frame bottom-right corner
+TG_GROOVE               = 92        ; PANEL: etched divider line
+TG_MARGIN               = 28        ; PAPER: the red margin line
+TG_RULE1                = 30        ; PAPER: single rule (above a total)
+TG_RULE2                = 31        ; PAPER: double rule (under the net figure)
+; Inks (palette entries 0..15 of the game palette).
+INK_BLACK               = 0
+INK_NAVY                = 1
+INK_GREEN               = 3
+INK_GREY                = 5
+INK_AMBER               = 9
+INK_RED                 = 13
+INK_WHITE               = 15
+INK_GOLD                = 6
+; Styles: set << 4 | ink.
+ST_PANEL                = TXS_PANEL << 4 | INK_BLACK
+ST_PANEL_NAVY           = TXS_PANEL << 4 | INK_NAVY
+ST_PANEL_GREEN          = TXS_PANEL << 4 | INK_GREEN
+ST_PANEL_RED            = TXS_PANEL << 4 | INK_RED
+ST_PANEL_AMBER          = TXS_PANEL << 4 | INK_AMBER
+ST_PANEL_GREY           = TXS_PANEL << 4 | INK_GREY
+ST_PAPER                = TXS_PAPER << 4 | INK_BLACK
+ST_PAPER_NAVY           = TXS_PAPER << 4 | INK_NAVY
+ST_PAPER_GREEN          = TXS_PAPER << 4 | INK_GREEN
+ST_PAPER_RED            = TXS_PAPER << 4 | INK_RED
+ST_PAPER_GREY           = TXS_PAPER << 4 | INK_GREY
+; UI palette entries, set by the loader (boot_ui_palette) after the game
+; palette; palette.asm leaves 125..255 zero, so these are ours.
+PAL_NAVY                = 240       ; bar face
+PAL_NAVY_HI             = 241       ; bar highlight
+PAL_NAVY_LO             = 242       ; bar shadow
+PAL_PAPER               = 243       ; ledger paper
+PAL_RULE                = 244       ; ledger rule (pale blue)
+PAL_MARGIN              = 245       ; ledger margin (red)
+PAL_SHADE               = 246       ; panel frame shadow (mid grey)
+PAL_INKRULE             = 247       ; ledger total rules (dark blue-grey)
+PAL_PANEL               = $0C       ; the game's light grey
+PAL_LIGHT               = $0F       ; white highlight
+PAL_OUTLINE             = $00       ; black (pixel 0 = the black background)
+COLRAM_DELTA            = $FF80000 - SCREEN_RAM         ; screen word -> colour-RAM word
 ; (The airport cursor + layout table move to AIRPORT_RT_ADDR, bank 1, for the
 ; same reason: see ui_tile_layout.asm.)
 ; Boot-only Attic scratch for the expansion pass (loader).

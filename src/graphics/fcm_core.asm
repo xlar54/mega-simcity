@@ -341,7 +341,9 @@ _fdo_t: .byte 0
         .cerror DBL_AP_ADDR + AIRPORT_ART_CHARS * 128 > DBL_AP_ADDR_END, "doubled airport art runs into the colour-RAM mirror"
         .cerror SCREEN_RAM + PHYS_COLS * VIEW_ROWS * 2 > DBL_AP_ADDR, "640 screen runs into the doubled airport art"
         .cerror AIRPORT_RT_ADDR + $300 > SCREEN_RAM, "airport cursor/layout runs into the screen"
-        .cerror AIRPORT_RT_ADDR + $300 > THIN_FONT_ADDR || THIN_FONT_ADDR + THIN_GLYPHS * 64 > SCREEN_RAM, "thin font overlaps the airport block or the screen"
+        .cerror AIRPORT_RT_ADDR + $300 > TXS_PANEL_ADDR || TXS_PANEL_ADDR + THIN_SET_BYTES > SCREEN_RAM, "panel text set overlaps the airport block or the screen"
+        .cerror TXS_TOP_ADDR < OVR_WINDOW_ADDR + OVR_WINDOW_SIZE || TXS_TOP_ADDR + THIN_SET_BYTES > TXS_BOT_ADDR || TXS_BOT_ADDR + THIN_SET_BYTES > TXS_PAPER_ADDR || TXS_PAPER_ADDR + THIN_SET_BYTES > $F800, "bank-0 text sets overlap each other, the overlay window or $F800+"
+        .cerror ((TXS_TOP_ADDR | TXS_BOT_ADDR | TXS_PAPER_ADDR | TXS_PANEL_ADDR) & 63) != 0, "text sets must be 64-byte aligned"
 .endif
 .if !FCM_DOUBLE_STAMP
 cnc_orig:
@@ -518,9 +520,13 @@ fcm_scr_ptr:
 ;                  UI char id below $80 (UI_TEXT_A..Z, 0..9, comma, dot,
 ;                  dollar, colon; any other id draws a space).
 ;                  X = physical column (0..PHYS_COLS-1), Y = row.
-;   text_put_glyph same, but A = thin glyph index (ROM screen code 0..127),
-;                  for punctuation and lower case.
-; Both preserve X and Y (callers loop on them).
+;   text_put_glyph same, but A = thin glyph index (ROM screen code 0..95, or
+;                  a TG_* piece).
+; The cell is drawn in the current text_style (set << 4 | ink, platform.asm
+; TXS_* / INK_* / ST_*): the screen word gets the set's code for the glyph and
+; colour RAM byte 1 the ink. Callers set text_style before drawing (other code
+; drawing in between may change it). Both preserve X and Y (callers loop on
+; them).
 ;---------------------------------------------------------------------------------------
 text_put:
         jsr text_glyph
@@ -529,14 +535,45 @@ text_put_glyph:
         sty snc_row
         txa
         jsr fcm_scr_ptr
-        ldz #0
+        phx
+        lda text_style
+        lsr
+        lsr
+        lsr
+        lsr
+        tax                         ; X = set
+        clc
         lda snc_char
-        sta [PTR],z                 ; <THIN_CODE is 0 (asserted)
-        inz
-        lda #>THIN_CODE
+        adc _txs_code_lo,x
+        ldz #0
         sta [PTR],z
+        inz
+        lda _txs_code_hi,x
+        adc #0
+        sta [PTR],z
+        clc                         ; PTR -> the cell's colour-RAM word
+        lda PTR+1
+        adc #>COLRAM_DELTA
+        sta PTR+1
+        lda PTR+2
+        adc #`COLRAM_DELTA
+        sta PTR+2
+        lda #COLRAM_DELTA >> 24
+        sta PTR+3
+        lda text_style
+        and #$0F
+        sta [PTR],z                 ; byte 1: ink (attributes 0)
+        lda #0
+        sta PTR+3
+        plx
         rts
-        .cerror (THIN_CODE & $FF) != 0, "text_put assumes THIN_CODE is page aligned"
+        .cerror (COLRAM_DELTA & $FF) != 0, "text_put assumes the colour-RAM delta is page aligned"
+_txs_code_lo:
+        .byte <(TXS_PANEL_ADDR / 64), <(TXS_TOP_ADDR / 64), <(TXS_BOT_ADDR / 64), <(TXS_PAPER_ADDR / 64)
+_txs_code_hi:
+        .byte >(TXS_PANEL_ADDR / 64), >(TXS_TOP_ADDR / 64), >(TXS_BOT_ADDR / 64), >(TXS_PAPER_ADDR / 64)
+text_style:
+        .byte ST_PANEL
 
 ; A = UI char id or $80|glyph -> A = thin glyph index. Preserves X, Y.
 text_glyph:
