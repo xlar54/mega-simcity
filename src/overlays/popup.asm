@@ -66,11 +66,13 @@ overlay_open:
         sta overlay_title_ptr
         stx overlay_title_ptr+1
 
-        ; Clamp title length to popup_w - 2 (1 col padding on each side).
+        ; Clamp title length to (popup_w - 2) thin glyphs * 2 (1 logical col of
+        ; padding on each side; a thin glyph is half a logical cell).
         sty overlay_title_len
         sec
         lda popup_w
         sbc #2
+        asl
         cmp overlay_title_len
         bcs +
         sta overlay_title_len
@@ -311,18 +313,18 @@ _odtt_loop:
         ldy overlay_col_idx
         lda (PTR2),y
         pha
-        clc
-        lda overlay_col_idx
-        adc popup_l
-        clc
+        clc                         ; thin text: physical col = (l + 1) * 2 + i
+        lda popup_l
         adc #POPUP_TITLE_COL_LOCAL
+        asl
+        adc overlay_col_idx
         tax
         clc
         lda popup_t
         adc #POPUP_TITLE_ROW_LOCAL
         tay
         pla
-        jsr set_fcm_char
+        jsr text_put
         inc overlay_col_idx
         bra _odtt_loop
 _odtt_done:

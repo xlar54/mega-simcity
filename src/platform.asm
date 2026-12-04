@@ -163,6 +163,18 @@ DBL_CHAR_CODE           = DBL_CHAR_ADDR / 64            ; $1000
 DBL_AP_ADDR             = $17000                        ; above SCREEN_RAM (4000 B)
 DBL_AP_CODE             = DBL_AP_ADDR / 64              ; $5C0
 DBL_AP_ADDR_END         = $1F800                        ; colour-RAM mirror starts here
+; Thin hi-res text (HIRES): 128 single-cell glyphs built by the loader from the
+; ROM's mixed-case character set ($2D800, C64 screen-code order: 1-26 a-z,
+; 32-63 space/punctuation/digits, 65-90 A-Z), black on the panel grey. One
+; glyph fills ONE physical cell, i.e. half a logical cell. Drawn by text_put
+; (fcm_core.asm). THIN_FONT_ADDR is a multiple of $4000 so a glyph's screen
+; code is THIN_CODE + glyph with no carry.
+THIN_FONT_ADDR          = $14000
+THIN_CODE               = THIN_FONT_ADDR / 64           ; $500
+THIN_GLYPHS             = 128
+THIN_ROM_CHARSET        = $2D800
+THIN_FG                 = $00
+THIN_BG                 = $0C
 ; (The airport cursor + layout table move to AIRPORT_RT_ADDR, bank 1, for the
 ; same reason: see ui_tile_layout.asm.)
 ; Boot-only Attic scratch for the expansion pass (loader).

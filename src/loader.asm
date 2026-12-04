@@ -289,6 +289,65 @@ boot_expand_chars:
         sta exp_count+1
         jsr exp_run
 
+        ; Thin hi-res font (platform.asm THIN_*): ROM mixed-case set, 1 bit per
+        ; pixel -> FCM glyphs, black on the panel grey, at THIN_FONT_ADDR.
+        lda #<THIN_ROM_CHARSET
+        sta EXP_SRC
+        lda #>THIN_ROM_CHARSET
+        sta EXP_SRC+1
+        lda #`THIN_ROM_CHARSET
+        sta EXP_SRC+2
+        lda #0
+        sta EXP_SRC+3
+        sta EXP_DST+3
+        lda #<THIN_FONT_ADDR
+        sta EXP_DST
+        lda #>THIN_FONT_ADDR
+        sta EXP_DST+1
+        lda #`THIN_FONT_ADDR
+        sta EXP_DST+2
+        ldx #0
+_tf_glyph:
+        ldy #0                              ; glyph row
+_tf_row:
+        tya
+        taz
+        lda [EXP_SRC],z
+        sta exp_pix
+        tya
+        asl
+        asl
+        asl
+        taz                                 ; row * 8
+_tf_px:
+        lda #THIN_BG
+        asl exp_pix
+        bcc +
+        lda #THIN_FG
++       sta [EXP_DST],z
+        inz
+        tza
+        and #7
+        bne _tf_px
+        iny
+        cpy #8
+        bne _tf_row
+        clc
+        lda EXP_SRC
+        adc #8
+        sta EXP_SRC
+        bcc +
+        inc EXP_SRC+1
++       clc
+        lda EXP_DST
+        adc #64
+        sta EXP_DST
+        bcc +
+        inc EXP_DST+1
++       inx
+        cpx #THIN_GLYPHS
+        bne _tf_glyph
+
         ldx #7
 -       lda exp_zp_save,x
         sta EXP_SRC,x

@@ -341,6 +341,7 @@ _fdo_t: .byte 0
         .cerror DBL_AP_ADDR + AIRPORT_ART_CHARS * 128 > DBL_AP_ADDR_END, "doubled airport art runs into the colour-RAM mirror"
         .cerror SCREEN_RAM + PHYS_COLS * VIEW_ROWS * 2 > DBL_AP_ADDR, "640 screen runs into the doubled airport art"
         .cerror AIRPORT_RT_ADDR + $300 > SCREEN_RAM, "airport cursor/layout runs into the screen"
+        .cerror AIRPORT_RT_ADDR + $300 > THIN_FONT_ADDR || THIN_FONT_ADDR + THIN_GLYPHS * 64 > SCREEN_RAM, "thin font overlaps the airport block or the screen"
 .endif
 .if !FCM_DOUBLE_STAMP
 cnc_orig:
@@ -408,54 +409,11 @@ set_fcm_char16:
         sta snc_char
         stx snc_col
         sty snc_row
-
-        lda snc_row
-        sta MULTINA
-        lda #0
-        sta MULTINA+1
-        sta MULTINA+2
-        sta MULTINA+3
-
-        lda screen_mode
-        asl
-        sta MULTINB
-        lda #0
-        sta MULTINB+1
-        sta MULTINB+2
-        sta MULTINB+3
-
-        clc
-        lda MULTOUT
-        adc snc_col
-        sta snc_pos
-        lda MULTOUT+1
-        adc #0
-        sta snc_pos+1
+        txa
 .if HIRES
-        clc                         ; physical column = logical col * 2
-        lda snc_pos
-        adc snc_col
-        sta snc_pos
-        bcc +
-        inc snc_pos+1
-+
+        asl                         ; physical column = logical col * 2
 .endif
-
-        asl snc_pos
-        rol snc_pos+1
-
-        clc
-        lda #<SCREEN_RAM
-        adc snc_pos
-        sta PTR
-        lda #>SCREEN_RAM
-        adc snc_pos+1
-        sta PTR+1
-        lda #`SCREEN_RAM
-        adc #0
-        sta PTR+2
-        lda #0
-        sta PTR+3
+        jsr fcm_scr_ptr
 
 .if HIRES
         ; code = id*2 + base: DBL_CHAR_CODE for ids < 1024, the bank-1 airport
@@ -509,6 +467,104 @@ _sfc_put:
         adc snc_char_hi            ; (was: adc #0) supports char ids > 255
         sta [PTR],z
         rts
+.endif
+
+;---------------------------------------------------------------------------------------
+; fcm_scr_ptr: A = PHYSICAL column, snc_row = row -> PTR = that screen word.
+;---------------------------------------------------------------------------------------
+fcm_scr_ptr:
+        sta snc_pos
+        lda snc_row
+        sta MULTINA
+        lda #0
+        sta snc_pos+1
+        sta MULTINA+1
+        sta MULTINA+2
+        sta MULTINA+3
+        sta MULTINB+1
+        sta MULTINB+2
+        sta MULTINB+3
+        sta PTR+3
+        lda screen_mode
+        asl
+        sta MULTINB
+        clc
+        lda MULTOUT
+        adc snc_pos
+        sta snc_pos
+        lda MULTOUT+1
+        adc #0
+        asl snc_pos
+        rol a
+        sta snc_pos+1
+        clc
+        lda #<SCREEN_RAM
+        adc snc_pos
+        sta PTR
+        lda #>SCREEN_RAM
+        adc snc_pos+1
+        sta PTR+1
+        lda #`SCREEN_RAM
+        adc #0
+        sta PTR+2
+        rts
+
+.if HIRES
+;---------------------------------------------------------------------------------------
+; Thin hi-res text (see platform.asm THIN_*). One glyph = one PHYSICAL cell, so
+; a string takes half the width it would with the doubled UI font.
+;   text_put       A = UI char id (UI_TEXT_A..Z, 0..9, comma, dot, dollar,
+;                  colon; anything else draws a space), X = physical column
+;                  (0..PHYS_COLS-1), Y = row.
+;   text_put_glyph same, but A = thin glyph index (ROM screen code 0..127),
+;                  for punctuation and lower case.
+; Both preserve X and Y (callers loop on them).
+;---------------------------------------------------------------------------------------
+text_put:
+        jsr text_glyph
+text_put_glyph:
+        sta snc_char
+        sty snc_row
+        txa
+        jsr fcm_scr_ptr
+        ldz #0
+        lda snc_char
+        sta [PTR],z                 ; <THIN_CODE is 0 (asserted)
+        inz
+        lda #>THIN_CODE
+        sta [PTR],z
+        rts
+        .cerror (THIN_CODE & $FF) != 0, "text_put assumes THIN_CODE is page aligned"
+
+; A = UI char id -> A = thin glyph index. Preserves X, Y.
+text_glyph:
+        cmp #UI_TEXT_A
+        bcc _tg_space
+        cmp #UI_TEXT_Z + 1
+        bcc _tg_letter
+        cmp #UI_TEXT_9 + 1
+        bcc _tg_digit
+        cmp #UI_TEXT_COLON + 1
+        bcs _tg_space
+        phx
+        sbc #UI_TEXT_COMMA - 1      ; (carry clear: subtracts UI_TEXT_COMMA)
+        tax
+        lda _tg_punct,x
+        plx
+        rts
+_tg_letter:
+        sbc #UI_TEXT_A - 65 - 1     ; carry clear: id - (UI_TEXT_A - 65) -> 'A'..'Z' = 65..90
+        rts
+_tg_digit:
+        sbc #UI_TEXT_0 - 48 - 1     ; -> '0'..'9' = 48..57
+        rts
+_tg_space:
+        lda #32
+        rts
+_tg_punct:
+        .byte 44, 46, 36, 58        ; comma, dot, dollar, colon
+        .cerror UI_TEXT_DOT != UI_TEXT_COMMA + 1 || UI_TEXT_DOLLAR != UI_TEXT_COMMA + 2 || UI_TEXT_COLON != UI_TEXT_COMMA + 3, "text_glyph punctuation order"
+        .cerror UI_TEXT_COMMA != UI_TEXT_9 + 1, "text_glyph expects punctuation right after the digits"
 .endif
 
 snc_char:                          ; low byte of the char id
