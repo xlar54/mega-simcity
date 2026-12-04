@@ -21,27 +21,22 @@
 
         * = OVR_WINDOW_ADDR
 
-SC_W                    = 30
+SC_W                    = 26
 SC_H                    = 19
 SC_L                    = (VIEW_COLS - SC_W) / 2
 SC_T                    = (VIEW_ROWS - SC_H) / 2
 SC_ROW0                 = 3         ; popup-local row of scenario 1 (then +2 ...)
-SC_COL                  = 2
+SC_X                    = 4         ; popup-local physical column (thin text)
+SC_VALUE_X              = 13
 SC_LEGEND_ROW           = 15
 
-RS_W                    = 30
+RS_W                    = 26
 RS_H                    = 12
 RS_L                    = (VIEW_COLS - RS_W) / 2
 RS_T                    = (VIEW_ROWS - RS_H) / 2
 
-        .enc "popup"
-        .cdef "AZ", UI_TEXT_A
-        .cdef "09", UI_TEXT_0
-        .cdef "  ", UI_TILE_PANEL
-        .cdef "$$", UI_TEXT_DOLLAR
-        .cdef ",,", UI_TEXT_COMMA
-        .cdef "..", UI_TEXT_DOT
-        .cdef "::", UI_TEXT_COLON
+        .include "../shared/thin_enc.asm"
+        .enc "thin"
 
 scen_main:
         lda #<sc_close
@@ -226,8 +221,7 @@ _svd_sub:
         bne +
         cpx #4                      ; always print the units digit
         bne _svd_next
-+       clc
-        adc #UI_TEXT_0
++       ora #$B0                    ; thin '0'
         sta sc_digits,y
         iny
 _svd_next:
@@ -240,20 +234,23 @@ _svd_next:
 sc_pow_lo:      .byte <10000, <1000, <100, <10, <1
 sc_pow_hi:      .byte >10000, >1000, >100, >10, >1
 
-; A/X = 0-terminated popup text, Y = popup-local row; printed from SC_COL.
+; A/X = 0-terminated thin text, Y = popup-local row; printed from SC_X.
 sc_print:
         sta PTR2
         stx PTR2+1
-        lda #SC_COL
+        lda #SC_X
         bra sc_print_col
-; same, from column 12
+; same, from the value column
 sc_print_at12:
         sta PTR2
         stx PTR2+1
-        lda #12
+        lda #SC_VALUE_X
 sc_print_col:
+        sta sp_col                  ; physical column = popup_l * 2 + local
+        lda popup_l
+        asl
         clc
-        adc popup_l
+        adc sp_col
         sta sp_col
         tya
         clc
@@ -261,16 +258,14 @@ sc_print_col:
         sta sp_row
         ldy #0
 -       sty sc_k
-        lda (PTR2),y
-        beq +
-        pha
         tya
         clc
         adc sp_col
         tax
+        lda (PTR2),y
+        beq +
         ldy sp_row
-        pla
-        jsr set_fcm_char
+        jsr text_put
         ldy sc_k
         iny
         bra -
@@ -279,23 +274,24 @@ sc_print_col:
 ;---------------------------------------------------------------------------------------
 ; Text and file names (keep the numbers in step with SCN*_ in lowram.asm)
 ;---------------------------------------------------------------------------------------
-str_title:      .text "SCENARIOS"
+str_title:      .text "Scenarios"
 STR_TITLE_LEN = * - str_title
-str_won:        .text "SCENARIO WON"
+str_won:        .text "Scenario Won"
 STR_WON_LEN = * - str_won
-str_lost:       .text "SCENARIO LOST"
+str_lost:       .text "Scenario Lost"
 STR_LOST_LEN = * - str_lost
-str_legend:     .text "JAMS: PCT BUSY ROADS FULL", 0
-str_result:     .text "RESULT:", 0
-str_win_msg:    .text "WELL DONE, MAYOR.", 0
-str_lose_msg:   .text "THE CITY VOTED YOU OUT.", 0
+str_legend:     .text "Jams: percent of busy roads that are full", 0
+str_result:     .text "Result:", 0
+str_win_msg:    .text "Well done, Mayor.", 0
+str_lose_msg:   .text "The city voted you out.", 0
 
-sc_line1:       .text format("FIRE    %dY  REACH POP %d", SCN1_LIMIT / 12, SCN1_TARGET), 0
-sc_line2:       .text format("FLOOD   %dY  REACH POP %d", SCN2_LIMIT / 12, SCN2_TARGET), 0
-sc_line3:       .text format("MELTDN  %dY  REACH POP %d", SCN3_LIMIT / 12, SCN3_TARGET), 0
-sc_line4:       .text format("MONSTER %dY  REACH POP %d", SCN4_LIMIT / 12, SCN4_TARGET), 0
-sc_line5:       .text format("CRIME   %dY  CRIME UNDER %d", SCN5_LIMIT / 12, SCN5_TARGET + 1), 0
-sc_line6:       .text format("TRAFFIC %dY  JAMS UNDER %d", SCN6_LIMIT / 12, SCN6_TARGET + 1), 0
+sc_line1:       .text format("Fire      %d years   Grow to %d,%03d people", SCN1_LIMIT / 12, SCN1_TARGET / 1000, SCN1_TARGET % 1000), 0
+sc_line2:       .text format("Flood     %d years   Grow to %d,%03d people", SCN2_LIMIT / 12, SCN2_TARGET / 1000, SCN2_TARGET % 1000), 0
+sc_line3:       .text format("Meltdown  %d years   Grow to %d,%03d people", SCN3_LIMIT / 12, SCN3_TARGET / 1000, SCN3_TARGET % 1000), 0
+sc_line4:       .text format("Monster   %d years   Grow to %d,%03d people", SCN4_LIMIT / 12, SCN4_TARGET / 1000, SCN4_TARGET % 1000), 0
+sc_line5:       .text format("Crime     %d years   Crime under %d", SCN5_LIMIT / 12, SCN5_TARGET + 1), 0
+sc_line6:       .text format("Traffic   %d years   Jams under %d%%", SCN6_LIMIT / 12, SCN6_TARGET + 1), 0
+        .cerror SC_X + len("Monster   2 years   Grow to 24,000 people") > (SC_W - 1) * 2, "scenario line too wide"
 sc_line_lo:     .byte <sc_line1, <sc_line2, <sc_line3, <sc_line4, <sc_line5, <sc_line6
 sc_line_hi:     .byte >sc_line1, >sc_line2, >sc_line3, >sc_line4, >sc_line5, >sc_line6
 

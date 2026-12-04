@@ -22,19 +22,15 @@
 
         * = OVR_WINDOW_ADDR
 
-NC_W                    = 20
+NC_W                    = 16
 NC_H                    = 13
 NC_L                    = (VIEW_COLS - NC_W) / 2
 NC_T                    = (VIEW_ROWS - NC_H) / 2
 NC_ROW0                 = 2         ; popup-local row of EASY (then +2, +4; +6 SCENARIO)
-NC_COL                  = 2
+NC_X                    = 4         ; popup-local physical column (thin text)
 
-        .enc "popup"
-        .cdef "AZ", UI_TEXT_A
-        .cdef "09", UI_TEXT_0
-        .cdef "  ", UI_TILE_PANEL
-        .cdef "$$", UI_TEXT_DOLLAR
-        .cdef "..", UI_TEXT_DOT
+        .include "../shared/thin_enc.asm"
+        .enc "thin"
 
 newcity_main:
         lda #NC_W
@@ -71,17 +67,15 @@ newcity_main:
         sta nc_row
         ldy #0
 -       sty nc_k
+        lda popup_l
+        asl
+        adc #NC_X                   ; (carry clear: popup_l < 128)
+        adc nc_k
+        tax
         lda (PTR2),y
         beq +
-        pha
-        tya
-        clc
-        adc popup_l
-        adc #NC_COL
-        tax
         ldy nc_row
-        pla
-        jsr set_fcm_char
+        jsr text_put
         ldy nc_k
         iny
         bra -
@@ -171,12 +165,13 @@ nc_funds_lo:    .byte <40000, <20000, <10000
 nc_funds_hi:    .byte >40000, >20000, >10000
 nc_funds_bank:  .byte `40000, `20000, `10000
 
-str_title:      .text "NEW CITY"
+str_title:      .text "New City"
 STR_TITLE_LEN = * - str_title
-str_easy:       .text "EASY     $40000", 0
-str_medium:     .text "MEDIUM   $20000", 0
-str_hard:       .text "HARD     $10000", 0
-str_scen:       .text "SCENARIO...", 0
+str_easy:       .text "Easy        $40,000", 0
+str_medium:     .text "Medium      $20,000", 0
+str_hard:       .text "Hard        $10,000", 0
+str_scen:       .text "Scenarios...", 0
+        .cerror NC_X + len("Easy        $40,000") > (NC_W - 1) * 2, "new-city text too wide"
 nc_text_lo:     .byte <str_easy, <str_medium, <str_hard, <str_scen
 nc_text_hi:     .byte >str_easy, >str_medium, >str_hard, >str_scen
 

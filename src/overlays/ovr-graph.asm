@@ -38,10 +38,8 @@ C_BG                    = $00
 C_GRID                  = $0B
 C_AXIS                  = $0C
 
-        .enc "popup"
-        .cdef "AZ", UI_TEXT_A
-        .cdef "09", UI_TEXT_0
-        .cdef "  ", UI_TILE_PANEL
+        .include "../shared/thin_enc.asm"
+        .enc "thin"
 
 graph_main:
         lda #GR_W
@@ -151,18 +149,21 @@ _gl_ent:
         sta PTR2+1
         ldy #0
 -       sty gc_k
-        lda (PTR2),y
-        beq +
-        pha
         ldx gc_s
-        jsr gr_leg_pos
+        jsr gr_leg_pos              ; X = logical col of the swatch, Y = row
         txa
+        asl                         ; thin label: physical col = X * 2 + 3 + k
         clc
-        adc #2
+        adc #3
         adc gc_k
         tax
-        pla
-        jsr set_fcm_char
+        phy
+        ldy gc_k
+        lda (PTR2),y
+        ply
+        cmp #0
+        beq +
+        jsr text_put
         ldy gc_k
         iny
         bra -
@@ -523,17 +524,21 @@ gr_no_data:
         beq +
         phy
         pha
+        lda popup_l                 ; centred thin text over the plot
+        asl
+        clc
+        adc #(GR_COL * 2 + GRAPH_COLS - STR_NODATA_LEN / 2)
+        sta gc_tmp
         tya
         clc
-        adc popup_l
-        adc #GR_COL + 7
+        adc gc_tmp
         tax
         lda popup_t
         clc
         adc #GR_ROW + GRAPH_ROWS / 2
         tay
         pla
-        jsr set_fcm_char
+        jsr text_put
         ply
         iny
         bra -
@@ -592,15 +597,18 @@ _gbc_done:
 ; Data
 ;---------------------------------------------------------------------------------------
 
-str_title:      .text "HISTORY"
+str_title:      .text "History"
 STR_TITLE_LEN = * - str_title
-str_nodata:     .text "COLLECTING DATA", 0
-leg_res:        .text "RES", 0
-leg_com:        .text "COM", 0
-leg_ind:        .text "IND", 0
-leg_crime:      .text "CRIME", 0
-leg_poll:       .text "POLL", 0
-leg_cash:       .text "CASH", 0
+str_nodata:     .text "Collecting data..."
+STR_NODATA_LEN = * - str_nodata
+                .byte 0
+leg_res:        .text "Residential", 0
+leg_com:        .text "Commercial", 0
+leg_ind:        .text "Industrial", 0
+leg_crime:      .text "Crime", 0
+leg_poll:       .text "Pollution", 0
+leg_cash:       .text "Cash", 0
+        .cerror 3 + len("Residential") > LEG_STEP * 2, "graph legend label overlaps the next swatch"
 leg_lo:         .byte <leg_res, <leg_com, <leg_ind, <leg_crime, <leg_poll, <leg_cash
 leg_hi:         .byte >leg_res, >leg_com, >leg_ind, >leg_crime, >leg_poll, >leg_cash
 leg_col:        .byte LEG_COL0, LEG_COL0 + LEG_STEP, LEG_COL0 + 2 * LEG_STEP
