@@ -21,18 +21,11 @@ OVL_NEWCITY             = 2
 OVL_SCEN                = 3
 OVL_LOADDLG             = 4         ; Load City dialog (ovr-loaddlg)
 
-SAVE_VERSION            = 12        ; ovr-disk writes this; load_fixup below it converts
-                                    ; old airports (< 7: 3x4, 7..8: 6x6, 9: 8x8) to 16x16.
-                                    ; v11 adds the eval / disaster trailer (ovr-disk)
-                                    ; v12: building layer (platform.asm), same file layout
-BLDG_SAVE_VERSION       = 12        ; first version with origin + body building cells:
-                                    ; ovr-sim2's fixup converts the per-position values
-                                    ; of files below this
+SAVE_VERSION            = 1         ; the save format (ovr-disk.asm header comment);
+                                    ; ovr-disk loads only this version
 ; ovr-sim keeps its persistent state (fire / flood lists, tornado, rng) in one
 ; block at a fixed window address so ovr-disk can save and restore it straight
-; from ovr-sim's Attic slot (v11 saves). ovr-sim asserts it fits.
-AIRPORT16_SAVE_VERSION  = 10        ; first version with the 16x16 airport: ovr-sim2's
-                                    ; fixup converts files below this, not below SAVE_VERSION
+; from ovr-sim's Attic slot. ovr-sim asserts it fits.
 SIM_STATE_ADDR          = $AE00
 SIM_STATE_LEN           = $0200
 SIM2_FN_MONTHLY         = 0         ; ovr-sim2 entry points
@@ -219,7 +212,7 @@ sim_monthly_all:
 
 ovl_cur:        .byte 0
 disk_auto_load: .byte 0             ; DAL_*: ovr-disk loads current_city_filename, no menu
-; Scenario state (saved in the v8 trailer, SCN_STATE_BYTES in this order).
+; Scenario state (saved in the save trailer, SCN_STATE_BYTES in this order).
 scn_state:
 scn_id:         .byte 0             ; 0 = free play, else scenario 1..SCN_COUNT
 scn_goal:       .byte 0             ; SCN_GOAL_*
@@ -234,8 +227,8 @@ scn_last:       .byte 0             ; scenario the result is about
 scn_value:      .word 0             ; measured value for the result screen
 ui_request:     .byte 0             ; UI_REQ_* (0 = none)
 sim_reset_req:  .byte 0             ; SIM_RESET_* bits, consumed by the overlays
-load_fixup:     .byte 0             ; non-zero: run ovr-sim2's fixup pass next frame;
-                                    ; value = save version (old ones: convert airports / buildings)
+load_fixup:     .byte 0             ; non-zero: run ovr-sim2's fixup pass next frame
+                                    ; (rebuilds the building side plane)
 game_difficulty: .byte DIFF_MEDIUM
 disaster_auto:  .byte 1             ; random disasters on/off (disaster picker)
 

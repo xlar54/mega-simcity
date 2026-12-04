@@ -20,11 +20,6 @@
 ;     * clears the history (sim_reset_req bit SIM_RESET_SIM2);
 ;     * rebuilds the building side plane (ATTIC_BLDG, not saved): footprint
 ;       positions from every building origin, the airport's art indices;
-;     * files older than v12 stored one map value per building position;
-;       each becomes origin / body + its side-plane position (bldg_fixup);
-;     * files older than v10 stored a smaller airport (3x4 before v7, 6x6 in
-;       v7 / v8, 8x8 in v9); each one is rebuilt as the 16x16 airport where
-;       the ground allows (also tried up to 8 cells left / up), else rubble;
 ;     * a scenario city just loaded (scn_pending): its disaster month,
 ;       deadline and goal are set from scn_tab, counted from the file's date.
 ;   Scenarios (MONTHLY, while scn_id != 0): the disaster strikes in its month
@@ -36,9 +31,6 @@
         .include "../../target/mega-simcity.lbl"
 
         * = OVR_WINDOW_ADDR
-
-OLD_AIRPORT_COLS        = 3
-OLD_AIRPORT_ROWS        = 4
 
 sim2_entry:
         pha
@@ -58,18 +50,18 @@ sim2_entry:
         jmp scn_check
 
 ;---------------------------------------------------------------------------------------
-; FIXUP (after every load / New City). The building side plane (ATTIC_BLDG) is
-; not saved, so it is cleared and rebuilt from each building / airport origin
-; (bldg_fixup also converts pre-v12 building cells). Files
-; older than v10 hold a smaller airport (v4..v6 3x4, v7 / v8 6x6, v9 8x8):
-; each is cleared and rebuilt as the 16x16 airport where the ground allows
-; (old origin, or shifted up to 8 cells left / up), else rubble.
+; FIXUP (after every load / New City). The building side plane (ATTIC_BLDG,
+; platform.asm BUILDING LAYER) is not saved: clear it, then at every structure
+; origin write each footprint cell's plane byte through struct_layout_offset
+; (the position dy*cols+dx; for the airport its art char from the layout
+; table). Structures never overlap and are only placed / demolished whole, so
+; the origins rebuild the plane unambiguously.
 ;---------------------------------------------------------------------------------------
 s2_fixup:
         lda scn_pending
         beq +
         jsr scn_apply
-+       lda #$00                    ; side plane := 0 (plain grass) everywhere
++       lda #$00                    ; side plane := 0 everywhere
         sta $D707
         .byte $80, $00
         .byte $81, ATTIC_BLDG_MB
@@ -82,27 +74,8 @@ s2_fixup:
         .byte ATTIC_BLDG_BANK
         .byte $00
         .word $0000
-        lda load_fixup
-        ldx #0
-        stx load_fixup
-        sta fx_ver
-        ldx #AIRPORT_COLS           ; current files: rebuild the side plane
-        ldy #AIRPORT_ROWS
-        cmp #AIRPORT16_SAVE_VERSION
-        bcs +
-        ldx #OLD_AIRPORT_COLS
-        ldy #OLD_AIRPORT_ROWS
-        cmp #7
-        bcc +
-        ldx #6                      ; v7 / v8: the 6x6 airport
-        ldy #6
-        cmp #9
-        bcc +
-        ldx #8                      ; v9: the 8x8 airport
-        ldy #8
-+       stx fx_ow
-        sty fx_oh
         lda #0
+        sta load_fixup
         sta fx_y
 _fx_row:
         lda #0
@@ -115,12 +88,13 @@ _fx_cell:
         jsr city_cell_ptr
         ldz #0
         lda [MAP_PTR],z
-        cmp #AIRPORT_CELL_FIRST
-        bne +
-        jsr fx_convert
-        bra ++
-+       jsr bldg_fixup              ; (after the history buffer)
-+       inc fx_x
+        ldx #struct_count - 1
+-       cmp struct_cell_base,x      ; an origin (each row's base value)?
+        beq _fx_found
+        dex
+        bpl -
+_fx_next:
+        inc fx_x
         lda fx_x
         cmp #CELL_COLS
         bne _fx_cell
@@ -129,73 +103,22 @@ _fx_cell:
         cmp #CELL_ROWS
         bne _fx_row
         jsr power_mark_dirty
-        lda fx_ver                  ; converted an old file: ovr-disk flushed the
-        cmp #BLDG_SAVE_VERSION      ; power and built the land-value layers
-        bcs +                       ; (police coverage needs power) from the
-        jsr power_flush_if_dirty    ; unconverted cells before we ran -- redo both
-        jsr landvalue_recompute
-+       jsr demand_compute
+        jsr demand_compute
         jmp render_mark_view_dirty
+_fx_found:
+        jsr fx_stamp
+        bra _fx_next
 
-; Airport origin at (fx_x, fx_y). Current file: write the side plane over its
-; footprint. Old file: clear its fx_ow x fx_oh cells, then stamp the 16x16
-; airport at the first candidate origin whose 256 cells are bare ground,
-; else rubble.
-fx_convert:
-        lda fx_ver
-        cmp #AIRPORT16_SAVE_VERSION
-        bcc +
-        lda #$FF                    ; side-plane mode
-        jmp fx_fill_old
-+       lda #TILE_GROUND
-        jsr fx_fill_old
-        ldy #0
-_fxc_try:
-        sty fx_k
-        lda fx_x
-        sec
-        sbc fx_cdx,y
-        cmp #CELL_COLS - AIRPORT_COLS + 1   ; (also catches an underflow)
-        bcs _fxc_next
-        sta zone_org_x
-        lda fx_y
-        sec
-        sbc fx_cdy,y
-        cmp #CELL_ROWS - AIRPORT_ROWS + 1
-        bcs _fxc_next
-        sta zone_org_y
-        ldx #STRUCT_ROW_AIRPORT
-        stx struct_idx
-        jsr structure_can_place
-        bcs _fxc_stamp
-_fxc_next:
-        ldy fx_k
-        iny
-        cpy #9
-        bne _fxc_try
-        lda #DEBRIS_CELL
-        jmp fx_fill_old
-_fxc_stamp:
-        ldx #STRUCT_ROW_AIRPORT
-        jsr structure_stamp
-        lda #AIRPORT_COLS + 2
-        sta zrb_w
-        lda #AIRPORT_ROWS + 2
-        sta zrb_h
-        jmp city_zone_refresh_border
-fx_cdx: .byte 0, 4, 0, 4, 8, 0, 8, 4, 8
-fx_cdy: .byte 0, 0, 4, 4, 0, 8, 4, 8, 8
-
-; Write A over the old fx_ow x fx_oh footprint at (fx_x, fx_y) where it still
-; holds airport cells (or our own rubble / ground from the first pass).
-fx_fill_old:
-        sta fx_val
+; Origin of struct row X at (fx_x, fx_y): plane bytes over its footprint,
+; for the cells that still hold one of that row's values.
+fx_stamp:
         lda #0
         sta fx_dy
-_ffo_row:
+        sta fx_pos
+_fxs_row:
         lda #0
         sta fx_dx
-_ffo_col:
+_fxs_col:
         lda fx_x
         clc
         adc fx_dx
@@ -204,43 +127,24 @@ _ffo_col:
         clc
         adc fx_dy
         sta city_ptr_y
-        cmp #CELL_ROWS
-        bcs _ffo_next
-        lda city_ptr_x
-        cmp #CELL_COLS
-        bcs _ffo_next
-        jsr city_cell_ptr
+        jsr city_cell_ptr                   ; keeps X
         ldz #0
         lda [MAP_PTR],z
-        cmp #TILE_GROUND
-        beq _ffo_w
-        cmp #AIRPORT_CELL_FIRST
-        bcc _ffo_next
-        cmp #AIRPORT_CELL_LAST + 1
-        bcs _ffo_next
-_ffo_w:
-        lda fx_val
-        cmp #$FF
-        bne +
-        lda fx_dy                   ; side-plane mode: index dy*16+dx
-        asl
-        asl
-        asl
-        asl
-        ora fx_dx
-        ldx #STRUCT_ROW_AIRPORT
-        jsr struct_layout_offset    ; writes the side plane (ground cells too: harmless)
-        bra _ffo_next
-+       sta [MAP_PTR],z
-_ffo_next:
+        sec
+        sbc struct_cell_base,x
+        cmp struct_val_count,x
+        bcs +                               ; not this structure's cell
+        lda fx_pos
+        jsr struct_layout_offset            ; keeps X
++       inc fx_pos
         inc fx_dx
         lda fx_dx
-        cmp fx_ow
-        bne _ffo_col
+        cmp struct_cols,x
+        bne _fxs_col
         inc fx_dy
         lda fx_dy
-        cmp fx_oh
-        bne _ffo_row
+        cmp struct_rows,x
+        bne _fxs_row
         rts
 
 ;---------------------------------------------------------------------------------------
@@ -729,11 +633,7 @@ fx_x:           .byte 0
 fx_y:           .byte 0
 fx_dx:          .byte 0
 fx_dy:          .byte 0
-fx_val:         .byte 0
-fx_ow:          .byte 0
-fx_oh:          .byte 0
-fx_k:           .byte 0
-fx_ver:         .byte 0
+fx_pos:         .byte 0
 hr_t:           .byte 0, 0, 0
 hp_ptr:         .word 0
 pf_i:           .byte 0
@@ -753,94 +653,4 @@ hist_head:      .byte 0             ; next slot to write
 hist_data:      .fill HIST_LEN * HIST_SERIES * 2, 0
         .cerror * - hist_count != HIST_BYTES, "history layout"
 
-;---------------------------------------------------------------------------------------
-; Building layer fix-up, one map cell (platform.asm BUILDING LAYER). Lives after
-; the history buffer: the code below SIM2_HIST_ADDR is full. Called by the
-; FIXUP scan with A = the value at (fx_x, fx_y) = city_ptr_x/y, MAP_PTR on it.
-;   v12+ file: at a building origin, write each footprint position into the
-;     side plane (cells still holding that building's origin / body).
-;   older file: a per-position value V of row R (fx_v11_base[R] + position)
-;     becomes origin / body with the position in the side plane. Each cell is
-;     read once and only written in place, so the old ranges overlapping the
-;     new values (stadium 28..43 vs the seaport's new 30..31) cannot clash.
-; Buildings never overlap and are only placed / demolished whole, so the
-; origin's footprint rebuilds the plane unambiguously.
-;---------------------------------------------------------------------------------------
-bldg_fixup:
-        sta fx_val
-        ldx #STRUCT_ROW_AIRPORT - 1         ; the building-layer rows
-_bf_row:
-        lda fx_val
-        ldy fx_ver
-        cpy #BLDG_SAVE_VERSION
-        bcc _bf_old
-        cmp struct_cell_base,x
-        beq _bf_stamp                       ; origin of row X
-        bra _bf_next
-_bf_old:
-        sec
-        sbc fx_v11_base,x
-        bcc _bf_next
-        cmp fx_ncell,x
-        bcc _bf_conv
-_bf_next:
-        dex
-        bpl _bf_row
-        rts
-_bf_conv:                                   ; A = position, X = row
-        jsr struct_layout_offset            ; plane := position; A = 0 / 1
-        clc
-        adc struct_cell_base,x
-        ldz #0
-        sta [MAP_PTR],z
-        rts
-
-; Origin of row X at (fx_x, fx_y): plane positions over its footprint.
-_bf_stamp:
-        stx fx_k
-        lda #0
-        sta fx_dy
-        sta fx_pos
-_bfs_row:
-        lda #0
-        sta fx_dx
-_bfs_col:
-        lda fx_x
-        clc
-        adc fx_dx
-        sta city_ptr_x
-        lda fx_y
-        clc
-        adc fx_dy
-        sta city_ptr_y
-        jsr city_cell_ptr                   ; keeps X
-        ldz #0
-        lda [MAP_PTR],z
-        sec
-        sbc struct_cell_base,x
-        cmp #BLDG_CELL_VALUES
-        bcs +                               ; not this building's cell
-        lda fx_pos
-        jsr struct_layout_offset            ; keeps X
-+       inc fx_pos
-        inc fx_dx
-        lda fx_dx
-        cmp struct_cols,x
-        bne _bfs_col
-        inc fx_dy
-        lda fx_dy
-        cmp struct_rows,x
-        bne _bfs_row
-        rts
-
-; Per building-layer row (STRUCT_ROW_* order, structures.asm): the v11 value of
-; the origin and the number of positions (one value each in v11 files).
-fx_v11_base:    .byte COALPP_CELL_FIRST, NUCLEARPP_CELL_FIRST, PARK_CELL_FIRST, POLICE_CELL_FIRST
-                .byte FIRESTATION_CELL_FIRST, STADIUM_CELL_FIRST, SEAPORT_V11_CELL_FIRST
-fx_ncell:       .byte COALPP_CELL_COUNT, NUCLEARPP_CELL_COUNT, PARK_CELL_COUNT, POLICE_CELL_COUNT
-                .byte FIRESTATION_CELL_COUNT, STADIUM_CELL_COUNT, SEAPORT_CELL_COUNT
-        .cerror fx_ncell - fx_v11_base != STRUCT_ROW_AIRPORT, "one entry per building-layer row"
-        .cerror STRUCT_ROW_COAL != 0 || STRUCT_ROW_NUCLEAR != 1 || STRUCT_ROW_PARK != 2 || STRUCT_ROW_POLICE != 3, "fx_v11_base row order"
-        .cerror STRUCT_ROW_FIRE != 4 || STRUCT_ROW_STADIUM != 5 || STRUCT_ROW_SEAPORT != 6, "fx_v11_base row order"
-fx_pos:         .byte 0
         .cerror * > OVR_WINDOW_ADDR + OVR_WINDOW_SIZE, "ovr-sim2 overflows the overlay window"

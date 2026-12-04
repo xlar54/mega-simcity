@@ -12,7 +12,7 @@
 ;           scenario line, the measured value and a verdict. OK closes; the
 ;           city carries on in free play.
 ;
-; The scenario cities are ordinary v8 save files (SEQ "scn-*" on the disk,
+; The scenario cities are ordinary save files (format 1) (SEQ "scn-*" on the disk,
 ; built from src/assets/scenarios/ by build.sh / build.bat).
 ;=======================================================================================
 

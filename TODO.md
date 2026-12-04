@@ -66,17 +66,19 @@ when we cross either limit.
 - [x] **Map-cell `$80` zone-literal collision.** Gone: the bit-7 encoding was
       retired and zones are ordinary values (126..152).
 
-- [ ] **The one-byte map cell is nearly full.** Free values 28..70 and
-      243..254 went to the stadium, seaport, disaster cells and the airport's
-      cell classes. The next large building needs a decision:
-      (a) more "class + Attic side plane" buildings like the airport (map
-      holds a class, `ATTIC_APAUX` holds the art char; cheap, no save change),
-      or (b) widen the map cell to 2 bytes (most invasive: render, sim,
-      save format, every `[MAP_PTR],z` read).
+- [x] **The one-byte map cell is nearly full.** Done with option (a), the
+      building layer (platform.asm BUILDING LAYER, MEMORY.md "Building layer
+      and save format 1"): stadium, seaport, coal, nuclear, park, police and
+      fire use 2 map values each (origin / body) and keep their footprint
+      position in the Attic side plane `ATTIC_BLDG` (was `ATTIC_APAUX`), which
+      the airport shares. Freed 76 values: 32..59, 75..94, 177..197,
+      236..242 (67..70 were already free; 247..254 stay reserved for the
+      airport). A new fixed-footprint building costs 2 values plus a
+      structure-table row. Save format reset to version 1.
 
-- [ ] **Resident RAM is nearly full.** After the actor sprites, main has
-      about 340 bytes before `$A000` and the lowram segment about 25 bytes
-      before `$1F00`. New resident features should go into overlays, or free
+- [ ] **Resident RAM is nearly full.** Main ends at `$9FAF` (about 80 bytes
+      before `$A000`) and the lowram segment at about `$1EE8` (about 23 bytes
+      before `$1F00`). New resident features should go into overlays, or free
       `$0200-$15FF` the way the template's `kst_low_take` does.
 
 ## Save / load
@@ -106,9 +108,10 @@ when we cross either limit.
       stage 6 16x16 (art through an Attic side plane, so it is no longer
       limited by its 12 cell values). Still open: classic SimCity uses
       4x4 tiles (8x8 cells) for stadium/seaport. Here they reuse the park
-      (4x4 cells) and coal-plant (3x4 cells) cursor shapes because free map-cell
-      values are scarce (28..59 and 243..254 are now used). Bigger buildings
-      need the cell-encoding rework under "Encoding ceilings".
+      (4x4 cells) and coal-plant (3x4 cells) cursor shapes. Map values are no
+      longer the limit (the building layer uses 2 per building whatever its
+      size, see "Encoding ceilings"); a bigger footprint now needs art chars,
+      a cursor shape and a plane position below 256.
 - [~] **Airport / seaport extras.** Planes take off from a powered airport and
       ships sail out of a powered seaport (`src/actors.asm`, sprites 6 / 7). Still no crashes or flight paths;
       seaports do not need a coastline orientation; no stadium game-day traffic.
@@ -121,8 +124,9 @@ when we cross either limit.
 - [x] **Save/load in the xemu harness.** Stage 4: the test ROM stubs OPEN /
       CLOSE / CHKIN / CHKOUT / CLRCHN / CHRIN / CHROUT against one in-memory
       file in Attic. A v7 save -> change -> load round trip and a v6 file with
-      an old 3x4 airport both pass. A check on a real drive / SD card is
-      still worth doing.
+      an old 3x4 airport both passed then (old versions no longer load since
+      the format-1 reset). A check on a real drive / SD card is still worth
+      doing.
 
 ## Stage 3 follow-ups (disasters, minimap overlays, funding)
 

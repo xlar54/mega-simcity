@@ -73,8 +73,8 @@ ovr_inspect_main:
         ; cell belongs to; those survived overlay_open (it only touches
         ; screen RAM and popup_*, not the map pointer state).
         lda inspect_cell_value
-        cmp #COALPP_CELL_FIRST          ; coal 71..72, nuclear 83..84 (the
-        bcc _oim_done                     ; free values between never occur)
+        cmp #COALPP_CELL_FIRST          ; coal 71..72, nuclear 73..74
+        bcc _oim_done
         cmp #NUCLEARPP_CELL_LAST+1
         bcs _oim_done
         jsr find_plant_for_inspected_cell
@@ -465,11 +465,11 @@ tile_name_for_cell:
         cmp #COALPP_CELL_LAST+1
         bcc _tnfc_coal              ; 71..72
         cmp #NUCLEARPP_CELL_FIRST
-        bcc _tnfc_unknown           ; 73..82 free
+        bcc _tnfc_unknown           ; (empty: nuclear follows coal)
         cmp #NUCLEARPP_CELL_LAST+1
-        bcc _tnfc_nuclear           ; 83..84
+        bcc _tnfc_nuclear           ; 73..74
         cmp #TREE_CELL_FIRST
-        bcc _tnfc_unknown           ; 85..94 free
+        bcc _tnfc_unknown           ; 75..94 free
         cmp #TREE_CELL_LAST+1
         bcc _tnfc_forest            ; 95..110
         cmp #WATER_SHORE_CELL_LAST+1
@@ -499,11 +499,11 @@ tile_name_for_cell:
         cmp #PARK_CELL_LAST+1
         bcc _tnfc_park              ; 173..174
         cmp #POLICE_CELL_FIRST
-        bcc _tnfc_unknown           ; 175..188 free
+        bcc _tnfc_unknown           ; (empty: police follows the park)
         cmp #POLICE_CELL_LAST+1
-        bcc _tnfc_police            ; 189..190
+        bcc _tnfc_police            ; 175..176
         cmp #RES_HOUSE_CELL_FIRST
-        bcc _tnfc_unknown           ; 191..197 free
+        bcc _tnfc_unknown           ; 177..197 free
         cmp #APT_CELL_LAST+1
         bcc _tnfc_res               ; 198..215 grown houses / apartments
         cmp #IND_HEAVY_CELL_LAST+1

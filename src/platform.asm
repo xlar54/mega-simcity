@@ -382,7 +382,7 @@ ZONE_GEN_BASE           = 32
 ZONE_TYPE_COUNT         = 3      ; residential, commercial, industrial
 ZONE_CELL_CHAR_COUNT    = ZONE_TYPE_COUNT * ZONE_SIZE * ZONE_SIZE   ; 27 distinct cells
 ; ---------------------------------------------------------------------------
-; BUILDING LAYER (save v12). Every fixed-footprint building (the structures.asm
+; BUILDING LAYER (save format 1). Every fixed-footprint building (the structures.asm
 ; rows: coal / nuclear plant, park, police, fire station, stadium, seaport)
 ; spends exactly TWO map values:
 ;   X_CELL_FIRST  the ORIGIN (top-left) cell -- unique, so every "count / find
@@ -393,11 +393,11 @@ ZONE_CELL_CHAR_COUNT    = ZONE_TYPE_COUNT * ZONE_SIZE * ZONE_SIZE   ; 27 distinc
 ; offset as the map cell). cell_to_char draws struct_char_base + plane byte;
 ; struct_find_origin (lowram.asm) recovers the origin from it. The airport
 ; (16x16) uses the same plane, holding its art-char index (layout table).
-; X_CELL_COUNT is the number of footprint cells = art chars (cols * rows),
-; which is also how many map values the building used in v11 and older saves
-; (one per position, X_CELL_FIRST + position); ovr-sim2's fixup converts those.
+; X_CELL_COUNT is the number of footprint cells = art chars (cols * rows).
 ; The plane is not saved: footprints are only ever placed and demolished
 ; whole, so ovr-sim2's fixup rebuilds it from the origins after every load.
+; Before the layer each building spent one value per position (90 values for
+; these seven); now 14, which freed 32..59, 75..94, 177..197 and 236..242.
 BLDG_CELL_VALUES        = 2      ; map values per layered building (origin + body)
 ; ---------------------------------------------------------------------------
 ; Coal power plant: a 3-wide x 4-tall (24x32 px) structure of 12 distinct cells.
@@ -410,16 +410,15 @@ COALPP_ROWS             = 4
 COALPP_CELL_COUNT       = COALPP_COLS * COALPP_ROWS                 ; 12 cells / chars
 COALPP_CELL_FIRST       = 71     ; origin
 COALPP_CELL_BODY        = COALPP_CELL_FIRST + 1                     ; 72
-COALPP_CELL_LAST        = COALPP_CELL_BODY                          ; 72 (73..82 free)
+COALPP_CELL_LAST        = COALPP_CELL_BODY                          ; 72
 ; Nuclear power plant: same 3x4 footprint as coal, different cost / art / future
-; output and lifespan. Its origin keeps its v11 value (83) so the plant registry
-; (power_seed) still recognises an old file's plant before the fixup converts it.
+; output and lifespan. Its two values follow the coal plant's.
 NUCLEARPP_COLS          = 3
 NUCLEARPP_ROWS          = 4
 NUCLEARPP_CELL_COUNT    = NUCLEARPP_COLS * NUCLEARPP_ROWS           ; 12 cells / chars
-NUCLEARPP_CELL_FIRST    = 83                                        ; origin
-NUCLEARPP_CELL_BODY     = NUCLEARPP_CELL_FIRST + 1                  ; 84
-NUCLEARPP_CELL_LAST     = NUCLEARPP_CELL_BODY                       ; 84 (85..94 free)
+NUCLEARPP_CELL_FIRST    = COALPP_CELL_LAST + 1                      ; 73 origin
+NUCLEARPP_CELL_BODY     = NUCLEARPP_CELL_FIRST + 1                  ; 74
+NUCLEARPP_CELL_LAST     = NUCLEARPP_CELL_BODY                       ; 74 (75..94 free)
 
 ; Tree cells (1x1) scattered at world-gen time and auto-tiled the way roads
 ; are: the cell value carries a 4-neighbor mask (N|E|S|W) of adjacent trees so
@@ -524,7 +523,7 @@ PARK_ROWS               = 4
 PARK_CELL_COUNT         = PARK_COLS * PARK_ROWS                      ; 16 cells / chars
 PARK_CELL_FIRST         = DEBRIS_CELL_LAST + 1                       ; 173 origin
 PARK_CELL_BODY          = PARK_CELL_FIRST + 1                        ; 174
-PARK_CELL_LAST          = PARK_CELL_BODY                             ; 174 (175..188 free)
+PARK_CELL_LAST          = PARK_CELL_BODY                             ; 174
 
 ; --- Residential houses (3x3 cells, low-density evolution) ---
 ; When a residential zone's per-zone pop crosses POP_HOUSES_THRESHOLD
@@ -536,7 +535,7 @@ PARK_CELL_LAST          = PARK_CELL_BODY                             ; 174 (175.
 RES_HOUSE_COLS          = ZONE_SIZE                                  ; 3
 RES_HOUSE_ROWS          = ZONE_SIZE                                  ; 3
 RES_HOUSE_CELL_COUNT    = RES_HOUSE_COLS * RES_HOUSE_ROWS            ; 9
-RES_HOUSE_CELL_FIRST    = 198                                        ; (v11 police ended at 197)
+RES_HOUSE_CELL_FIRST    = 198                                        ; (177..197 free below)
 RES_HOUSE_CELL_LAST     = RES_HOUSE_CELL_FIRST + RES_HOUSE_CELL_COUNT - 1   ; 206
 
 ; --- Residential apartments (3x3 cells, mid-density evolution) ---
@@ -578,9 +577,9 @@ COM_HEAVY_CELL_LAST     = COM_HEAVY_CELL_FIRST + COM_HEAVY_CELL_COUNT - 1  ; 233
 POLICE_COLS             = 3
 POLICE_ROWS             = 3
 POLICE_CELL_COUNT       = POLICE_COLS * POLICE_ROWS                  ; 9 cells / chars
-POLICE_CELL_FIRST       = 189                                        ; origin (v11 value)
+POLICE_CELL_FIRST       = PARK_CELL_LAST + 1                         ; 175 origin
 POLICE_CELL_BODY        = POLICE_CELL_FIRST + 1                      ; 190
-POLICE_CELL_LAST        = POLICE_CELL_BODY                           ; 190 (191..197 free)
+POLICE_CELL_LAST        = POLICE_CELL_BODY                           ; 176 (177..197 free)
 
 ; --- Fire department (3x3 cells, 24x24 px) ---
 ; Same shape as the police HQ but red ($0D) instead of blue ($08), with "FD"
@@ -598,13 +597,10 @@ FIRESTATION_CELL_LAST   = FIRESTATION_CELL_BODY                                ;
 
 ; --- Stadium / seaport (4x4 cells each) ---
 ; Values 27..70 stopped being literal chars when the old bit-7 encoding went
-; away (27 itself stays retired, see POWERLINE above). In v11 and older saves
-; the two 4x4 buildings took 28..59 (one value per position); with the building
-; layer they take 28..31, which keeps SPECIAL_CELL_* one contiguous range and
-; frees 32..59. The seaport is the only building whose origin value moved
-; (44 -> 30): SEAPORT_V11_CELL_FIRST is its old origin, for ovr-sim2's
-; conversion of old files. cell_to_char reaches them through the
-; structure-table fallback. Art: src/assets/buildings.asm.
+; away (27 itself stays retired, see POWERLINE above). The two 4x4 buildings
+; take 28..31 (origin + body each), one contiguous SPECIAL_CELL_* range; 32..59
+; are free. cell_to_char reaches them through the structure-table fallback.
+; Art: src/assets/buildings.asm.
 STADIUM_COLS            = 4
 STADIUM_ROWS            = 4
 STADIUM_CELL_COUNT      = STADIUM_COLS * STADIUM_ROWS                ; 16 cells / chars
@@ -617,19 +613,18 @@ SEAPORT_CELL_COUNT      = SEAPORT_COLS * SEAPORT_ROWS                ; 16 cells 
 SEAPORT_CELL_FIRST      = STADIUM_CELL_LAST + 1                      ; 30 origin
 SEAPORT_CELL_BODY       = SEAPORT_CELL_FIRST + 1                     ; 31
 SEAPORT_CELL_LAST       = SEAPORT_CELL_BODY                          ; 31 (32..59 free)
-SEAPORT_V11_CELL_FIRST  = 44                                         ; v11 and older saves: 44..59
 ; --- Airport (16x16 cells: X runways, taxiways, terminal + gates, tower, hangars,
 ; fuel farm, parking lot) ---
-; Four times the stadium's width (stage 6; 8x8 in v9 saves, 6x6 in v7 / v8, 3x4
+; Four times the stadium's width (stage 6; 8x8 in stage 5, 6x6 in stage 4, 3x4
 ; before). The map holds a class per cell (origin / grass / tarmac / building --
 ; the minimap colours them) and the art char index comes from the building side
 ; plane (ATTIC_BLDG, see BUILDING LAYER above). Only the origin
 ; (AIRPORT_CELL_FIRST) is unique; struct_find_origin (lowram.asm) finds it by
 ; scanning up-left.
-AIRPORT_COLS            = 16        ; stage 6: 16x16 (8x8 in v9 saves)
+AIRPORT_COLS            = 16        ; stage 6: 16x16
 AIRPORT_ROWS            = 16
 AIRPORT_CELL_COUNT      = 12                                         ; reserved range
-AIRPORT_CELL_FIRST      = 243                                        ; (v10 / v11 files hold these values)
+AIRPORT_CELL_FIRST      = 243
 AIRPORT_CELL_LAST       = AIRPORT_CELL_FIRST + AIRPORT_CELL_COUNT - 1    ; 254
 AIRPORT_CELL_GRASS      = AIRPORT_CELL_FIRST + 1                     ; 244 (classes; 247..254 unused)
 AIRPORT_CELL_TARMAC     = AIRPORT_CELL_FIRST + 2                     ; 245
@@ -657,14 +652,10 @@ SPECIAL_CELL_FIRST      = STADIUM_CELL_FIRST
 SPECIAL_CELL_LAST       = SEAPORT_CELL_LAST
         .cerror SEAPORT_CELL_LAST >= COALPP_CELL_FIRST, "stadium/seaport cells overlap the coal plant range"
         .cerror AIRPORT_CELL_LAST >= 255,               "airport cell range LAST is 255; cmp #LAST+1 idiom truncates"
-        ; Building layer: origin + body, and the v11 origin values the
-        ; pre-fixup recompute in ovr-disk (power_seed's plant registry, the
-        ; special-building counts) relies on.
+        ; Building layer: origin + body.
         .cerror STADIUM_CELL_LAST - STADIUM_CELL_FIRST + 1 != BLDG_CELL_VALUES || SEAPORT_CELL_LAST - SEAPORT_CELL_FIRST + 1 != BLDG_CELL_VALUES, "building layer: 2 values per building"
         .cerror COALPP_CELL_LAST - COALPP_CELL_FIRST + 1 != BLDG_CELL_VALUES || NUCLEARPP_CELL_LAST - NUCLEARPP_CELL_FIRST + 1 != BLDG_CELL_VALUES, "building layer: 2 values per building"
         .cerror PARK_CELL_LAST - PARK_CELL_FIRST + 1 != BLDG_CELL_VALUES || POLICE_CELL_LAST - POLICE_CELL_FIRST + 1 != BLDG_CELL_VALUES || FIRESTATION_CELL_LAST - FIRESTATION_CELL_FIRST + 1 != BLDG_CELL_VALUES, "building layer: 2 values per building"
-        .cerror AIRPORT_CELL_FIRST != 243, "the airport classes are saved: keep them at 243.."
-        .cerror STADIUM_CELL_FIRST != 28 || COALPP_CELL_FIRST != 71 || NUCLEARPP_CELL_FIRST != 83 || PARK_CELL_FIRST != 173 || POLICE_CELL_FIRST != 189 || FIRESTATION_CELL_FIRST != 234, "building origins must keep their v11 values (ovr-disk recomputes before the fixup converts)"
 
 ; Encoding guards. cell_to_char checks each range in order, so the contiguous
 ; building/terrain ranges must stay below ZONE_CELL_FIRST (or each other), and
@@ -723,7 +714,7 @@ ATTIC_POWER_ADDR        = $0000
 ATTIC_POWER_PHYS        = $8300000
 ATTIC_PSTACK_PHYS       = $8400000
 ; Building side plane (BUILDING LAYER above; the stage-6 airport plane,
-; generalised in save v12): 1 byte per map cell at the map cell's offset.
+; generalised to every building): 1 byte per map cell at the map cell's offset.
 ; Structure cells: the footprint position (dy*cols+dx), or for the airport the
 ; art char index; cell_to_char draws struct_char_base + this byte. Other cells:
 ; don't care. Not saved: ovr-sim2's fixup pass clears it and rebuilds it from

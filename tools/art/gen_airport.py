@@ -11,7 +11,7 @@ parking lot with cars on the south side, open to the road below.
 
 Only 12 map values are free for the airport, so the map holds just a class per
 cell (243 = origin, 244 grass, 245 tarmac, 246 building; the minimap colours
-them) and the per-cell char comes from an Attic side plane (ATTIC_APAUX) that
+them) and the per-cell char comes from an Attic side plane (ATTIC_BLDG, the building layer) that
 placement fills from the layout table below. Unique 8x8 chars are sorted by
 class: [0, T1) grass, [T1, T2) tarmac, [T2, N) building; char 0 is plain grass.
 

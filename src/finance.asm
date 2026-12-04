@@ -322,8 +322,8 @@ _fcmc_park:
 
 finance_res_tax_rate:           .byte FINANCE_TAX_RATE_DEFAULT
 finance_com_tax_rate:           .byte FINANCE_TAX_RATE_DEFAULT
-finance_ind_tax_rate:           .byte FINANCE_TAX_RATE_DEFAULT  ; saved in the v5 header (ovr-disk)
-; Service funding, percent (0..100, budget sliders; saved in the v6 header).
+finance_ind_tax_rate:           .byte FINANCE_TAX_RATE_DEFAULT  ; saved in the save header (ovr-disk)
+; Service funding, percent (0..100, budget sliders; saved in the save header).
 ; The year-end bill pays this share of each requested amount (ovr-budget);
 ; police / fire coverage strength scales with it (landvalue.asm / ovr-sim)
 ; and roads + rails wear out while road funding is below 100% (ovr-sim).

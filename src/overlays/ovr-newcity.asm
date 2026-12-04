@@ -9,7 +9,7 @@
 ; difficulty. A fourth row, SCENARIO..., opens the scenario picker
 ; (ovr-scenario) instead. OK closes the window without changing anything.
 ;
-; Difficulty (game_difficulty, saved in v7 files):
+; Difficulty (game_difficulty, saved in the save header):
 ;   EASY    $40000, demand reacts as if taxes were 2 points lower, fewer
 ;           random disasters
 ;   MEDIUM  $20000 (the boot city), neutral
@@ -144,8 +144,8 @@ newcity_build:
         sta sim_reset_req
         lda #0
         sta month_phase              ; drop any half-done month end
-        lda #SAVE_VERSION           ; current version: ovr-sim2's fixup pass runs (graph
-        sta load_fixup              ; history cleared) but converts nothing
+        lda #1                      ; ovr-sim2's fixup pass runs next frame (graph
+        sta load_fixup              ; history cleared, side plane cleared)
         lda #1
         sta funds_dirty
         sta clock_dirty

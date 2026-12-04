@@ -28,10 +28,11 @@
 ; to the typed / listed NAME (max ODV_FILENAME_MAX = 12, so 16 with the
 ; suffix, the CBM limit). Scenario loads (DAL_SCENARIO) use the exact name.
 ;
-; Save / load file format (version = v7; v4..v6 files still load):
-;   16  header (magic "MEGASIM\0" + version + industrial tax rate (v5+) +
-;       road / police / fire funding % (v6) + difficulty + random
-;       disasters on/off (v7) + 1 reserved)
+; Save / load file format, version 1 (SAVE_VERSION, lowram.asm). Only this
+; version loads; any other version byte is a Load Error:
+;   16  header (magic "MEGASIM\0" + version + industrial tax rate +
+;       road / police / fire funding % + difficulty + random
+;       disasters on/off + 1 reserved)
 ;    4  funds
 ;    3  clock (sim_month, sim_year_lo, sim_year_hi)
 ;    1  plant_origin_count
@@ -52,11 +53,14 @@
 ;    4  finance_ytd_police_expense
 ;    4  finance_ytd_fire_expense
 ;    4  finance_ytd_park_expense
-;48000  map (CELL_COLS * CELL_ROWS bytes via chunked DMA <-> CHROUT/CHRIN)
-;  v8+  trailer: SCN_STATE_BYTES scenario state + HIST_BYTES graph history
-;  v11+ trailer: 3 eval_pop_year + 2 eval_score_last + disaster_active +
-;       disaster_pending + SIM_STATE_LEN of ovr-sim state (running fires,
-;       floods, tornado / monster). Older files restart those from scratch.
+;48000  map (CELL_COLS * CELL_ROWS bytes via chunked DMA <-> CHROUT/CHRIN);
+;       building cells hold origin / body values (platform.asm BUILDING
+;       LAYER); the side plane is not saved, ovr-sim2's fixup rebuilds it
+;    9  scenario state (SCN_STATE_BYTES)
+; 1346  graph history (HIST_BYTES)
+;    7  eval_pop_year (3) + eval_score_last (2) + disaster_active +
+;       disaster_pending
+;  512  ovr-sim state (SIM_STATE_LEN: running fires, floods, tornado / monster)
 ;
 ; Existence check uses OPEN-for-read, one CHRIN, then reads KERNAL status
 ; byte $90. Non-zero ST after the first read = file not found (or some other
@@ -878,9 +882,9 @@ _odv_save_advance:
         sta odv_remaining+1
         bra _odv_save_map_loop
 _odv_save_trailer:
-        lda #0                            ; v8: scenario state + graph history
+        lda #0                            ; scenario state + graph history
         jsr odv_trailer_io
-        lda #0                            ; v11: evaluation + disaster state
+        lda #0                            ; evaluation + disaster state
         jsr odv_trailer2_io
         lda #1
         jsr KERNAL_CLOSE
@@ -976,42 +980,21 @@ _odv_load_magic:
         inx
         cpx #7
         bne _odv_load_magic
-        ; Version: v6 (current), v5 (no funding levels -- full funding) or
-        ; v4 (also no industrial tax rate -- default rate). Same body.
-        ldx #2
--       lda #FINANCE_FUND_FULL
-        sta finance_fund_road,x
-        dex
-        bpl -
-        lda #DIFF_MEDIUM                  ; v4..v6: medium, random disasters on
-        sta game_difficulty
-        lda #1
-        sta disaster_auto
+        ; Version: only SAVE_VERSION (1) loads; anything else is a Load
+        ; Error. The settings bytes are clamped against a damaged file.
         lda odv_save_header+8
-        sta load_fixup                    ; ovr-sim2 upgrades pre-v7 airports
-        cmp #ODV_SAVE_VERSION+1
-        bcc +
-        jmp _odv_load_err_close           ; from a newer build
-+       cmp #7                            ; v7+: difficulty, random disasters
-        bcc +
+        cmp #ODV_SAVE_VERSION
+        beq +
+        jmp _odv_load_err_close
++       sta load_fixup                    ; ovr-sim2 rebuilds the side plane
         lda odv_save_header+13
         cmp #DIFF_HARD+1
-        bcs +
-        sta game_difficulty
+        bcc +
+        lda #DIFF_MEDIUM
++       sta game_difficulty
         lda odv_save_header+14
         and #1
         sta disaster_auto
-        bra _odv_load_v6
-+       lda odv_save_header+8
-        cmp #$06
-        beq _odv_load_v6
-        cmp #$05
-        beq _odv_load_v5
-        cmp #$04
-        bne _odv_load_err_close
-        lda #FINANCE_TAX_RATE_DEFAULT
-        bra _odv_load_ind_rate
-_odv_load_v6:
         ldx #2
 -       lda odv_save_header+10,x
         cmp #FINANCE_FUND_FULL+1
@@ -1020,7 +1003,6 @@ _odv_load_v6:
 +       sta finance_fund_road,x
         dex
         bpl -
-_odv_load_v5:
         lda odv_save_header+9
         cmp #FINANCE_TAX_RATE_MAX+1
         bcc _odv_load_ind_rate
@@ -1108,34 +1090,10 @@ _odv_load_dma:
         sta odv_remaining+1
         bra _odv_load_map_loop
 _odv_load_trailer:
-        lda #0                            ; pre-v11: no saved eval baseline
-        sta odv_have_eval
-        lda #$FF
-        sta eval_score_last
-        sta eval_score_last+1
-        lda #0                            ; older files: free play, fresh history
-        ldx #SCN_STATE_BYTES-1
--       sta scn_state,x
-        dex
-        bpl -
-        lda #SIM_RESET_SIM | SIM_RESET_SIM2
-        sta odv_reset_bits
-        lda odv_save_header+8
-        cmp #8
-        bcc _odv_load_ok_close
-        lda #1
+        lda #1                            ; scenario state + graph history
         jsr odv_trailer_io
-        lda #SIM_RESET_SIM                ; keep the history we just loaded
-        sta odv_reset_bits
-        lda odv_save_header+8
-        cmp #11
-        bcc _odv_load_ok_close
-        lda #1                            ; v11: evaluation + running disasters
+        lda #1                            ; evaluation + running disasters
         jsr odv_trailer2_io
-        lda #0                            ; keep ovr-sim's restored lists too
-        sta odv_reset_bits
-        lda #1
-        sta odv_have_eval
 _odv_load_ok_close:
         lda #1
         jsr KERNAL_CLOSE
@@ -1148,9 +1106,8 @@ _odv_load_ok_close:
         ; Re-sum the total population from the freshly-loaded zone_pop_*
         ; arrays and flag the readout so the next frame redraws it.
         jsr population_recompute_total
-        lda odv_reset_bits                ; fresh disaster lists (+ history pre-v8)
+        lda #0                            ; ovr-sim keeps the lists just restored
         sta sim_reset_req
-        lda #0
         sta month_phase              ; drop any half-done month end
         lda #1
         sta pop_display_dirty
@@ -1172,10 +1129,6 @@ _odv_load_ok_close:
         jsr power_flush_if_dirty
         jsr landvalue_recompute
         jsr demand_compute
-        lda odv_have_eval                 ; v11 restored the real baseline;
-        bne +                             ; older files count net migration
-        jsr eval_year_end                 ; from the load
-+
         lda #0                            ; success
         rts
 _odv_load_err_close:
@@ -1824,7 +1777,7 @@ odv_io_i:       .byte 0
 odv_io_len:     .byte 0
 
 ;---------------------------------------------------------------------------------------
-; v8 trailer after the map: SCN_STATE_BYTES of scenario state, then the graph
+; Trailer after the map: SCN_STATE_BYTES of scenario state, then the graph
 ; history (HIST_BYTES) straight from/to ovr-sim2's Attic slot. A = 0 save
 ; (CHROUT), 1 load (CHRIN).
 ;---------------------------------------------------------------------------------------
@@ -1938,7 +1891,7 @@ odv_tr_dma_from_attic:
 odv_tr_mode:    .byte 0
 
 ;---------------------------------------------------------------------------------------
-; v11 trailer after the v8 one: ODV_T2_BYTES resident bytes (eval_pop_year,
+; Second trailer after that one: ODV_T2_BYTES resident bytes (eval_pop_year,
 ; eval_score_last, disaster_active, disaster_pending), then ovr-sim's
 ; persistent state block (SIM_STATE_LEN bytes from its Attic slot: fire /
 ; flood lists, tornado / monster, rng). A = 0 save, 1 load.
@@ -2000,10 +1953,8 @@ _odv_t2_state:
         sta odv_chunk_off+1
         jmp odv_attic_stream
 odv_t2_buf:     .fill ODV_T2_BYTES, 0
-odv_have_eval:  .byte 0
-odv_reset_bits: .byte 0
 
-ODV_SAVE_VERSION = SAVE_VERSION     ; 9: 8x8 airport (v8 trailer layout unchanged)
+ODV_SAVE_VERSION = SAVE_VERSION     ; 1 (lowram.asm): the only version that loads
 odv_save_header:
         .byte $4D, $45, $47, $41, $53, $49, $4D, $00, ODV_SAVE_VERSION, FINANCE_TAX_RATE_DEFAULT
         .byte FINANCE_FUND_FULL, FINANCE_FUND_FULL, FINANCE_FUND_FULL, DIFF_MEDIUM, $01, $00

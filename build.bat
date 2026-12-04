@@ -138,7 +138,7 @@ if errorlevel 1 exit /b 1
 ..\c1541.exe -attach mega-simcity.d81 -write bldgart bldgart
 ..\c1541.exe -attach mega-simcity.d81 -write airport airport
 if errorlevel 1 exit /b 1
-REM Scenario cities (stage 5): v8 save files, written as SEQ (",s").
+REM Scenario cities (stage 5): format-1 save files, written as SEQ (",s").
 ..\c1541.exe -attach mega-simcity.d81 -write ..\src\assets\scenarios\scn-fire.sav "scn-fire,s"
 if errorlevel 1 exit /b 1
 ..\c1541.exe -attach mega-simcity.d81 -write ..\src\assets\scenarios\scn-flood.sav "scn-flood,s"

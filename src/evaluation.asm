@@ -66,4 +66,4 @@ eval_year_end:
 
 eval_pop_year:   .byte 0, 0, 0     ; population at the last year end (net migration)
 eval_score_last: .word $FFFF       ; overall score at the last year end; $FFFF = none yet
-                                   ; (saved in v11 files with eval_pop_year)
+                                   ; (saved with eval_pop_year)

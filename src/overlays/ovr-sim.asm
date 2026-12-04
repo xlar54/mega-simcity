@@ -1700,7 +1700,7 @@ rnd:
 
 ;---------------------------------------------------------------------------------------
 ; Persistent state (written back to Attic after every call). Pinned at
-; SIM_STATE_ADDR so ovr-disk can save / load it from the Attic slot (v11); it
+; SIM_STATE_ADDR so ovr-disk can save / load it from the Attic slot; it
 ; includes a few scratch bytes, which is harmless.
 ;---------------------------------------------------------------------------------------
         .cerror * > SIM_STATE_ADDR, "ovr-sim code runs into SIM_STATE_ADDR; move the state block up"
