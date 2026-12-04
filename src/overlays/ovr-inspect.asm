@@ -88,14 +88,18 @@ _oim_done:
 ; (Attic powered array), traffic (Attic traffic array, 0..TRAFFIC_LEVEL_MAX).
 ; Each row: label, a level word, and the raw number.
 ;---------------------------------------------------------------------------------------
-INS_W                   = 22
+INS_W                   = 18
 INS_H                   = 13
 INS_L                   = (VIEW_COLS - INS_W) / 2
 INS_T                   = 4
 INS_ROW0                = 3         ; popup-local row of VALUE
-INS_LABEL_COL           = 1
-INS_WORD_COL            = 11
-INS_NUM_COL             = 17
+; Columns are popup-local PHYSICAL columns (thin text, two per logical cell).
+INS_LABEL_COL           = 4
+INS_WORD_COL            = 16
+INS_NUM_COL             = 27
+TH_SPACE                = $A0
+TH_0                    = $B0
+        .cerror INS_NUM_COL + 3 > (INS_W - 1) * 2, "inspect numbers run into the border"
 INS_ROWS                = 5
 
 ins_gather:
@@ -195,24 +199,24 @@ _idr_next:
         bne _idr_row
         rts
 
-; Draw 0-terminated string A/Y at popup col X, row ins_row.
+; Draw 0-terminated thin string A/Y at popup-local physical column X, row
+; ins_row (absolute).
 ins_str:
         sta PTR2
         sty PTR2+1
+        lda popup_l
+        asl
         stx ins_col
+        clc
+        adc ins_col
+        tax
         ldy #0
 -       lda (PTR2),y
         beq +
         phy
-        pha
-        tya
-        clc
-        adc ins_col
-        adc popup_l
-        tax
         ldy ins_row
-        pla
-        jsr set_fcm_char
+        jsr text_put
+        inx
         ply
         iny
         bra -
@@ -233,54 +237,48 @@ ins_num:
         sbc #10
         inx
         bra -
-+       clc
-        adc #UI_TEXT_0
++       ora #TH_0
         sta ins_digits+2
         txa
         ora ins_d
         beq +
         txa
-        clc
-        adc #UI_TEXT_0
+        ora #TH_0
 +       bne +
-        lda #UI_TILE_PANEL
+        lda #TH_SPACE
 +       sta ins_digits+1
         lda ins_d
         beq +
-        clc
-        adc #UI_TEXT_0
+        ora #TH_0
         bra ++
-+       lda #UI_TILE_PANEL
++       lda #TH_SPACE
 +       sta ins_digits
         lda #<ins_digits
         ldy #>ins_digits
         ldx #INS_NUM_COL
         jmp ins_str
 
-        .enc "popup"
-        .cdef "AZ", UI_TEXT_A
-        .cdef "09", UI_TEXT_0
-        .cdef "  ", UI_TILE_PANEL
-        .cdef "..", UI_TEXT_DOT
+        .include "../shared/thin_enc.asm"
+        .enc "thin"
 
 ins_layer:      .byte LYR_LV, LYR_CRIME, LYR_POLL
-il_value:       .text "VALUE", 0
-il_crime:       .text "CRIME", 0
-il_poll:        .text "POLLUTION", 0
-il_power:       .text "POWER", 0
-il_traffic:     .text "TRAFFIC", 0
+il_value:       .text "Land value", 0
+il_crime:       .text "Crime", 0
+il_poll:        .text "Pollution", 0
+il_power:       .text "Power", 0
+il_traffic:     .text "Traffic", 0
 ins_lab_lo:     .byte <il_value, <il_crime, <il_poll, <il_power, <il_traffic
 ins_lab_hi:     .byte >il_value, >il_crime, >il_poll, >il_power, >il_traffic
-iw_low:         .text "LOW", 0
-iw_mid:         .text "MID", 0
-iw_high:        .text "HIGH", 0
-iw_top:         .text "TOP", 0
-iw_none:        .text "NONE", 0
-iw_no:          .text "NO", 0
-iw_yes:         .text "YES", 0
-iw_light:       .text "LIGHT", 0
-iw_heavy:       .text "HEAVY", 0
-iw_jam:         .text "JAM", 0
+iw_low:         .text "Low", 0
+iw_mid:         .text "Mid", 0
+iw_high:        .text "High", 0
+iw_top:         .text "Top", 0
+iw_none:        .text "None", 0
+iw_no:          .text "No", 0
+iw_yes:         .text "Yes", 0
+iw_light:       .text "Light", 0
+iw_heavy:       .text "Heavy", 0
+iw_jam:         .text "Jam", 0
 ; word lists: value 0-3, crime 4-7, pollution 8-11, power 12-13, traffic 14-18
 ins_word_base:  .byte 0, 4, 8, 12, 14
 ins_word_lo:    .byte <iw_low, <iw_mid, <iw_high, <iw_top
@@ -377,76 +375,45 @@ _dyl_tens:
         bra _dyl_tens
 _dyl_have_tens:
         ; A = units, Y = tens, dyl_tmp = hundreds.
-        ; Units always rendered (so "0 YEARS LEFT" stays readable).
-        clc
-        adc #UI_TEXT_0
+        ; Units always rendered (so "0 years left" stays readable).
+        ora #TH_0
         sta str_years_full+2
         ; Tens: blank if hundreds also blank AND tens == 0.
         cpy #0
         bne _dyl_tens_digit
         lda dyl_tmp
         bne _dyl_tens_digit               ; hundreds present -> show tens '0'
-        lda #UI_TILE_PANEL
+        lda #TH_SPACE
         sta str_years_full+1
         bra _dyl_hundreds
 _dyl_tens_digit:
         tya
-        clc
-        adc #UI_TEXT_0
+        ora #TH_0
         sta str_years_full+1
 _dyl_hundreds:
         ; Hundreds: blank if 0, else '1'.
         lda dyl_tmp
         bne _dyl_h_digit
-        lda #UI_TILE_PANEL
+        lda #TH_SPACE
         sta str_years_full
         bra _dyl_after_digits
 _dyl_h_digit:
-        clc
-        adc #UI_TEXT_0
+        ora #TH_0
         sta str_years_full
 _dyl_after_digits:
 
-        ; Stamp str_years_full across (popup_l + INSPECT_YEARS_COL_LOCAL,
-        ; popup_t + INSPECT_YEARS_ROW_LOCAL).
-        lda #0
-        sta dyl_col_idx
-_dyl_stamp:
-        lda dyl_col_idx
-        cmp #STR_YEARS_FULL_LEN
-        bcs _dyl_done
-        ldy dyl_col_idx
-        lda str_years_full,y
-        pha
-        clc
-        lda dyl_col_idx
-        adc popup_l
-        clc
-        adc #INSPECT_YEARS_COL_LOCAL
-        tax
         clc
         lda popup_t
         adc #INSPECT_YEARS_ROW_LOCAL
-        tay
-        pla
-        jsr set_fcm_char
-        inc dyl_col_idx
-        bra _dyl_stamp
-_dyl_done:
-        rts
+        sta ins_row
+        lda #<str_years_full
+        ldy #>str_years_full
+        ldx #INSPECT_YEARS_COL_LOCAL
+        jmp ins_str
 
-; Body string: "NNN YEARS LEFT" (14 cells). Bytes 0..2 are runtime-patched
-; with the digit glyphs (with leading-blank handling so 50 reads as "_50",
-; not "050"); the rest are static. UI_TILE_PANEL acts as a visual space
-; (same convention as the disk overlay's menu labels).
-str_years_full:
-        .byte UI_TEXT_0, UI_TEXT_0, UI_TEXT_0   ; runtime-patched: H, T, U
-        .byte UI_TILE_PANEL
-        .byte UI_TEXT_Y, UI_TEXT_E, UI_TEXT_A, UI_TEXT_R, UI_TEXT_S
-        .byte UI_TILE_PANEL
-        .byte UI_TEXT_L, UI_TEXT_E, UI_TEXT_F, UI_TEXT_T
-STR_YEARS_FULL_LEN = * - str_years_full
-        .cerror STR_YEARS_FULL_LEN > INS_W - 2, "years body line too wide for default popup"
+        .enc "thin"
+str_years_full: .text "000 years left", 0     ; bytes 0..2 patched: H, T, U
+        .cerror len("000 years left") + INSPECT_YEARS_COL_LOCAL > (INS_W - 1) * 2, "years line too wide"
 
 dyl_col_idx:    .byte 0
 dyl_tmp:        .byte 0
@@ -688,110 +655,96 @@ _tnfc_firestation:
         rts
 
 ;---------------------------------------------------------------------------------------
-; Strings -- bytes are UI_TEXT_* char ids.
+; Strings (thin encoding: mixed case).
 ;---------------------------------------------------------------------------------------
-str_water:      .byte UI_TEXT_W, UI_TEXT_A, UI_TEXT_T, UI_TEXT_E, UI_TEXT_R
-str_water_len   = * - str_water
-
-str_ground:     .byte UI_TEXT_G, UI_TEXT_R, UI_TEXT_O, UI_TEXT_U, UI_TEXT_N, UI_TEXT_D
-str_ground_len  = * - str_ground
-
-str_road:       .byte UI_TEXT_R, UI_TEXT_O, UI_TEXT_A, UI_TEXT_D
-str_road_len    = * - str_road
-
-str_bridge:     .byte UI_TEXT_B, UI_TEXT_R, UI_TEXT_I, UI_TEXT_D, UI_TEXT_G, UI_TEXT_E
-str_bridge_len  = * - str_bridge
-
-str_power:      .byte UI_TEXT_P, UI_TEXT_O, UI_TEXT_W, UI_TEXT_E, UI_TEXT_R
-str_power_len   = * - str_power
-
-str_coal:       .byte UI_TEXT_C, UI_TEXT_O, UI_TEXT_A, UI_TEXT_L
-str_coal_len    = * - str_coal
-
-str_nuclear:    .byte UI_TEXT_N, UI_TEXT_U, UI_TEXT_C, UI_TEXT_L, UI_TEXT_E, UI_TEXT_A, UI_TEXT_R
+str_water:       .text "Water"
+str_water_len = * - str_water
+        .cerror str_water_len > (INS_W - 2) * 2, "inspect title too long: Water"
+str_ground:      .text "Open land"
+str_ground_len = * - str_ground
+        .cerror str_ground_len > (INS_W - 2) * 2, "inspect title too long: Open land"
+str_road:        .text "Road"
+str_road_len = * - str_road
+        .cerror str_road_len > (INS_W - 2) * 2, "inspect title too long: Road"
+str_bridge:      .text "Road bridge"
+str_bridge_len = * - str_bridge
+        .cerror str_bridge_len > (INS_W - 2) * 2, "inspect title too long: Road bridge"
+str_power:       .text "Power line"
+str_power_len = * - str_power
+        .cerror str_power_len > (INS_W - 2) * 2, "inspect title too long: Power line"
+str_coal:        .text "Coal power plant"
+str_coal_len = * - str_coal
+        .cerror str_coal_len > (INS_W - 2) * 2, "inspect title too long: Coal power plant"
+str_nuclear:     .text "Nuclear power plant"
 str_nuclear_len = * - str_nuclear
-
-str_forest:     .byte UI_TEXT_F, UI_TEXT_O, UI_TEXT_R, UI_TEXT_E, UI_TEXT_S, UI_TEXT_T
-str_forest_len  = * - str_forest
-
-str_shore:      .byte UI_TEXT_S, UI_TEXT_H, UI_TEXT_O, UI_TEXT_R, UI_TEXT_E
-str_shore_len   = * - str_shore
-
-str_res:        .byte UI_TEXT_H, UI_TEXT_O, UI_TEXT_U, UI_TEXT_S, UI_TEXT_I, UI_TEXT_N, UI_TEXT_G
-str_res_len     = * - str_res
-
-str_com:        .byte UI_TEXT_C, UI_TEXT_O, UI_TEXT_M, UI_TEXT_M, UI_TEXT_E, UI_TEXT_R, UI_TEXT_C, UI_TEXT_E
-str_com_len     = * - str_com
-
-str_ind:        .byte UI_TEXT_I, UI_TEXT_N, UI_TEXT_D, UI_TEXT_U, UI_TEXT_S, UI_TEXT_T, UI_TEXT_R, UI_TEXT_Y
-str_ind_len     = * - str_ind
-
-str_pbridge:    .byte UI_TEXT_P, UI_TEXT_O, UI_TEXT_W, UI_TEXT_E, UI_TEXT_R, UI_TEXT_DOT, UI_TEXT_B, UI_TEXT_R, UI_TEXT_I, UI_TEXT_D, UI_TEXT_G, UI_TEXT_E
+        .cerror str_nuclear_len > (INS_W - 2) * 2, "inspect title too long: Nuclear power plant"
+str_forest:      .text "Forest"
+str_forest_len = * - str_forest
+        .cerror str_forest_len > (INS_W - 2) * 2, "inspect title too long: Forest"
+str_shore:       .text "Shoreline"
+str_shore_len = * - str_shore
+        .cerror str_shore_len > (INS_W - 2) * 2, "inspect title too long: Shoreline"
+str_res:         .text "Residential"
+str_res_len = * - str_res
+        .cerror str_res_len > (INS_W - 2) * 2, "inspect title too long: Residential"
+str_com:         .text "Commercial"
+str_com_len = * - str_com
+        .cerror str_com_len > (INS_W - 2) * 2, "inspect title too long: Commercial"
+str_ind:         .text "Industrial"
+str_ind_len = * - str_ind
+        .cerror str_ind_len > (INS_W - 2) * 2, "inspect title too long: Industrial"
+str_pbridge:     .text "Power line bridge"
 str_pbridge_len = * - str_pbridge
-
-str_rail:       .byte UI_TEXT_R, UI_TEXT_A, UI_TEXT_I, UI_TEXT_L
-str_rail_len    = * - str_rail
-
-str_rbridge:    .byte UI_TEXT_R, UI_TEXT_A, UI_TEXT_I, UI_TEXT_L, UI_TEXT_DOT, UI_TEXT_B, UI_TEXT_R, UI_TEXT_I, UI_TEXT_D, UI_TEXT_G, UI_TEXT_E
+        .cerror str_pbridge_len > (INS_W - 2) * 2, "inspect title too long: Power line bridge"
+str_rail:        .text "Railway"
+str_rail_len = * - str_rail
+        .cerror str_rail_len > (INS_W - 2) * 2, "inspect title too long: Railway"
+str_rbridge:     .text "Rail bridge"
 str_rbridge_len = * - str_rbridge
-
-str_rroad:      .byte UI_TEXT_R, UI_TEXT_A, UI_TEXT_I, UI_TEXT_L, UI_TEXT_DOT, UI_TEXT_R, UI_TEXT_O, UI_TEXT_A, UI_TEXT_D
-str_rroad_len   = * - str_rroad
-
-str_debris:     .byte UI_TEXT_D, UI_TEXT_E, UI_TEXT_B, UI_TEXT_R, UI_TEXT_I, UI_TEXT_S
-str_debris_len  = * - str_debris
-
-str_park:       .byte UI_TEXT_P, UI_TEXT_A, UI_TEXT_R, UI_TEXT_K
-str_park_len    = * - str_park
-
-str_police:     .byte UI_TEXT_P, UI_TEXT_O, UI_TEXT_L, UI_TEXT_I, UI_TEXT_C, UI_TEXT_E
-str_police_len  = * - str_police
-
-str_firestation: .byte UI_TEXT_F, UI_TEXT_I, UI_TEXT_R, UI_TEXT_E
+        .cerror str_rbridge_len > (INS_W - 2) * 2, "inspect title too long: Rail bridge"
+str_rroad:       .text "Rail crossing"
+str_rroad_len = * - str_rroad
+        .cerror str_rroad_len > (INS_W - 2) * 2, "inspect title too long: Rail crossing"
+str_debris:      .text "Rubble"
+str_debris_len = * - str_debris
+        .cerror str_debris_len > (INS_W - 2) * 2, "inspect title too long: Rubble"
+str_park:        .text "Park"
+str_park_len = * - str_park
+        .cerror str_park_len > (INS_W - 2) * 2, "inspect title too long: Park"
+str_police:      .text "Police station"
+str_police_len = * - str_police
+        .cerror str_police_len > (INS_W - 2) * 2, "inspect title too long: Police station"
+str_firestation: .text "Fire station"
 str_firestation_len = * - str_firestation
-
-str_stadium:    .byte UI_TEXT_S, UI_TEXT_T, UI_TEXT_A, UI_TEXT_D, UI_TEXT_I, UI_TEXT_U, UI_TEXT_M
+        .cerror str_firestation_len > (INS_W - 2) * 2, "inspect title too long: Fire station"
+str_stadium:     .text "Stadium"
 str_stadium_len = * - str_stadium
-
-str_seaport:    .byte UI_TEXT_S, UI_TEXT_E, UI_TEXT_A, UI_TEXT_P, UI_TEXT_O, UI_TEXT_R, UI_TEXT_T
+        .cerror str_stadium_len > (INS_W - 2) * 2, "inspect title too long: Stadium"
+str_seaport:     .text "Seaport"
 str_seaport_len = * - str_seaport
-
-str_airport:    .byte UI_TEXT_A, UI_TEXT_I, UI_TEXT_R, UI_TEXT_P, UI_TEXT_O, UI_TEXT_R, UI_TEXT_T
+        .cerror str_seaport_len > (INS_W - 2) * 2, "inspect title too long: Seaport"
+str_airport:     .text "Airport"
 str_airport_len = * - str_airport
-
-str_fire:       .byte UI_TEXT_F, UI_TEXT_I, UI_TEXT_R, UI_TEXT_E
-str_fire_len    = * - str_fire
-str_flood:      .byte UI_TEXT_F, UI_TEXT_L, UI_TEXT_O, UI_TEXT_O, UI_TEXT_D
-str_flood_len   = * - str_flood
-str_tornado:    .byte UI_TEXT_T, UI_TEXT_O, UI_TEXT_R, UI_TEXT_N, UI_TEXT_A, UI_TEXT_D, UI_TEXT_O
+        .cerror str_airport_len > (INS_W - 2) * 2, "inspect title too long: Airport"
+str_fire:        .text "Fire!"
+str_fire_len = * - str_fire
+        .cerror str_fire_len > (INS_W - 2) * 2, "inspect title too long: Fire!"
+str_flood:       .text "Flood"
+str_flood_len = * - str_flood
+        .cerror str_flood_len > (INS_W - 2) * 2, "inspect title too long: Flood"
+str_tornado:     .text "Tornado"
 str_tornado_len = * - str_tornado
-str_monster:    .byte UI_TEXT_M, UI_TEXT_O, UI_TEXT_N, UI_TEXT_S, UI_TEXT_T, UI_TEXT_E, UI_TEXT_R
+        .cerror str_tornado_len > (INS_W - 2) * 2, "inspect title too long: Tornado"
+str_monster:     .text "Monster"
 str_monster_len = * - str_monster
-str_radiation:  .byte UI_TEXT_R, UI_TEXT_A, UI_TEXT_D, UI_TEXT_I, UI_TEXT_A, UI_TEXT_T, UI_TEXT_I, UI_TEXT_O, UI_TEXT_N
+        .cerror str_monster_len > (INS_W - 2) * 2, "inspect title too long: Monster"
+str_radiation:   .text "Radiation"
 str_radiation_len = * - str_radiation
-str_unknown:    .byte UI_TEXT_DOT, UI_TEXT_DOT, UI_TEXT_DOT
+        .cerror str_radiation_len > (INS_W - 2) * 2, "inspect title too long: Radiation"
+str_unknown:     .text "..."
 str_unknown_len = * - str_unknown
-
-        .cerror str_water_len   > POPUP_TITLE_MAX, "WATER label too long"
-        .cerror str_ground_len  > POPUP_TITLE_MAX, "GROUND label too long"
-        .cerror str_road_len    > POPUP_TITLE_MAX, "ROAD label too long"
-        .cerror str_bridge_len  > POPUP_TITLE_MAX, "BRIDGE label too long"
-        .cerror str_power_len   > POPUP_TITLE_MAX, "POWER label too long"
-        .cerror str_coal_len    > POPUP_TITLE_MAX, "COAL label too long"
-        .cerror str_nuclear_len > POPUP_TITLE_MAX, "NUCLEAR label too long"
-        .cerror str_forest_len  > POPUP_TITLE_MAX, "FOREST label too long"
-        .cerror str_shore_len   > POPUP_TITLE_MAX, "SHORE label too long"
-        .cerror str_res_len     > POPUP_TITLE_MAX, "HOUSING label too long"
-        .cerror str_com_len     > POPUP_TITLE_MAX, "COMMERCE label too long"
-        .cerror str_ind_len     > POPUP_TITLE_MAX, "INDUSTRY label too long"
-        .cerror str_pbridge_len > POPUP_TITLE_MAX, "POWER.BRIDGE label too long"
-        .cerror str_rail_len    > POPUP_TITLE_MAX, "RAIL label too long"
-        .cerror str_rbridge_len > POPUP_TITLE_MAX, "RAIL.BRIDGE label too long"
-        .cerror str_rroad_len   > POPUP_TITLE_MAX, "RAIL.ROAD label too long"
-        .cerror str_debris_len  > POPUP_TITLE_MAX, "DEBRIS label too long"
-        .cerror str_park_len    > POPUP_TITLE_MAX, "PARK label too long"
-        .cerror str_police_len  > POPUP_TITLE_MAX, "POLICE label too long"
-        .cerror str_firestation_len > POPUP_TITLE_MAX, "FIRE label too long"
+        .cerror str_unknown_len > (INS_W - 2) * 2, "inspect title too long: ..."
+        .enc "none"
 
 ;---------------------------------------------------------------------------------------
 ; Scratch -- shuffle bytes between tile_name_for_cell's X/Y/A return order
