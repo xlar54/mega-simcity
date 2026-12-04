@@ -52,44 +52,37 @@
 
         * = OVR_WINDOW_ADDR
 
-EVAL_POPUP_W            = 34
+EVAL_POPUP_W            = 28
 EVAL_POPUP_H            = 20
-EVAL_POPUP_L            = 5
+EVAL_POPUP_L            = 6
 EVAL_POPUP_T            = 3
 
-EV_LABEL_COL            = 2
-EV_INDENT_COL           = 4
-EV_VALUE_COL            = 21        ; prefix ($ / + / -) column; 7 digits follow
-EV_PCT_COL              = 22        ; 3 digits then %
-EV_NO_LABEL_COL         = 16
-EV_NO_PCT_COL           = 20
-EV_YES_PCT_COL          = 9
+; Text columns are popup-local PHYSICAL columns (thin 640-mode text, two per
+; logical cell).
+EV_LABEL_COL            = 4
+EV_INDENT_COL           = 8
+EV_VALUE_COL            = 42        ; floating prefix ($ / + / -), 7 digits, commas
+EV_VALUE_END            = EV_VALUE_COL + 10
+EV_PCT_COL              = EV_VALUE_END - 4  ; 3 digits then %
+EV_YES_PCT_COL          = 13
+EV_NO_LABEL_COL         = 24
+EV_NO_PCT_COL           = 28
 EV_PROBLEM_ROW          = 7
 EV_PROBLEMS             = 7
 EV_SHOWN                = 3
+        .cerror EV_VALUE_END > (EVAL_POPUP_W - 1) * 2, "eval values run into the border"
 
-EV_GLYPH_PCT            = EVAL_GLYPH_BASE + 0
-EV_GLYPH_PLUS           = EVAL_GLYPH_BASE + 1
-EV_GLYPH_MINUS          = EVAL_GLYPH_BASE + 2
-EV_GLYPH_QUESTION       = EVAL_GLYPH_BASE + 3
+; Thin glyph bytes (text_put: $80 | ROM screen code).
+EV_CODE_SPACE           = $A0
+EV_CODE_DOLLAR          = $A4
+EV_CODE_PCT             = $A5
+EV_CODE_PLUS            = $AB
+EV_CODE_COMMA           = $AC
+EV_CODE_MINUS           = $AD
+EV_CODE_0               = $B0
 
-; In-string codes for chars outside the 8-bit text range (drawn via
-; set_fcm_char16) and for blank panel cells.
-EV_CODE_GLYPH           = $F0       ; $F0..$F3 -> EVAL_GLYPH_BASE + n
-EV_CODE_SPACE           = $FE
-
-        .enc "eval"
-        .cdef "AZ", UI_TEXT_A
-        .cdef "09", UI_TEXT_0
-        .cdef "  ", EV_CODE_SPACE
-        .cdef "::", UI_TEXT_COLON
-        .cdef "..", UI_TEXT_DOT
-        .cdef ",,", UI_TEXT_COMMA
-        .cdef "$$", UI_TEXT_DOLLAR
-        .cdef "%%", EV_CODE_GLYPH + 0
-        .cdef "++", EV_CODE_GLYPH + 1
-        .cdef "--", EV_CODE_GLYPH + 2
-        .cdef "??", EV_CODE_GLYPH + 3
+        .include "../shared/thin_enc.asm"
+        .enc "thin"
 
 EV_TEXT .macro text
         .byte len(\text)
@@ -122,7 +115,6 @@ ovr_eval_year_end:
         rts
 
 ovr_eval_main:
-        jsr ev_build_glyphs
         jsr ev_compute
 
         lda #EVAL_POPUP_W
@@ -185,74 +177,7 @@ eval_body_click:
         bra eval_ok_click
 +       rts
 
-;---------------------------------------------------------------------------------------
-; Glyphs: %, +, -, ? stamped into EVAL_GLYPH_BASE.. in the text style (black on
-; the $0C panel), so the window can print percentages, signed migration and
-; the poll question. Rebuilt on every open (cheap; char RAM is never saved).
-;---------------------------------------------------------------------------------------
-
-ev_build_glyphs:
-        ; Written straight into the 640-mode doubled layout (fcm_char_addr /
-        ; fcm_dbl_off, resident): every pixel twice.
-        lda #0
-        sta ev_g
-_ebg_glyph:
-        lda ev_g
-        clc
-        adc #<EVAL_GLYPH_BASE
-        ldx #>EVAL_GLYPH_BASE
-        jsr fcm_char_addr           ; PTR = the glyph's doubled bitmap
-        ldy #0                      ; byte index b = row*8 + x
-_ebg_row:
-        tya
-        lsr
-        lsr
-        lsr
-        sta ev_tmp+1
-        lda ev_g
-        asl
-        asl
-        asl
-        ora ev_tmp+1
-        tax
-        lda ev_glyph_bits,x
-        sta ev_tmp
-_ebg_px:
-        lda #$0C                    ; UI_TEXT_BG
-        asl ev_tmp
-        bcc +
-        lda #$00                    ; UI_TEXT_FG
-+       sta ev_pix
-        tya
-        jsr fcm_dbl_off
-        taz
-        lda ev_pix
-        sta [PTR],z
-        inz
-        sta [PTR],z
-        iny
-        tya
-        and #7
-        bne _ebg_px
-        cpy #64
-        bne _ebg_row
-        inc ev_g
-        lda ev_g
-        cmp #EVAL_GLYPH_COUNT
-        bne _ebg_glyph
-        rts
-        .cerror (EVAL_GLYPH_BASE & $FF) + EVAL_GLYPH_COUNT > 256, "eval glyph ids must not cross a 256 boundary"
-
-        .cerror EVAL_GLYPH_COUNT != 4, "ovr-eval stamps exactly four glyphs"
-
-; C64 character ROM bitmaps.
-ev_glyph_bits:
-        .byte $62, $66, $0C, $18, $30, $66, $46, $00    ; %
-        .byte $00, $18, $18, $7E, $18, $18, $00, $00    ; +
-        .byte $00, $00, $00, $7E, $00, $00, $00, $00    ; -
-        .byte $3C, $66, $06, $0C, $18, $00, $18, $00    ; ?
-
-;---------------------------------------------------------------------------------------
+; Math;---------------------------------------------------------------------------------------
 ; Math
 ;---------------------------------------------------------------------------------------
 
@@ -873,10 +798,10 @@ _er_stats:
         sta ev_num,x
         dex
         bpl -
-        lda #EV_CODE_GLYPH + 1      ; +
+        lda #EV_CODE_PLUS
         ldx ev_mig_neg
         beq +
-        lda #EV_CODE_GLYPH + 2      ; -
+        lda #EV_CODE_MINUS
 +       ldy #12
         jsr ev_draw_value
 
@@ -886,7 +811,7 @@ _er_stats:
         sta ev_num,x
         dex
         bpl -
-        lda #UI_TEXT_DOLLAR
+        lda #EV_CODE_DOLLAR
         ldy #13
         jsr ev_draw_value
 
@@ -896,10 +821,16 @@ _er_stats:
         pha
         lda ev_class_name_hi,x
         tax
-        lda #EV_VALUE_COL+1
-        sta ev_col
-        ldy #14
         pla
+        sta PTR2                    ; right-align: column = end - length
+        stx PTR2+1
+        ldy #0
+        lda #EV_VALUE_END
+        sec
+        sbc (PTR2),y
+        sta ev_col
+        lda PTR2
+        ldy #14
         jsr ev_draw_string
 
         #EV_STRING str_score, EV_LABEL_COL, 15
@@ -931,7 +862,7 @@ ev_draw_score_change:
         lda ev_score+1
         sbc eval_score_last+1
         sta ev_num+1
-        lda #EV_CODE_GLYPH + 1      ; +
+        lda #EV_CODE_PLUS
         bcs +
         sec                         ; negative: negate the 16-bit difference
         lda #0
@@ -940,7 +871,7 @@ ev_draw_score_change:
         lda #0
         sbc ev_num+1
         sta ev_num+1
-        lda #EV_CODE_GLYPH + 2      ; -
+        lda #EV_CODE_MINUS
 +       pha
         lda #0
         sta ev_num+2
@@ -951,39 +882,21 @@ ev_draw_score_change:
 _edsc_done:
         rts
 
-; Draw one code (text id, EV_CODE_SPACE or EV_CODE_GLYPH+n) at popup-relative
-; X = col, Y = row.
+; Draw one thin glyph byte at popup-local physical column X, row Y.
 ev_draw_code:
         pha
-        txa
+        lda popup_l
+        asl
+        stx ev_tmp
         clc
-        adc popup_l
+        adc ev_tmp
         tax
         tya
         clc
         adc popup_t
         tay
         pla
-        cmp #EV_CODE_SPACE
-        bne +
-        lda #UI_TILE_PANEL
-        jmp set_fcm_char
-+       cmp #EV_CODE_GLYPH
-        bcc +
-        cmp #EV_CODE_GLYPH + EVAL_GLYPH_COUNT
-        bcs +
-        sec
-        sbc #EV_CODE_GLYPH
-        clc
-        adc #<EVAL_GLYPH_BASE
-        pha
-        lda #>EVAL_GLYPH_BASE
-        sta snc_char_hi
-        pla
-        jmp set_fcm_char16
-+       jmp set_fcm_char
-
-        .cerror (<EVAL_GLYPH_BASE) + EVAL_GLYPH_COUNT > 256, "eval glyphs must not cross a 256-char page"
+        jmp text_put
 
 ; A:X = length-prefixed string, ev_col = column, Y = row.
 ev_draw_string:
@@ -1048,33 +961,59 @@ ev_draw_pct:
         adc #3
         tax
         ldy ev_row
-        lda #EV_CODE_GLYPH + 0      ; %
+        lda #EV_CODE_PCT
         jmp ev_draw_code
 
-; ev_num (32-bit, < 10,000,000) -> prefix code A at EV_VALUE_COL, then seven
-; right-aligned digits, on row Y.
+; ev_num (32-bit, < 10,000,000) -> "+1,234,567" in EV_VALUE_COL..END-1 on
+; row Y: seven digits with comma separators, leading zeros blank, and the
+; prefix code A ($ / + / - / space) floating just left of the first digit.
 ev_draw_value:
         sty ev_row
-        ldx #EV_VALUE_COL
-        jsr ev_draw_code
+        sta ev_prefix
         jsr ev_to_digits
+        lda #EV_VALUE_COL
+        sta ev_x
+        lda #EV_CODE_SPACE
+        jsr _edv_put
         lda #0
         sta ev_idx
         sta ev_seen
--       ldx ev_idx
+_edv_loop:
+        ldx ev_idx
+        cpx #1
+        beq _edv_sep
+        cpx #4
+        bne _edv_dig
+_edv_sep:
+        lda #EV_CODE_SPACE
+        ldy ev_seen
+        beq +
+        lda #EV_CODE_COMMA
++       jsr _edv_put
+_edv_dig:
+        ldy ev_seen
+        ldx ev_idx
         jsr ev_digit_code
+        cpy #0                      ; first digit shown: prefix goes left of it
+        bne +
+        ldy ev_seen
+        beq +
         pha
-        clc
-        lda ev_idx
-        adc #EV_VALUE_COL+1
-        tax
-        ldy ev_row
+        dec ev_x
+        lda ev_prefix
+        jsr _edv_put
         pla
-        jsr ev_draw_code
++       jsr _edv_put
         inc ev_idx
         lda ev_idx
         cmp #7
-        bne -
+        bne _edv_loop
+        rts
+_edv_put:
+        ldx ev_x
+        ldy ev_row
+        jsr ev_draw_code
+        inc ev_x
         rts
 
 ; X = digit index (0..6) -> A = code; leading zeros blank, the last digit
@@ -1090,8 +1029,7 @@ ev_digit_code:
 +       lda #1
         sta ev_seen
         lda ev_digits,x
-        clc
-        adc #UI_TEXT_0
+        ora #EV_CODE_0
         rts
 
 ; ev_num -> ev_digits[7] (decimal, most significant first). ev_num is consumed.
@@ -1162,41 +1100,36 @@ ev_draw_divider:
 ; Strings
 ;---------------------------------------------------------------------------------------
 
-        .enc "none"
-str_title:
-        .byte UI_TEXT_C, UI_TEXT_I, UI_TEXT_T, UI_TEXT_Y
-        .byte UI_TILE_PANEL
-        .byte UI_TEXT_E, UI_TEXT_V, UI_TEXT_A, UI_TEXT_L, UI_TEXT_U, UI_TEXT_A, UI_TEXT_T, UI_TEXT_I, UI_TEXT_O, UI_TEXT_N
+str_title:      .text "City Evaluation"
 STR_TITLE_LEN = * - str_title
 
-        .enc "eval"
-str_question:   #EV_TEXT "IS THE MAYOR DOING A GOOD JOB?"
-str_yes:        #EV_TEXT "YES:"
-str_no:         #EV_TEXT "NO:"
-str_worst:      #EV_TEXT "WORST PROBLEMS:"
-str_none:       #EV_TEXT "NONE"
-str_population: #EV_TEXT "POPULATION:"
-str_migration:  #EV_TEXT "NET MIGRATION:"
-str_assessed:   #EV_TEXT "ASSESSED VALUE:"
-str_category:   #EV_TEXT "CATEGORY:"
-str_score:      #EV_TEXT "OVERALL SCORE:"
-str_score_change: #EV_TEXT "SINCE LAST YEAR:"
-str_graphs:     #EV_TEXT "GRAPHS..."
+str_question:   #EV_TEXT "Is the mayor doing a good job?"
+str_yes:        #EV_TEXT "Yes:"
+str_no:         #EV_TEXT "No:"
+str_worst:      #EV_TEXT "Worst problems:"
+str_none:       #EV_TEXT "None"
+str_population: #EV_TEXT "Population"
+str_migration:  #EV_TEXT "Net migration"
+str_assessed:   #EV_TEXT "Assessed value"
+str_category:   #EV_TEXT "Category"
+str_score:      #EV_TEXT "Overall score"
+str_score_change: #EV_TEXT "Since last year"
+str_graphs:     #EV_TEXT "Graphs..."
 
-str_p_crime:    #EV_TEXT "CRIME"
-str_p_poll:     #EV_TEXT "POLLUTION"
-str_p_housing:  #EV_TEXT "HOUSING COSTS"
-str_p_taxes:    #EV_TEXT "TAXES"
-str_p_unemp:    #EV_TEXT "UNEMPLOYMENT"
-str_p_traffic:  #EV_TEXT "TRAFFIC"
-str_p_power:    #EV_TEXT "POWER OUTAGES"
+str_p_crime:    #EV_TEXT "Crime"
+str_p_poll:     #EV_TEXT "Pollution"
+str_p_housing:  #EV_TEXT "Housing costs"
+str_p_taxes:    #EV_TEXT "Taxes"
+str_p_unemp:    #EV_TEXT "Unemployment"
+str_p_traffic:  #EV_TEXT "Traffic"
+str_p_power:    #EV_TEXT "Power outages"
 
-str_c_village:  #EV_TEXT "VILLAGE"
-str_c_town:     #EV_TEXT "TOWN"
-str_c_city:     #EV_TEXT "CITY"
-str_c_capital:  #EV_TEXT "CAPITAL"
-str_c_metro:    #EV_TEXT "METROPOLIS"
-str_c_mega:     #EV_TEXT "MEGALOPOLIS"
+str_c_village:  #EV_TEXT "Village"
+str_c_town:     #EV_TEXT "Town"
+str_c_city:     #EV_TEXT "City"
+str_c_capital:  #EV_TEXT "Capital"
+str_c_metro:    #EV_TEXT "Metropolis"
+str_c_mega:     #EV_TEXT "Megalopolis"
         .enc "none"
 
 ev_problem_lo:  .byte <str_p_crime, <str_p_poll, <str_p_housing, <str_p_taxes, <str_p_unemp, <str_p_traffic, <str_p_power
@@ -1235,6 +1168,8 @@ ev_pages:       .byte 0
 ev_num:         .byte 0, 0, 0, 0
 ev_digits:      .fill 7, 0
 ev_seen:        .byte 0
+ev_x:           .byte 0
+ev_prefix:      .byte 0
 ev_i:           .byte 0
 ev_idx:         .byte 0
 ev_len:         .byte 0
