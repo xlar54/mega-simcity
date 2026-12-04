@@ -77,9 +77,13 @@ render_ui:
         sta text_src
         lda #>str_game_title
         sta text_src+1
+        lda #ST_PANEL_NAVY
+        sta text_style
         ldx #2
         ldy #0
         jsr text_print
+        lda #ST_PANEL
+        sta text_style
         jsr funds_render            ; FUNDS: $xxx,xxx at cols 30+, row 0
         jsr clock_render            ; DATE:  Mmm YYYY at cols 20+, row 0
         jsr population_render        ; POP:   icon + 7 digits at cols 30+, row 1

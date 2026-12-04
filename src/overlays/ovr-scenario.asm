@@ -29,6 +29,8 @@ SC_ROW0                 = 3         ; popup-local row of scenario 1 (then +2 ...
 SC_X                    = 4         ; popup-local physical column (thin text)
 SC_VALUE_X              = 13
 SC_LEGEND_ROW           = 15
+SC_COL_LIMIT            = 10        ; scenario line: name | limit | goal columns
+SC_COL_GOAL             = 20
 
 RS_W                    = 26
 RS_H                    = 12
@@ -67,6 +69,8 @@ sc_picker:
         ldx #>str_title
         ldy #STR_TITLE_LEN
         jsr overlay_open
+        lda #1                      ; scenario lines: name navy, limit grey, goal black
+        sta sp_cols
         ldx #0
 -       stx sc_i
         txa
@@ -84,10 +88,17 @@ sc_picker:
         inx
         cpx #SCN_COUNT
         bne -
+        lda #0
+        sta sp_cols
+        lda #ST_PANEL_GREY
+        sta text_style
         ldy #SC_LEGEND_ROW
         lda #<str_legend
         ldx #>str_legend
-        jmp sc_print
+        jsr sc_print
+        lda #ST_PANEL
+        sta text_style
+        rts
 
 ; Rows SC_ROW0, +2, ... -> scenario 1..SCN_COUNT
 sc_body_click:
@@ -162,6 +173,8 @@ sc_result:
         dex
         cpx #SCN_COUNT
         bcs +
+        lda #1
+        sta sp_cols
         lda sc_line_lo,x
         pha
         lda sc_line_hi,x
@@ -169,11 +182,16 @@ sc_result:
         pla
         ldy #3
         jsr sc_print
-+       ; "RESULT" + the measured value
++       lda #0
+        sta sp_cols
+        lda #ST_PANEL_NAVY          ; "Result:" + the measured value
+        sta text_style
         ldy #5
         lda #<str_result
         ldx #>str_result
         jsr sc_print
+        lda #ST_PANEL
+        sta text_style
         jsr sc_value_digits
         ldy #5
         lda #<sc_digits
@@ -182,13 +200,20 @@ sc_result:
         lda scn_result
         cmp #1
         bne +
+        lda #ST_PANEL_GREEN
+        sta text_style
         lda #<str_win_msg
         ldx #>str_win_msg
         bra ++
-+       lda #<str_lose_msg
++       lda #ST_PANEL_RED
+        sta text_style
+        lda #<str_lose_msg
         ldx #>str_lose_msg
 +       ldy #7
-        jmp sc_print
+        jsr sc_print
+        lda #ST_PANEL
+        sta text_style
+        rts
 
 ; scn_value -> sc_digits (no leading zeros, 0-terminated)
 sc_value_digits:
@@ -262,6 +287,21 @@ sc_print_col:
         clc
         adc sp_col
         tax
+        lda sp_cols                 ; column inks for a scenario line
+        beq _sp_put
+        ldx #ST_PANEL_NAVY
+        cpy #SC_COL_LIMIT
+        bcc +
+        ldx #ST_PANEL_GREY
+        cpy #SC_COL_GOAL
+        bcc +
+        ldx #ST_PANEL
++       stx text_style
+        tya
+        clc
+        adc sp_col
+        tax
+_sp_put:
         lda (PTR2),y
         beq +
         ldy sp_row
@@ -269,7 +309,9 @@ sc_print_col:
         ldy sc_k
         iny
         bra -
-+       rts
++       lda #ST_PANEL
+        sta text_style
+        rts
 
 ;---------------------------------------------------------------------------------------
 ; Text and file names (keep the numbers in step with SCN*_ in lowram.asm)
@@ -309,6 +351,7 @@ sc_i:           .byte 0
 sc_k:           .byte 0
 sp_col:         .byte 0
 sp_row:         .byte 0
+sp_cols:        .byte 0           ; 1: sc_print inks by SC_COL_* column
 sp_w:           .word 0
 sc_digits:      .fill 6, 0
 

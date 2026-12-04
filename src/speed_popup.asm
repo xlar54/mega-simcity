@@ -7,9 +7,9 @@
 ; sim_speed and re-stamp the checkmark on the new row -- the popup stays open
 ; so the user can see the selection before dismissing.
 ;
-; Body layout in a default 16x8 popup (popup_l=12, popup_t=8, popup_w=16,
-; popup_h=8). Title row 0 holds "SPEED". OK button is at popup-local rows
-; 5-6. Body rows 2-4 are the three checkbox lines:
+; Body layout in the default 16-wide popup made one row taller (popup_h=9).
+; Rows 0-1 are the title bar, OK is at popup-local rows 6-7, body rows 3-5
+; are the three checkbox lines (shown below as rows 2-4, shifted by one):
 ;
 ;   col:  0  1  2  3  4  5  6  7  8  9 10 11 12 13 14 15
 ;   row2: .  .  []  .  S  L  O  W  .  .  .  .  .  .  .  .
@@ -24,7 +24,7 @@
 ; auto-cleared by overlay_close on the next OK click.
 ;=======================================================================================
 
-SPEED_ROW_TOP_LOCAL     = 2     ; popup-local row of the SLOW checkbox
+SPEED_ROW_TOP_LOCAL     = 3     ; popup-local row of the SLOW checkbox (under the title bar)
 SPEED_CHECKBOX_COL_LOCAL = 2     ; popup-local col of the checkboxes (all 3 rows)
 SPEED_LABEL_X_LOCAL     = SPEED_CHECKBOX_COL_LOCAL * 2 + 3   ; physical column (thin text)
 
@@ -36,6 +36,7 @@ SPEED_LABEL_X_LOCAL     = SPEED_CHECKBOX_COL_LOCAL * 2 + 3   ; physical column (
 ;---------------------------------------------------------------------------------------
 speed_invoke:
         jsr overlay_set_default_geometry
+        inc popup_h                     ; one more row: a gap under the title bar
         ; Register the body-click handler before overlay_open so any frame
         ; that races between open and our render still routes clicks
         ; correctly. overlay_close (on OK) clears the hook for us.
@@ -70,6 +71,8 @@ _srr_loop:
         inc speed_row_idx
         bra _srr_loop
 _srr_done:
+        lda #ST_PANEL
+        sta text_style
         rts
 
 ;---------------------------------------------------------------------------------------
@@ -85,12 +88,16 @@ speed_render_one_row:
         lda sim_speed
         cmp speed_row_idx
         beq _sror_checked
+        lda #ST_PANEL                   ; label: black, navy when picked
+        sta text_style
         lda #<CHECKBOX_EMPTY_CHAR
         sta speed_box_lo
         lda #>CHECKBOX_EMPTY_CHAR
         sta speed_box_hi
         bra _sror_have_box
 _sror_checked:
+        lda #ST_PANEL_NAVY
+        sta text_style
         lda #<CHECKBOX_CHECKED_CHAR
         sta speed_box_lo
         lda #>CHECKBOX_CHECKED_CHAR

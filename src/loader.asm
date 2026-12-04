@@ -236,7 +236,7 @@ EXP_DST        = $F4                        ; 32-bit chip-RAM destination pointe
 WAIT_BLACK_ADDR = ACTOR_SPR_ADDR - 64
 WAIT_BLACK_CODE = WAIT_BLACK_ADDR / 64
         .cerror DBL_CHAR_ADDR + (GRAPH_SWATCH_BASE + 6) * 128 > WAIT_BLACK_ADDR, "doubled chars run into the wait-screen black char"
-WAIT_ROW        = VIEW_ROWS / 2
+WAIT_ROW        = VIEW_ROWS / 2 - 2                ; window rows WAIT_ROW-1 .. WAIT_ROW+4
 WAIT_BOX_W      = 28
 WAIT_BOX_X      = (PHYS_COLS - WAIT_BOX_W) / 2
 
@@ -271,24 +271,55 @@ _bws_col:
         bpl _bws_col
         dey
         bpl _bws_row
-        ; the grey box: three rows of thin blanks, the message in the middle
-        ldy #WAIT_ROW - 1
-_bws_brow:
+        ; A small window: a navy title strip (2 rows), a grey row with the
+        ; message, the bevelled bottom edge -- the game's popup chrome. Text
+        ; is black on grey: main's set_screen_mode clears colour RAM (ink 0)
+        ; before this screen is replaced, so no other ink would survive.
         ldx #WAIT_BOX_X
--       lda #$A0
+_bws_cell:
+        ldy #0                               ; Y = 0 left edge, 1 middle, 2 right
+        cpx #WAIT_BOX_X
+        beq +
+        iny
+        cpx #WAIT_BOX_X + WAIT_BOX_W - 1
+        bne +
+        iny
++       sty bws_edge
+        lda #TXS_TOP << 4
+        sta text_style
+        lda bws_side,y
+        ldy #WAIT_ROW - 1
+        jsr text_put
+        lda #TXS_BOT << 4
+        sta text_style
+        ldy bws_edge
+        lda bws_side,y
+        ldy #WAIT_ROW
+        jsr text_put
+        lda #ST_PANEL
+        sta text_style
+        ldy #WAIT_ROW + 1                    ; three grey rows
+-       phy
+        ldy bws_edge
+        lda bws_side,y
+        ply
+        jsr text_put
+        iny
+        cpy #WAIT_ROW + 4
+        bne -
+        ldy bws_edge
+        lda bws_bottom,y
+        ldy #WAIT_ROW + 4
         jsr text_put
         inx
         cpx #WAIT_BOX_X + WAIT_BOX_W
-        bne -
-        iny
-        cpy #WAIT_ROW + 2
-        bne _bws_brow
+        bne _bws_cell
         lda #<str_wait
         sta text_src
         lda #>str_wait
         sta text_src+1
         ldx #(PHYS_COLS - STR_WAIT_LEN) / 2
-        ldy #WAIT_ROW
+        ldy #WAIT_ROW + 2
         jsr text_print
         ldz #0                               ; Z = 0, as the rest of the loader expects
         rts
@@ -300,6 +331,9 @@ str_wait:
 STR_WAIT_LEN = * - str_wait
         .byte 0
         .enc "none"
+bws_side:       .byte $80 | TG_LCAP, $A0, $80 | TG_RCAP
+bws_bottom:     .byte $80 | TG_FRAME_BL, $80 | TG_FRAME_B, $80 | TG_FRAME_BR
+bws_edge:       .byte 0
 
 boot_expand_chars:
         sei

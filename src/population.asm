@@ -2185,10 +2185,15 @@ population_render:
         sta tn_src
         lda #>pop_digits
         sta tn_src+1
+        lda #ST_PANEL_NAVY
+        sta text_style
         lda #$A0                    ; no prefix
         ldx #POP_X
         ldy #POP_ROW
-        jmp text_num7
+        jsr text_num7
+        lda #ST_PANEL
+        sta text_style
+        rts
 
 ;---------------------------------------------------------------------------------------
 ; Internal: convert `population` (24-bit) to pop_digits[0..6] (millions..units).

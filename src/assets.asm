@@ -405,7 +405,6 @@ tiles_load:
         jsr tiles_dma_city_from_attic
         jsr tiles_load_cursor
         jsr tiles_load_top_buttons
-        jsr tiles_load_button_ok
         jsr tiles_load_pop_icon
         rts
 
@@ -508,8 +507,6 @@ tiles_load_top_buttons:
         #STAMP_CHAR DISK_INSET_CHAR_BASE+1, fcm_folder_tr_sel
         #STAMP_CHAR DISK_INSET_CHAR_BASE+2, fcm_folder_bl_sel
         #STAMP_CHAR DISK_INSET_CHAR_BASE+3, fcm_folder_br_sel
-        ; --- Divider line used by the disk overlay for menu button borders ---
-        #STAMP_CHAR DISK_LINE_CHAR, fcm_disk_line
 
         ; --- SPEED button (single icon: idle only; never latches selected) ---
         #STAMP_CHAR SPEED_CHAR_BASE,   fcm_speed_tl
@@ -723,19 +720,6 @@ fcm_folder_br_sel:
         .byte $00,$00,$00,$00,$00,$00,$0C,$0F
         .byte $0C,$0C,$0C,$0C,$0C,$0C,$0C,$0F
         .byte $0F,$0F,$0F,$0F,$0F,$0F,$0F,$0F
-
-; --- DISK_LINE: panel-bg with a 1-pixel black horizontal line through the
-; middle (row 3). Stamped across a popup row by the disk overlay to draw
-; menu-button divider lines.
-fcm_disk_line:
-        .byte $0C,$0C,$0C,$0C,$0C,$0C,$0C,$0C
-        .byte $0C,$0C,$0C,$0C,$0C,$0C,$0C,$0C
-        .byte $0C,$0C,$0C,$0C,$0C,$0C,$0C,$0C
-        .byte $00,$00,$00,$00,$00,$00,$00,$00
-        .byte $0C,$0C,$0C,$0C,$0C,$0C,$0C,$0C
-        .byte $0C,$0C,$0C,$0C,$0C,$0C,$0C,$0C
-        .byte $0C,$0C,$0C,$0C,$0C,$0C,$0C,$0C
-        .byte $0C,$0C,$0C,$0C,$0C,$0C,$0C,$0C
 
 ; --- SPEED button icon: round clock with a blue ($08) bezel, white ($0F)
 ; face, and black ($00) hands -- short hour hand pointing to 12 and longer
@@ -1017,120 +1001,6 @@ ui_load:
 .for i = 0, i < UI_BTN_COUNT, i = i + 1
         #UI_TILE_DMA (UI_BTN_BASE + i * 4), UI_BTN_TILE_SIZE, UI_BTN_OFF_BASE + i * UI_BTN_TILE_SIZE
 .next
-        rts
-
-;---------------------------------------------------------------------------------------
-; Popup OK button: a 4x2 cell (32x16 px) raised button with the camel-case "Ok"
-; label baked in. The eight char-id constants (BTN_OK_*_CHAR) and the rationale
-; for the scattered slot choices live in shared/ui_tile_layout.asm next to the
-; other char allocations, so any new range that bumps into them gets caught by
-; the .cerror guards there.
-;
-; Border style mirrors the inspect icon's raised look: white ($0F) on the top
-; row + left column, black ($00) on the bottom row + right column, light grey
-; ($0C) interior. Letters are black on grey, split vertically across the two
-; rows so a 12px-tall 'O' / 'k' fits in the 14px-tall interior.
-;---------------------------------------------------------------------------------------
-
-fcm_btn_ok_tl:
-        ; row 0 white top, col 0 white below, rest grey
-        .byte $0F,$0F,$0F,$0F,$0F,$0F,$0F,$0F
-        .byte $0F,$0C,$0C,$0C,$0C,$0C,$0C,$0C
-        .byte $0F,$0C,$0C,$0C,$0C,$0C,$0C,$0C
-        .byte $0F,$0C,$0C,$0C,$0C,$0C,$0C,$0C
-        .byte $0F,$0C,$0C,$0C,$0C,$0C,$0C,$0C
-        .byte $0F,$0C,$0C,$0C,$0C,$0C,$0C,$0C
-        .byte $0F,$0C,$0C,$0C,$0C,$0C,$0C,$0C
-        .byte $0F,$0C,$0C,$0C,$0C,$0C,$0C,$0C
-
-fcm_btn_ok_tr:
-        ; row 0 white top, col 7 black below, rest grey
-        .byte $0F,$0F,$0F,$0F,$0F,$0F,$0F,$0F
-        .byte $0C,$0C,$0C,$0C,$0C,$0C,$0C,$00
-        .byte $0C,$0C,$0C,$0C,$0C,$0C,$0C,$00
-        .byte $0C,$0C,$0C,$0C,$0C,$0C,$0C,$00
-        .byte $0C,$0C,$0C,$0C,$0C,$0C,$0C,$00
-        .byte $0C,$0C,$0C,$0C,$0C,$0C,$0C,$00
-        .byte $0C,$0C,$0C,$0C,$0C,$0C,$0C,$00
-        .byte $0C,$0C,$0C,$0C,$0C,$0C,$0C,$00
-
-fcm_btn_ok_bl:
-        ; col 0 white above, row 7 black bottom, rest grey
-        .byte $0F,$0C,$0C,$0C,$0C,$0C,$0C,$0C
-        .byte $0F,$0C,$0C,$0C,$0C,$0C,$0C,$0C
-        .byte $0F,$0C,$0C,$0C,$0C,$0C,$0C,$0C
-        .byte $0F,$0C,$0C,$0C,$0C,$0C,$0C,$0C
-        .byte $0F,$0C,$0C,$0C,$0C,$0C,$0C,$0C
-        .byte $0F,$0C,$0C,$0C,$0C,$0C,$0C,$0C
-        .byte $0F,$0C,$0C,$0C,$0C,$0C,$0C,$0C
-        .byte $00,$00,$00,$00,$00,$00,$00,$00
-
-fcm_btn_ok_br:
-        ; col 7 black above, row 7 black bottom, rest grey
-        .byte $0C,$0C,$0C,$0C,$0C,$0C,$0C,$00
-        .byte $0C,$0C,$0C,$0C,$0C,$0C,$0C,$00
-        .byte $0C,$0C,$0C,$0C,$0C,$0C,$0C,$00
-        .byte $0C,$0C,$0C,$0C,$0C,$0C,$0C,$00
-        .byte $0C,$0C,$0C,$0C,$0C,$0C,$0C,$00
-        .byte $0C,$0C,$0C,$0C,$0C,$0C,$0C,$00
-        .byte $0C,$0C,$0C,$0C,$0C,$0C,$0C,$00
-        .byte $00,$00,$00,$00,$00,$00,$00,$00
-
-; Top half of 'O' (5x3 of the 5x6 letter, lower 3 rows go into BO). White top
-; border row stays; letter occupies char rows 5..7 in cols 1..5.
-fcm_btn_ok_top_o:
-        .byte $0F,$0F,$0F,$0F,$0F,$0F,$0F,$0F   ; row 0: white top
-        .byte $0C,$0C,$0C,$0C,$0C,$0C,$0C,$0C   ; rows 1..4: grey padding
-        .byte $0C,$0C,$0C,$0C,$0C,$0C,$0C,$0C
-        .byte $0C,$0C,$0C,$0C,$0C,$0C,$0C,$0C
-        .byte $0C,$0C,$0C,$0C,$0C,$0C,$0C,$0C
-        .byte $0C,$0C,$00,$00,$00,$0C,$0C,$0C   ; row 5: .XXX.  (top of O)
-        .byte $0C,$00,$0C,$0C,$0C,$00,$0C,$0C   ; row 6: X...X
-        .byte $0C,$00,$0C,$0C,$0C,$00,$0C,$0C   ; row 7: X...X
-
-; Top half of 'k' (lowercase). Plain stem in cols 1, kick coming together.
-fcm_btn_ok_top_k:
-        .byte $0F,$0F,$0F,$0F,$0F,$0F,$0F,$0F   ; row 0: white top
-        .byte $0C,$0C,$0C,$0C,$0C,$0C,$0C,$0C   ; rows 1..3: grey padding
-        .byte $0C,$0C,$0C,$0C,$0C,$0C,$0C,$0C
-        .byte $0C,$0C,$0C,$0C,$0C,$0C,$0C,$0C
-        .byte $0C,$00,$0C,$0C,$0C,$0C,$0C,$0C   ; row 4: stem starts (X.....)
-        .byte $0C,$00,$0C,$0C,$0C,$0C,$0C,$0C   ; row 5: stem
-        .byte $0C,$00,$0C,$0C,$00,$0C,$0C,$0C   ; row 6: X..X..  (kick branches)
-        .byte $0C,$00,$0C,$00,$0C,$0C,$0C,$0C   ; row 7: X.X...
-
-; Bottom half of 'O': rows 0..2 are the rest of the O, then padding, then the
-; black bottom border at row 7.
-fcm_btn_ok_bot_o:
-        .byte $0C,$00,$0C,$0C,$0C,$00,$0C,$0C   ; row 0: X...X
-        .byte $0C,$00,$0C,$0C,$0C,$00,$0C,$0C   ; row 1: X...X
-        .byte $0C,$0C,$00,$00,$00,$0C,$0C,$0C   ; row 2: .XXX.
-        .byte $0C,$0C,$0C,$0C,$0C,$0C,$0C,$0C   ; rows 3..6: grey padding
-        .byte $0C,$0C,$0C,$0C,$0C,$0C,$0C,$0C
-        .byte $0C,$0C,$0C,$0C,$0C,$0C,$0C,$0C
-        .byte $0C,$0C,$0C,$0C,$0C,$0C,$0C,$0C
-        .byte $00,$00,$00,$00,$00,$00,$00,$00   ; row 7: black bottom
-
-; Bottom half of 'k': kick spread out from the stem, returning to the stem.
-fcm_btn_ok_bot_k:
-        .byte $0C,$00,$00,$0C,$0C,$0C,$0C,$0C   ; row 0: XX....  (return to stem)
-        .byte $0C,$00,$0C,$00,$0C,$0C,$0C,$0C   ; row 1: X.X...
-        .byte $0C,$00,$0C,$0C,$00,$0C,$0C,$0C   ; row 2: X..X..  (lower kick)
-        .byte $0C,$0C,$0C,$0C,$0C,$0C,$0C,$0C   ; rows 3..6: grey padding
-        .byte $0C,$0C,$0C,$0C,$0C,$0C,$0C,$0C
-        .byte $0C,$0C,$0C,$0C,$0C,$0C,$0C,$0C
-        .byte $0C,$0C,$0C,$0C,$0C,$0C,$0C,$0C
-        .byte $00,$00,$00,$00,$00,$00,$00,$00   ; row 7: black bottom
-
-tiles_load_button_ok:
-        #STAMP_CHAR BTN_OK_TL_CHAR, fcm_btn_ok_tl
-        #STAMP_CHAR BTN_OK_TR_CHAR, fcm_btn_ok_tr
-        #STAMP_CHAR BTN_OK_BL_CHAR, fcm_btn_ok_bl
-        #STAMP_CHAR BTN_OK_BR_CHAR, fcm_btn_ok_br
-        #STAMP_CHAR BTN_OK_TO_CHAR, fcm_btn_ok_top_o
-        #STAMP_CHAR BTN_OK_TK_CHAR, fcm_btn_ok_top_k
-        #STAMP_CHAR BTN_OK_BO_CHAR, fcm_btn_ok_bot_o
-        #STAMP_CHAR BTN_OK_BK_CHAR, fcm_btn_ok_bot_k
         rts
 
 ;---------------------------------------------------------------------------------------

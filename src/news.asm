@@ -266,6 +266,8 @@ news_update:
 ; Draw the current message in thin text, padded with blanks.
 news_render:
         ldx news_msg
+        lda news_ink,x              ; ink by kind of message
+        sta text_style
         lda news_text_lo,x
         sta _nr_get+1
         lda news_text_hi,x
@@ -285,7 +287,24 @@ _nr_get:
         inx
         cpx #NEWS_X + NEWS_W
         bne _nr_get
+        lda #ST_PANEL
+        sta text_style
         rts
+
+; Ink per message: green = all well, navy = advice, amber = a problem, red =
+; a disaster in progress.
+news_ink:
+        .byte ST_PANEL_GREEN                                        ; welcome
+        .byte ST_PANEL_AMBER, ST_PANEL_AMBER                        ; power, road
+        .byte ST_PANEL_NAVY, ST_PANEL_NAVY, ST_PANEL_NAVY           ; R, C, I demand
+        .byte ST_PANEL_AMBER, ST_PANEL_AMBER, ST_PANEL_AMBER        ; tax, crime, pollution
+        .byte ST_PANEL_RED                                          ; funds low
+        .byte ST_PANEL_GREEN                                        ; ok
+        .byte ST_PANEL_NAVY, ST_PANEL_NAVY, ST_PANEL_NAVY           ; stadium, seaport, airport
+        .byte ST_PANEL_RED, ST_PANEL_RED, ST_PANEL_RED, ST_PANEL_RED ; fire, flood, tornado, monster
+        .byte ST_PANEL_RED, ST_PANEL_AMBER, ST_PANEL_RED, ST_PANEL_RED ; quake, road wear, riot, meltdown
+        .byte ST_PANEL_AMBER                                        ; plant shut down
+        .cerror * - news_ink != NEWS_PLANT + 1, "news_ink does not match the NEWS_* list"
 
 ;---------------------------------------------------------------------------------------
 ; State

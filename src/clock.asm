@@ -213,6 +213,8 @@ _cu_done:
 ;---------------------------------------------------------------------------------------
 
 clock_render:
+        lda #ST_PANEL               ; (popups change text_style)
+        sta text_style
         jsr year_to_digits          ; (clobbers X: done before the drawing)
         lda sim_month               ; "Jan": month_names + (month - 1) * 4
         asl

@@ -15,12 +15,12 @@
         * = OVR_WINDOW_ADDR
 
 DISASTER_POPUP_W        = 16
-DISASTER_POPUP_H        = 13
+DISASTER_POPUP_H        = 14
 DISASTER_POPUP_L        = (VIEW_COLS - DISASTER_POPUP_W) / 2
 DISASTER_POPUP_T        = (VIEW_ROWS - DISASTER_POPUP_H) / 2
 DISASTER_ROW_COUNT      = 8         ; 7 disasters + the RANDOM toggle
 DISASTER_PICK_COUNT     = 7
-DISASTER_ROW_TOP_LOCAL  = 2
+DISASTER_ROW_TOP_LOCAL  = 3
 DISASTER_CHECKBOX_COL_LOCAL = 2
 DISASTER_LABEL_X_LOCAL  = DISASTER_CHECKBOX_COL_LOCAL * 2 + 3   ; physical column (thin text)
 
@@ -72,6 +72,8 @@ _drr_loop:
         inc disaster_row_idx
         bra _drr_loop
 _drr_done:
+        lda #ST_PANEL
+        sta text_style
         rts
 
 disaster_render_one_row:
@@ -88,17 +90,27 @@ disaster_render_one_row:
 +       cmp disaster_option_id
         beq _dror_checked
 _dror_empty:
+        lda #ST_PANEL               ; label ink: black, red when picked
+        sta text_style
         lda #<CHECKBOX_EMPTY_CHAR
         sta disaster_box_lo
         lda #>CHECKBOX_EMPTY_CHAR
         sta disaster_box_hi
         bra _dror_have_box
 _dror_checked:
+        lda #ST_PANEL_RED
+        sta text_style
         lda #<CHECKBOX_CHECKED_CHAR
         sta disaster_box_lo
         lda #>CHECKBOX_CHECKED_CHAR
         sta disaster_box_hi
 _dror_have_box:
+        lda disaster_row_idx        ; the random toggle: navy
+        cmp #DISASTER_PICK_COUNT
+        bne +
+        lda #ST_PANEL_NAVY
+        sta text_style
++
         clc
         lda popup_t
         adc #DISASTER_ROW_TOP_LOCAL

@@ -68,7 +68,6 @@ METER_C_BG              = $0C       ; rail panel grey
 METER_C_DARK            = $0B
 METER_C_LIGHT           = $0F
 METER_C_FACE            = $0F       ; white meter face
-METER_C_TEXT            = $00
 METER_PHYS              = DBL_CHAR_ADDR + DEMAND_METER_CHAR_BASE * 128   ; 640-mode doubled chars
         .cerror METER_ROW + METER_ROWS > VIEW_ROWS, "demand meter runs off the bottom of the screen"
 
@@ -699,11 +698,12 @@ _dpx_light:
         lda #METER_C_LIGHT
         rts
 _dpx_text:
-        lda #METER_C_TEXT
+        lda dm_lbl_c,x              ; X = the letter's bar
         rts
 
 dm_bar_x:       .byte 4, 13, 22                 ; left edge of the R, C, I bars
 dm_bar_c:       .byte $07, $08, $0A             ; residential green, commercial blue, power yellow
+dm_lbl_c:       .byte INK_GREEN, PAL_NAVY, INK_AMBER   ; R / C / I letters: deeper bar colours
 dm_glyph_off:   .byte 0, 7, 14
 dm_bit:         .byte $10, $08, $04, $02, $01
 dm_glyphs:      ; 5x7, bit 4 = leftmost column

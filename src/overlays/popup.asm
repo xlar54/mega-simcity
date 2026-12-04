@@ -323,8 +323,8 @@ overlay_groove:
 ;   ub_src / ub_len = the label (text_put bytes: $80 | glyph or UI_TEXT_* ids),
 ;   centred; ub_ink = its ink (INK_*).
 ; The top row uses TXS_TOP, the bottom row TXS_BOT: each label glyph is split
-; across the two so it sits centred in the 16 px bar. Leaves text_style set to
-; the bottom half's.
+; across the two so it sits centred in the 16 px bar. Leaves text_style =
+; ST_PANEL.
 ;---------------------------------------------------------------------------------------
 ui_bar:
         sta ub_w
@@ -374,6 +374,8 @@ _ub_put:
         inx
         cpx ub_w
         bne _ub_cell
+        lda #ST_PANEL
+        sta text_style
         rts
 ub_get:
         lda $FFFF,y

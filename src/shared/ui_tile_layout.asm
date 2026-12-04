@@ -89,10 +89,8 @@ INSPECT_INSET_CHAR_BASE = INSPECT_CHAR_BASE + 4     ; pointer icon, selected (4 
 ; folder icon. Clicking it opens the disk-options overlay (ovr-disk).
 DISK_CHAR_BASE          = INSPECT_INSET_CHAR_BASE + 4  ; folder icon, idle
 DISK_INSET_CHAR_BASE    = DISK_CHAR_BASE + 4        ; folder icon, selected
-; Single divider-line glyph used by the disk overlay to draw borders above /
-; below the menu buttons. Light-grey ($0C) panel background with a 1-pixel
-; black ($00) line through the middle, so stamping it across the popup
-; width makes a clean horizontal rule.
+; Free slot (was the disk overlay's divider-line glyph; the disk menu now uses
+; thin-text ui_bar buttons). Kept so the ranges after it keep their numbers.
 DISK_LINE_CHAR          = DISK_INSET_CHAR_BASE + 4
 
 ; Tree autotile chars. 16 bitmaps, one per 4-neighbor mask. cell_to_char in
@@ -126,6 +124,9 @@ POWER_BRIDGE_CHAR_BASE  = WATER_SHORE_CHAR_BASE + WATER_SHORE_CELL_COUNT
 ;   BK                 -- continues the linear chain from POWER_BRIDGE_CHAR_BASE,
 ;                         so any new range below starts at BTN_OK_BK_CHAR + 1
 ;                         rather than colliding with this entry.
+; NOTE: nothing stamps these any more -- the OK button is a thin-text navy
+; ui_bar (overlays/popup.asm). The slots stay reserved (free for reuse) so
+; BTN_OK_BK_CHAR keeps anchoring RAIL_CHAR_BASE and the ranges after it.
 BTN_OK_TL_CHAR          = 23
 BTN_OK_TR_CHAR          = 27
 BTN_OK_BL_CHAR          = 59

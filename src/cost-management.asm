@@ -34,6 +34,7 @@ FUNDS_INITIAL   = 20000
 ; at physical column 77 (text_num7, fcm_core.asm).
 FUNDS_ROW       = 0
 FUNDS_X         = 68
+FUNDS_LOW_INK   = 1000          ; the readout turns red below this
 
 ;---------------------------------------------------------------------------------------
 ; Public API
@@ -163,10 +164,24 @@ funds_render:
         sta tn_src
         lda #>fd_digits
         sta tn_src+1
+        ldx #ST_PANEL_GREEN         ; green, red below FUNDS_LOW_INK
+        lda funds+3
+        ora funds+2
+        bne +
+        lda funds
+        cmp #<FUNDS_LOW_INK
+        lda funds+1
+        sbc #>FUNDS_LOW_INK
+        bcs +
+        ldx #ST_PANEL_RED
++       stx text_style
         lda #$A4                    ; thin '$'
         ldx #FUNDS_X
         ldy #FUNDS_ROW
-        jmp text_num7
+        jsr text_num7
+        lda #ST_PANEL
+        sta text_style
+        rts
 
 ; --- state ---
 funds:                          ; current funds, 32-bit

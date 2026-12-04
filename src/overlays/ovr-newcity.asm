@@ -23,11 +23,12 @@
         * = OVR_WINDOW_ADDR
 
 NC_W                    = 16
-NC_H                    = 13
+NC_H                    = 15
 NC_L                    = (VIEW_COLS - NC_W) / 2
 NC_T                    = (VIEW_ROWS - NC_H) / 2
-NC_ROW0                 = 2         ; popup-local row of EASY (then +2, +4; +6 SCENARIO)
-NC_X                    = 4         ; popup-local physical column (thin text)
+NC_ROW0                 = 3         ; popup-local row of EASY (then +2, +4; +6 SCENARIO)
+NC_BTN_COL              = 2         ; the choice buttons: popup-local logical column,
+NC_BTN_W                = 12        ; width in logical cells (2 rows tall)
 
         .include "../shared/thin_enc.asm"
         .enc "thin"
@@ -53,38 +54,34 @@ newcity_main:
         ldx #>str_title
         ldy #STR_TITLE_LEN
         jsr overlay_open
-        ldx #0
+        ldx #0                      ; four navy choice buttons
 -       stx nc_i
         lda nc_text_lo,x
-        sta PTR2
+        sta ub_src
         lda nc_text_hi,x
-        sta PTR2+1
+        sta ub_src+1
+        lda nc_text_len,x
+        sta ub_len
+        lda nc_text_ink,x
+        sta ub_ink
         txa
         asl
         clc
         adc #NC_ROW0
         adc popup_t
-        sta nc_row
-        ldy #0
--       sty nc_k
+        tay
         lda popup_l
+        clc
+        adc #NC_BTN_COL
         asl
-        adc #NC_X                   ; (carry clear: popup_l < 128)
-        adc nc_k
         tax
-        lda (PTR2),y
-        beq +
-        ldy nc_row
-        jsr text_put
-        ldy nc_k
-        iny
-        bra -
-+       ldx nc_i
+        lda #NC_BTN_W * 2
+        jsr ui_bar
+        ldx nc_i
         inx
         cpx #4
-        bne --
+        bne -
         rts
-
 nc_cancel:
         jsr audio_click
         jmp overlay_close
@@ -100,8 +97,21 @@ nc_body_click:
         sec
         sbc #NC_ROW0
         bcc _nbc_done
+        lsr                         ; button = (row - NC_ROW0) / 2
+        sta nc_i
+        lda mouse_x+1
+        bne _nbc_done
+        lda mouse_x
         lsr
-        bcs _nbc_done           ; the blank rows between the choices
+        lsr
+        lsr
+        sec
+        sbc popup_l
+        sec
+        sbc #NC_BTN_COL
+        cmp #NC_BTN_W
+        bcs _nbc_done
+        lda nc_i
         cmp #3
         beq _nbc_scen
         bcs _nbc_done
@@ -167,16 +177,17 @@ nc_funds_bank:  .byte `40000, `20000, `10000
 
 str_title:      .text "New City"
 STR_TITLE_LEN = * - str_title
-str_easy:       .text "Easy        $40,000", 0
-str_medium:     .text "Medium      $20,000", 0
-str_hard:       .text "Hard        $10,000", 0
-str_scen:       .text "Scenarios...", 0
-        .cerror NC_X + len("Easy        $40,000") > (NC_W - 1) * 2, "new-city text too wide"
+str_easy:       .text "Easy       $40,000"
+str_medium:     .text "Medium     $20,000"
+str_hard:       .text "Hard       $10,000"
+str_scen:       .text "Scenarios..."
+str_end:
+        .cerror len("Easy       $40,000") > NC_BTN_W * 2 - 2, "new-city label too wide"
+        .cerror NC_BTN_COL + NC_BTN_W > NC_W - 1, "new-city buttons do not fit"
 nc_text_lo:     .byte <str_easy, <str_medium, <str_hard, <str_scen
 nc_text_hi:     .byte >str_easy, >str_medium, >str_hard, >str_scen
-
+nc_text_len:    .byte str_medium - str_easy, str_hard - str_medium, str_scen - str_hard, str_end - str_scen
+nc_text_ink:    .byte INK_WHITE, INK_WHITE, INK_WHITE, INK_GOLD
 nc_i:           .byte 0
-nc_k:           .byte 0
-nc_row:         .byte 0
 
         .cerror * > OVR_WINDOW_ADDR + OVR_WINDOW_SIZE, "ovr-newcity overflows the overlay window"

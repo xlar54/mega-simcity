@@ -154,12 +154,15 @@ _idr_row:
         adc #INS_ROW0
         adc popup_t
         sta ins_row
-        ; label
+        ; label (navy), level word (black), number (grey)
+        lda #ST_PANEL_NAVY
+        sta text_style
         lda ins_lab_lo,x
         ldy ins_lab_hi,x
         ldx #INS_LABEL_COL
         jsr ins_str
-        ; level word
+        lda #ST_PANEL
+        sta text_style
         ldx ins_i
         lda ins_val,x
         cpx #3
@@ -190,6 +193,8 @@ _idr_direct:
         ldx ins_i
         cpx #3
         bcs _idr_next
+        lda #ST_PANEL_GREY
+        sta text_style
         lda ins_val,x
         jsr ins_num
 _idr_next:
@@ -197,6 +202,8 @@ _idr_next:
         inx
         cpx #INS_ROWS
         bne _idr_row
+        lda #ST_PANEL
+        sta text_style
         rts
 
 ; Draw 0-terminated thin string A/Y at popup-local physical column X, row
