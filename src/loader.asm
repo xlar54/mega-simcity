@@ -74,7 +74,7 @@ loader_entry:
         jsr boot_load_ovr_disaster           ; -> ATTIC_OVR_DISASTER_*
         jsr boot_load_ovr_eval               ; -> ATTIC_OVR_EVAL_*
         jsr boot_load_ovr_sim                ; -> ATTIC_OVR_SIM_* + ATTIC_OVR_MMAP_*
-        jsr boot_load_ovr_stage4             ; -> ovr-sim2 / ovr-graph / ovr-newcity
+        jsr boot_load_ovr_stage4             ; -> ovr-sim2 / -graph / -newcity / -scenario / -loaddlg
 
         ; --- Stage 2: char RAM ---------------------------------------------------------
         ; Display mode stays at the C65 BASIC default (text). Palette writes

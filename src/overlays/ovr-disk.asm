@@ -5,9 +5,8 @@
 ; the player through a small state machine:
 ;
 ;   STATE_MENU            -- "Disk Options" panel: Load / Save / New City /
-;                            Cancel (New City closes and asks the main loop
-;                            for ovr-newcity via ui_request)
-;   STATE_LOAD_FILENAME   -- "Load City" panel, filename input + OK/Cancel
+;                            Cancel (Load and New City close and ask the main
+;                            loop for ovr-loaddlg / ovr-newcity via ui_request)
 ;   STATE_SAVE_FILENAME   -- "Save City" panel, filename input (prefilled from
 ;                            current_city_filename) + OK/Cancel
 ;   STATE_SAVE_CONFIRM    -- "File exists. Replace?" + OK/Cancel
@@ -21,8 +20,13 @@
 ;                                 +-> RESULT(saved) -> close
 ;
 ; Load flow:
-;   menu Load -> LOAD_FILENAME -> [open + read map] -> RESULT(loaded/error)
-;                                                  -> close
+;   menu Load -> close, ovr-loaddlg lists the *.SIM files -> its Load asks for
+;   a DAL_PLAYER auto-load (odv_auto_load) -> [open + read] -> RESULT(loaded /
+;   error) -> close
+;
+; Player cities are SEQ files "<NAME>.SIM": odv_copy_filename appends ".SIM"
+; to the typed / listed NAME (max ODV_FILENAME_MAX = 12, so 16 with the
+; suffix, the CBM limit). Scenario loads (DAL_SCENARIO) use the exact name.
 ;
 ; Save / load file format (version = v7; v4..v6 files still load):
 ;   16  header (magic "MEGASIM\0" + version + industrial tax rate (v5+) +
@@ -95,7 +99,7 @@ LOAD_ARRAY .macro arr, len
 
 ; State machine codes (stored in odv_state).
 STATE_MENU          = 0
-STATE_LOAD_FILENAME = 1
+                                ; 1 was the typed-name Load (now ovr-loaddlg)
 STATE_SAVE_FILENAME = 2
 STATE_SAVE_CONFIRM  = 3
 STATE_RESULT        = 4
@@ -178,8 +182,6 @@ odv_enter_state:
         lda odv_state
         cmp #STATE_MENU
         beq odv_menu_enter
-        cmp #STATE_LOAD_FILENAME
-        beq odv_load_fn_enter
         cmp #STATE_SAVE_FILENAME
         beq odv_save_fn_enter
         cmp #STATE_SAVE_CONFIRM
@@ -248,16 +250,8 @@ odv_menu_enter:
         rts
 
 ;---------------------------------------------------------------------------------------
-; LOAD_FILENAME / SAVE_FILENAME state: shared layout.
+; SAVE_FILENAME state.
 ;---------------------------------------------------------------------------------------
-odv_load_fn_enter:
-        lda #0
-        sta odv_filename_len             ; load starts blank
-        lda #<odv_title_load
-        ldx #>odv_title_load
-        ldy #odv_title_load_len
-        jmp odv_fn_open_panel
-
 odv_save_fn_enter:
         ; Pre-populate from current_city_filename if non-empty.
         lda current_city_filename_len
@@ -401,8 +395,6 @@ odv_dispatch_input:
         lda odv_state
         cmp #STATE_MENU
         beq odv_menu_input
-        cmp #STATE_LOAD_FILENAME
-        beq odv_fn_input
         cmp #STATE_SAVE_FILENAME
         beq odv_fn_input
         cmp #STATE_SAVE_CONFIRM
@@ -435,12 +427,9 @@ odv_menu_input:
 _odv_mi_done:
         rts
 _odv_mi_load:
-        jsr audio_click
-        lda #STATE_LOAD_FILENAME
-        sta odv_state
-        lda #1
-        sta odv_state_changed
-        rts
+        lda #UI_REQ_LOADDLG               ; lowram sim_tick_hook opens the list
+        sta ui_request
+        bra _odv_mi_cancel
 _odv_mi_save:
         jsr audio_click
         lda #STATE_SAVE_FILENAME
@@ -454,12 +443,18 @@ _odv_mi_cancel:
         sta odv_exit_flag
         rts
 
-; Scenario start (ovr-scenario set current_city_filename + scn_pending and
-; asked for this load). Carry set = loaded (no popup); clear = error state set.
+; Load current_city_filename with no menu. disk_auto_load = DAL_SCENARIO
+; (ovr-scenario also set scn_pending): the exact name; carry set = loaded (no
+; popup). DAL_PLAYER (ovr-loaddlg): NAME.SIM, keeps the name for the next save.
+; Carry clear = RESULT state set ("Loaded" for a player city, or the error).
 odv_auto_load:
+        ldx disk_auto_load
         lda #0
         sta disk_auto_load
-        ldx current_city_filename_len
+        cpx #DAL_PLAYER
+        beq +
+        sta odv_ext                       ; scenario files have no .SIM suffix
++       ldx current_city_filename_len
         stx odv_filename_len
         beq _odv_al_fail
         dex
@@ -469,14 +464,19 @@ odv_auto_load:
         bpl -
         jsr odv_do_load
         bne _odv_al_fail
-        lda #0                            ; a scenario file is not "your" city:
-        sta current_city_filename_len     ; SAVE asks for a new name
-        sec
+        lda odv_ext
+        bne _odv_al_player
+        sta current_city_filename_len     ; a scenario file is not "your" city:
+        sec                               ; SAVE asks for a new name
         rts
+_odv_al_player:
+        lda #RESULT_LOADED
+        bra _odv_al_result
 _odv_al_fail:
         lda #0
         sta scn_pending
         lda #RESULT_LOAD_ERROR
+_odv_al_result:
         sta odv_result_msg
         lda #RESULT_KIND_LOAD
         sta odv_result_kind
@@ -486,7 +486,7 @@ _odv_al_fail:
         rts
 
 ;---------------------------------------------------------------------------------------
-; FILENAME input (LOAD or SAVE): keyboard for filename edit, click OK/Cancel.
+; FILENAME input (SAVE): keyboard for filename edit, click OK/Cancel.
 ;---------------------------------------------------------------------------------------
 odv_fn_input:
         ; Keyboard
@@ -544,11 +544,7 @@ _odv_fi_ok:
         jsr audio_click
         lda odv_filename_len
         beq _odv_fi_done                  ; empty -> ignore
-        ; Different action per state.
-        lda odv_state
-        cmp #STATE_LOAD_FILENAME
-        beq _odv_fi_do_load
-        ; SAVE: check for existing file first.
+        ; Check for an existing file first.
         jsr odv_check_file_exists
         bcs _odv_fi_save_exists
         ; Doesn't exist -> save immediately.
@@ -556,32 +552,6 @@ _odv_fi_ok:
         bra _odv_fi_finish_save
 _odv_fi_save_exists:
         lda #STATE_SAVE_CONFIRM
-        sta odv_state
-        lda #1
-        sta odv_state_changed
-        rts
-_odv_fi_do_load:
-        jsr odv_do_load
-        ; Result code in A: 0 = success, non-zero = error.
-        sta odv_load_result
-        beq _odv_fi_load_ok
-        lda #RESULT_LOAD_ERROR
-        sta odv_result_msg
-        lda #RESULT_KIND_LOAD
-        sta odv_result_kind
-        lda #STATE_RESULT
-        sta odv_state
-        lda #1
-        sta odv_state_changed
-        rts
-_odv_fi_load_ok:
-        ; Remember filename for the next save.
-        jsr odv_store_current_filename
-        lda #RESULT_LOADED
-        sta odv_result_msg
-        lda #RESULT_KIND_LOAD
-        sta odv_result_kind
-        lda #STATE_RESULT
         sta odv_state
         lda #1
         sta odv_state_changed
@@ -1292,7 +1262,7 @@ odv_build_write_name:
         rts
 
 ;---------------------------------------------------------------------------------------
-; Build "S0:<name>" into odv_scratch_buf.
+; Build "S0:<name>.SIM" into odv_scratch_buf.
 ;---------------------------------------------------------------------------------------
 odv_build_scratch_cmd:
         lda #$53                          ; 'S'
@@ -1301,11 +1271,12 @@ odv_build_scratch_cmd:
         sta odv_scratch_buf+1
         lda #$3A                          ; ':'
         sta odv_scratch_buf+2
+        jsr odv_copy_filename
         ldx #0
 _odv_bsc_copy:
-        cpx odv_filename_len
+        cpx odv_full_name_len
         bcs _odv_bsc_done
-        lda odv_filename_buf,x
+        lda odv_full_name_buf,x
         sta odv_scratch_buf+3,x
         inx
         bra _odv_bsc_copy
@@ -1317,7 +1288,8 @@ _odv_bsc_done:
         rts
 
 ;---------------------------------------------------------------------------------------
-; Copy odv_filename_buf -> odv_full_name_buf, set odv_full_name_len.
+; Copy odv_filename_buf -> odv_full_name_buf, plus ".SIM" unless this is a
+; scenario load (odv_ext = 0); set odv_full_name_len.
 ;---------------------------------------------------------------------------------------
 odv_copy_filename:
         ldx #0
@@ -1329,8 +1301,20 @@ _odv_cf_loop:
         inx
         bra _odv_cf_loop
 _odv_cf_done:
+        ldy odv_ext
+        beq _odv_cf_len
+        ldy #0
+-       lda odv_sim_ext,y
+        sta odv_full_name_buf,x
+        inx
+        iny
+        cpy #4
+        bne -
+_odv_cf_len:
         stx odv_full_name_len
         rts
+odv_sim_ext:    .byte $2E, $53, $49, $4D  ; ".SIM" (PETSCII)
+odv_ext:        .byte 1                   ; 0 while loading a scenario file
 
 ;---------------------------------------------------------------------------------------
 ; Remember current filename on successful save / load.
@@ -1384,8 +1368,8 @@ _odv_mtpc_no:
         rts
 
 ;---------------------------------------------------------------------------------------
-; Try to append a key (ASCII) to the filename: filter to A-Z, 0-9, '-', '.',
-; uppercase the letters.
+; Try to append a key (ASCII) to the filename: filter to A-Z, 0-9, '-',
+; uppercase the letters. No '.': the file gets ".SIM" appended.
 ;---------------------------------------------------------------------------------------
 odv_try_append_key:
         cmp #$61                          ; ASCII 'a'
@@ -1408,8 +1392,6 @@ _odv_tak_digit:
         bcc _odv_tak_accept
 _odv_tak_other:
         cmp #$2D
-        beq _odv_tak_accept
-        cmp #$2E
         beq _odv_tak_accept
         rts
 _odv_tak_accept:
@@ -2037,15 +2019,14 @@ odv_state_changed:          .byte 0
 odv_exit_flag:              .byte 0
 odv_result_msg:             .byte 0       ; RESULT_* code
 odv_result_kind:            .byte 0       ; RESULT_KIND_LOAD or _SAVE
-odv_load_result:            .byte 0
 
 odv_filename_buf:           .fill ODV_FILENAME_MAX, 0
 odv_filename_len:           .byte 0
 
-odv_full_name_buf:          .fill ODV_FILENAME_MAX + 4, 0
+odv_full_name_buf:          .fill ODV_FILENAME_MAX + 8, 0     ; + ".SIM" + ",S,W"
 odv_full_name_len:          .byte 0
 
-odv_scratch_buf:            .fill ODV_FILENAME_MAX + 3, 0
+odv_scratch_buf:            .fill ODV_FILENAME_MAX + 7, 0     ; "S0:" + name + ".SIM"
 odv_scratch_len:            .byte 0
 
 odv_key:                    .byte 0

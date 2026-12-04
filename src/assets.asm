@@ -211,10 +211,14 @@ boot_load_ovr_stage4:
         #LOAD_ASSET ovr_graph_name, ovr_graph_name_end - ovr_graph_name, OVR_ASSET_SIZE, ATTIC_OVR_GRAPH_MB, ATTIC_OVR_GRAPH_ADDR, 0
         #LOAD_ASSET ovr_newcity_name, ovr_newcity_name_end - ovr_newcity_name, OVR_ASSET_SIZE, ATTIC_OVR_NEWCITY_MB, ATTIC_OVR_NEWCITY_ADDR, 0
         #LOAD_ASSET ovr_scen_name, ovr_scen_name_end - ovr_scen_name, OVR_ASSET_SIZE, ATTIC_OVR_SCEN_MB, ATTIC_OVR_SCEN_ADDR, 0
+        #LOAD_ASSET ovr_loaddlg_name, ovr_loaddlg_name_end - ovr_loaddlg_name, OVR_ASSET_SIZE, ATTIC_OVR_LOADDLG_MB, ATTIC_OVR_LOADDLG_ADDR, 0
         rts
 ovr_scen_name:
         .text "ovr-scenario"
 ovr_scen_name_end:
+ovr_loaddlg_name:
+        .text "ovr-loaddlg"
+ovr_loaddlg_name_end:
 
 ovr_sim2_name:
         .text "ovr-sim2"

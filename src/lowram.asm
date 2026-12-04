@@ -19,6 +19,7 @@ OVL_SIM2                = 0         ; ovl_* slot ids (index into the tables belo
 OVL_GRAPH               = 1
 OVL_NEWCITY             = 2
 OVL_SCEN                = 3
+OVL_LOADDLG             = 4         ; Load City dialog (ovr-loaddlg)
 
 SAVE_VERSION            = 11        ; ovr-disk writes this; load_fixup below it converts
                                     ; old airports (< 7: 3x4, 7..8: 6x6, 9: 8x8) to 16x16.
@@ -36,7 +37,13 @@ SIM2_FN_FIXUP           = 1
 UI_REQ_GRAPH            = OVL_GRAPH + 1     ; ui_request values (slot + 1)
 UI_REQ_NEWCITY          = OVL_NEWCITY + 1
 UI_REQ_SCEN             = OVL_SCEN + 1      ; scenario picker, or the result screen
+UI_REQ_LOADDLG          = OVL_LOADDLG + 1   ; Load City dialog (from the disk menu)
 UI_REQ_DISKLOAD         = $80               ; ovr-disk loads current_city_filename
+; disk_auto_load modes. _sth_diskload adds 1 to disk_auto_load, so a requester
+; stores (mode - 1) before setting UI_REQ_DISKLOAD: the scenario picker leaves
+; it 0, the Load City dialog stores DAL_PLAYER - 1.
+DAL_SCENARIO            = 1                 ; scenario file: exact name, no menu
+DAL_PLAYER              = 2                 ; saved city: NAME.SIM, "Loaded" result
 
 SCN_GOAL_POP            = 1         ; scenario goals (scn_goal)
 SCN_GOAL_CRIME          = 2
@@ -86,8 +93,8 @@ DIFF_HARD               = 2
 
         .section lowram
 
-ovl_mb:         .byte ATTIC_OVR_SIM2_MB, ATTIC_OVR_GRAPH_MB, ATTIC_OVR_NEWCITY_MB, ATTIC_OVR_SCEN_MB
-ovl_hi:         .byte >ATTIC_OVR_SIM2_ADDR, >ATTIC_OVR_GRAPH_ADDR, >ATTIC_OVR_NEWCITY_ADDR, >ATTIC_OVR_SCEN_ADDR
+ovl_mb:         .byte ATTIC_OVR_SIM2_MB, ATTIC_OVR_GRAPH_MB, ATTIC_OVR_NEWCITY_MB, ATTIC_OVR_SCEN_MB, ATTIC_OVR_LOADDLG_MB
+ovl_hi:         .byte >ATTIC_OVR_SIM2_ADDR, >ATTIC_OVR_GRAPH_ADDR, >ATTIC_OVR_NEWCITY_ADDR, >ATTIC_OVR_SCEN_ADDR, >ATTIC_OVR_LOADDLG_ADDR
 
 ; X = slot: copy the overlay from its Attic slot into the $A000 window.
 ovl_load:
@@ -168,11 +175,10 @@ sim_tick_hook:
         pla                         ; drop clock_tick's return address:
         pla                         ; the popup's rts goes to the main loop
         jmp ovl_open
-_sth_diskload:                      ; scenario picker -> load its city file
+_sth_diskload:                      ; scenario picker / Load City -> load a file
         lda #0
         sta ui_request
-        lda #1
-        sta disk_auto_load
+        inc disk_auto_load          ; DAL_SCENARIO, or DAL_PLAYER (see DAL_*)
         jsr render_frame
         pla
         pla
@@ -208,7 +214,7 @@ sim_monthly_all:
 +       rts
 
 ovl_cur:        .byte 0
-disk_auto_load: .byte 0             ; 1: ovr-disk loads current_city_filename, no menu
+disk_auto_load: .byte 0             ; DAL_*: ovr-disk loads current_city_filename, no menu
 ; Scenario state (saved in the v8 trailer, SCN_STATE_BYTES in this order).
 scn_state:
 scn_id:         .byte 0             ; 0 = free play, else scenario 1..SCN_COUNT
