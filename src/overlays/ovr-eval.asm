@@ -192,38 +192,56 @@ eval_body_click:
 ;---------------------------------------------------------------------------------------
 
 ev_build_glyphs:
-        lda #<(CHAR_DATA + EVAL_GLYPH_BASE * 64)
-        sta MAP_PTR
-        lda #>(CHAR_DATA + EVAL_GLYPH_BASE * 64)
-        sta MAP_PTR+1
-        lda #`(CHAR_DATA + EVAL_GLYPH_BASE * 64)
-        sta MAP_PTR+2
+        ; Written straight into the 640-mode doubled layout (fcm_char_addr /
+        ; fcm_dbl_off, resident): every pixel twice.
         lda #0
-        sta MAP_PTR+3
-        ldx #0                      ; bitmap row index (4 glyphs * 8 rows)
+        sta ev_g
+_ebg_glyph:
+        lda ev_g
+        clc
+        adc #<EVAL_GLYPH_BASE
+        ldx #>EVAL_GLYPH_BASE
+        jsr fcm_char_addr           ; PTR = the glyph's doubled bitmap
+        ldy #0                      ; byte index b = row*8 + x
 _ebg_row:
+        tya
+        lsr
+        lsr
+        lsr
+        sta ev_tmp+1
+        lda ev_g
+        asl
+        asl
+        asl
+        ora ev_tmp+1
+        tax
         lda ev_glyph_bits,x
         sta ev_tmp
-        ldz #0
 _ebg_px:
         lda #$0C                    ; UI_TEXT_BG
         asl ev_tmp
         bcc +
         lda #$00                    ; UI_TEXT_FG
-+       sta [MAP_PTR],z
++       sta ev_pix
+        tya
+        jsr fcm_dbl_off
+        taz
+        lda ev_pix
+        sta [PTR],z
         inz
-        cpz #8
+        sta [PTR],z
+        iny
+        tya
+        and #7
         bne _ebg_px
-        clc
-        lda MAP_PTR
-        adc #8
-        sta MAP_PTR
-        bcc +
-        inc MAP_PTR+1
-+       inx
-        cpx #EVAL_GLYPH_COUNT * 8
+        cpy #64
         bne _ebg_row
+        inc ev_g
+        lda ev_g
+        cmp #EVAL_GLYPH_COUNT
+        bne _ebg_glyph
         rts
+        .cerror (EVAL_GLYPH_BASE & $FF) + EVAL_GLYPH_COUNT > 256, "eval glyph ids must not cross a 256 boundary"
 
         .cerror EVAL_GLYPH_COUNT != 4, "ovr-eval stamps exactly four glyphs"
 
@@ -1197,6 +1215,8 @@ ev_class_hi:    .byte `2000, `10000, `50000, `100000, `500000
 ;---------------------------------------------------------------------------------------
 
 ev_tmp:         .byte 0, 0
+ev_g:           .byte 0
+ev_pix:         .byte 0
 ev_sev:         .fill EV_PROBLEMS, 0
 ev_picked:      .fill EV_PROBLEMS, 0
 ev_top:         .fill EV_SHOWN, 0

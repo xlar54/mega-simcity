@@ -224,6 +224,16 @@ STAMP_CHAR .macro id, src
 ;                     above char id 255 in char RAM (bank 4 holds up to 1024
 ;                     chars; CHAR_DATA + char_idx*64 must stay below the bank-5
 ;                     stage area).
+;
+; HIRES (the game): the bitmap is stamped DOUBLED -- every source pixel twice,
+; left half then right half (see platform.asm DBL_*), so the art looks the same
+; on the 640-wide screen. The loader (FCM_LOADER = 1) stamps originals; its
+; boot_expand_chars pass doubles everything at the end of boot.
+        .weak
+FCM_LOADER = 0
+        .endweak
+FCM_DOUBLE_STAMP = HIRES && !FCM_LOADER
+
 create_fcm_char16:
         stx cnc_char_hi
         bra cnc_body
@@ -235,6 +245,105 @@ create_fcm_char:
         sta cnc_char_hi
         pla
 cnc_body:
+.if !FCM_DOUBLE_STAMP
+        bra cnc_orig                ; (skip the HIRES helpers assembled below)
+.endif
+.if FCM_DOUBLE_STAMP
+        phx
+        ldx cnc_char_hi
+        jsr fcm_char_addr           ; PTR = doubled char address
+        plx
+        ldy #0
+_cnc_dbl:
+        tya
+        jsr fcm_dbl_off             ; A = dest offset of source byte Y
+        taz
+        lda (PTR2),y
+        sta [PTR],z
+        inz
+        sta [PTR],z
+        iny
+        cpy #64
+        bne _cnc_dbl
+        rts
+
+; A = char id low, X = char id high -> PTR = address of its doubled bitmap
+; (128 bytes: left half, then right half). Preserves nothing but PTR2.
+fcm_char_addr:
+        sta MULTINA
+        stx MULTINA+1
+        cpx #>AIRPORT_CHAR_BASE     ; airport ids (>= 1024) live in bank 1
+        bcc +
+        sec
+        sbc #<AIRPORT_CHAR_BASE
+        sta MULTINA
+        txa
+        sbc #>AIRPORT_CHAR_BASE
+        sta MULTINA+1
++       lda #0
+        sta MULTINA+2
+        sta MULTINA+3
+        sta MULTINB+1
+        sta MULTINB+2
+        sta MULTINB+3
+        sta PTR+3
+        lda #128
+        sta MULTINB
+        cpx #>AIRPORT_CHAR_BASE
+        bcs +
+        lda MULTOUT                 ; banks 4-5: DBL_CHAR_ADDR + id*128
+        sta PTR
+        clc
+        lda MULTOUT+1
+        adc #>DBL_CHAR_ADDR
+        sta PTR+1
+        lda MULTOUT+2
+        adc #`DBL_CHAR_ADDR
+        sta PTR+2
+        rts
++       clc                         ; bank 1: DBL_AP_ADDR + (id - AIRPORT_CHAR_BASE)*128
+        lda MULTOUT
+        adc #<DBL_AP_ADDR
+        sta PTR
+        lda MULTOUT+1
+        adc #>DBL_AP_ADDR
+        sta PTR+1
+        lda MULTOUT+2
+        adc #`DBL_AP_ADDR
+        sta PTR+2
+        rts
+.endif
+.if HIRES
+; A = byte index b (0..63) of an 8x8 source char (row b>>3, pixel x = b&7) ->
+; A = offset of the first of its two bytes in the doubled 128-byte char:
+; (x >= 4) * 64 + row * 8 + (x & 3) * 2. Preserves X, Y.
+fcm_dbl_off:
+        pha
+        and #3
+        asl
+        sta _fdo_t
+        pla
+        pha
+        and #$38
+        ora _fdo_t
+        sta _fdo_t
+        pla
+        and #4
+        asl
+        asl
+        asl
+        asl
+        ora _fdo_t
+        rts
+_fdo_t: .byte 0
+        .cerror AIRPORT_CHAR_BASE < 1024, "doubled-char layout assumes airport ids start at or above 1024"
+        .cerror DBL_CHAR_ADDR + (GRAPH_SWATCH_BASE + 6) * 128 > ACTOR_SPR_ADDR, "doubled chars run into the actor sprites"
+        .cerror DBL_AP_ADDR + AIRPORT_ART_CHARS * 128 > DBL_AP_ADDR_END, "doubled airport art runs into the colour-RAM mirror"
+        .cerror SCREEN_RAM + PHYS_COLS * VIEW_ROWS * 2 > DBL_AP_ADDR, "640 screen runs into the doubled airport art"
+        .cerror AIRPORT_RT_ADDR + $300 > SCREEN_RAM, "airport cursor/layout runs into the screen"
+.endif
+.if !FCM_DOUBLE_STAMP
+cnc_orig:
         sta _cnc_char_idx
 
         ; offset = char_idx * 64. MULTINA holds the full 16-bit char id so the
@@ -277,6 +386,7 @@ _cnc_loop:
         cpy #64
         bne _cnc_loop
         rts
+.endif
 
 _cnc_char_idx:
         .byte 0
@@ -321,6 +431,15 @@ set_fcm_char16:
         lda MULTOUT+1
         adc #0
         sta snc_pos+1
+.if HIRES
+        clc                         ; physical column = logical col * 2
+        lda snc_pos
+        adc snc_col
+        sta snc_pos
+        bcc +
+        inc snc_pos+1
++
+.endif
 
         asl snc_pos
         rol snc_pos+1
@@ -338,6 +457,48 @@ set_fcm_char16:
         lda #0
         sta PTR+3
 
+.if HIRES
+        ; code = id*2 + base: DBL_CHAR_CODE for ids < 1024, the bank-1 airport
+        ; block above. Left half at the even code, right half at code + 1.
+        lda snc_char
+        asl
+        sta snc_pos
+        lda snc_char_hi
+        rol
+        sta snc_pos+1
+        lda snc_char_hi             ; (X and Y are preserved: callers loop on them)
+        cmp #>AIRPORT_CHAR_BASE
+        bcs _sfc_ap
+        clc
+        lda snc_pos+1
+        adc #>DBL_CHAR_CODE         ; <DBL_CHAR_CODE is 0 (asserted below)
+        sta snc_pos+1
+        bra _sfc_put
+_sfc_ap:
+        clc
+        lda snc_pos
+        adc #<(DBL_AP_CODE - AIRPORT_CHAR_BASE * 2)
+        sta snc_pos
+        lda snc_pos+1
+        adc #>(DBL_AP_CODE - AIRPORT_CHAR_BASE * 2)
+        sta snc_pos+1
+_sfc_put:
+        .cerror (DBL_CHAR_CODE & $FF) != 0, "set_fcm_char16 assumes DBL_CHAR_CODE is page aligned"
+        ldz #0
+        lda snc_pos
+        sta [PTR],z
+        inz
+        lda snc_pos+1
+        sta [PTR],z
+        inz
+        lda snc_pos
+        inc a                       ; even code: +1 never carries
+        sta [PTR],z
+        inz
+        lda snc_pos+1
+        sta [PTR],z
+        rts
+.else
         ldz #0
         clc
         lda #<CHAR_CODE_BASE
@@ -348,6 +509,7 @@ set_fcm_char16:
         adc snc_char_hi            ; (was: adc #0) supports char ids > 255
         sta [PTR],z
         rts
+.endif
 
 snc_char:                          ; low byte of the char id
         .byte 0

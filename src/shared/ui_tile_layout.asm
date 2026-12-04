@@ -257,8 +257,12 @@ BLDG_CHAR_COUNT         = STADIUM_CELL_COUNT + SEAPORT_CELL_COUNT + DISASTER_ART
 ; (render.asm), filled from the layout table at placement / after a load.
         .include "airport_art.asm"
 AIRPORT_ASSET_ADDR      = $58000                ; bank 5, above the boot stage (~22 KB)
-AIRPORT_CURSOR_ADDR     = AIRPORT_ASSET_ADDR    ; 64x64 1-bit sprite (512 B)
-AIRPORT_LAYOUT_ADDR     = AIRPORT_ASSET_ADDR + $200
+; At run time the cursor sprite and layout table live in bank 1 at
+; AIRPORT_RT_ADDR: the loader copies them there from the asset, because the
+; 640-mode doubled chars overwrite bank 5 (see platform.asm DBL_*).
+AIRPORT_RT_ADDR         = $12000
+AIRPORT_CURSOR_ADDR     = AIRPORT_RT_ADDR       ; 64x64 1-bit sprite (512 B)
+AIRPORT_LAYOUT_ADDR     = AIRPORT_RT_ADDR + $200
 AIRPORT_CHAR_BASE       = (AIRPORT_ASSET_ADDR + $300 - CHAR_DATA) / 64
         .cerror AIRPORT_ASSET_ADDR + $300 + AIRPORT_ART_CHARS * 64 > $60000, "airport art overflows bank 5"
         .cerror BLDG_CHAR_BASE + BLDG_CHAR_COUNT > 1024, "building art chars exceed resident char-bank window"

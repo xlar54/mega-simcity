@@ -604,41 +604,59 @@ _adfr_digit:
 
 ; Stamp the two slider glyphs (filled step, empty track) into char RAM.
 ab_build_slider_glyphs:
-        lda #<(CHAR_DATA + SLIDER_GLYPH_BASE * 64)
-        sta MAP_PTR
-        lda #>(CHAR_DATA + SLIDER_GLYPH_BASE * 64)
-        sta MAP_PTR+1
-        lda #`(CHAR_DATA + SLIDER_GLYPH_BASE * 64)
-        sta MAP_PTR+2
+        ; Written straight into the 640-mode doubled layout (fcm_char_addr /
+        ; fcm_dbl_off, resident): every pixel twice.
         lda #0
-        sta MAP_PTR+3
-        ldx #0
+        sta ab_g
+_absg_glyph:
+        lda ab_g
+        clc
+        adc #<SLIDER_GLYPH_BASE
+        ldx #>SLIDER_GLYPH_BASE
+        jsr fcm_char_addr           ; PTR = the glyph's doubled bitmap
+        ldy #0                      ; byte index b = row*8 + x
 _absg_row:
+        tya
+        lsr
+        lsr
+        lsr
+        sta ab_pix
+        lda ab_g
+        asl
+        asl
+        asl
+        ora ab_pix
+        tax
         lda ab_slider_bits,x
         sta ab_tmp
-        ldz #0
 _absg_px:
         lda #$0C                    ; panel
         asl ab_tmp
         bcc +
         lda #$07                    ; filled step: green
-        cpx #8
-        bcc +
+        ldx ab_g
+        beq +
         lda #$0B                    ; empty track: dark grey
-+       sta [MAP_PTR],z
++       sta ab_pix
+        tya
+        jsr fcm_dbl_off
+        taz
+        lda ab_pix
+        sta [PTR],z
         inz
-        cpz #8
+        sta [PTR],z
+        iny
+        tya
+        and #7
         bne _absg_px
-        clc
-        lda MAP_PTR
-        adc #8
-        sta MAP_PTR
-        bcc +
-        inc MAP_PTR+1
-+       inx
-        cpx #SLIDER_GLYPH_COUNT * 8
+        cpy #64
         bne _absg_row
+        inc ab_g
+        lda ab_g
+        cmp #SLIDER_GLYPH_COUNT
+        bne _absg_glyph
         rts
+        .cerror (SLIDER_GLYPH_BASE & $FF) + SLIDER_GLYPH_COUNT > 256, "slider glyph ids must not cross a 256 boundary"
         .cerror SLIDER_GLYPH_COUNT != 2, "ovr-budget stamps exactly two slider glyphs"
 ab_slider_bits:
         .byte $00, $7E, $7E, $7E, $7E, $7E, $7E, $00    ; filled
@@ -1002,6 +1020,8 @@ ab_paid_road:           .byte 0, 0, 0, 0    ; YTD request * funding %
 ab_paid_police:         .byte 0, 0, 0, 0
 ab_paid_fire:           .byte 0, 0, 0, 0
 ab_tmp:                 .byte 0
+ab_g:                   .byte 0
+ab_pix:                 .byte 0
 ab_fund_idx:            .byte 0
 ab_fund_row:            .byte 0
 ab_fund_pct:            .byte 0

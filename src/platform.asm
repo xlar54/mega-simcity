@@ -112,28 +112,61 @@ MAP_PTR                 = $F6
 MODE_BASIC              = 0
 MODE_FCM40              = 5
 
-; *** Changing VIEW_COLS to 80 will automatically switch
-; *** the entire screen to 640x200
+; VIEW_COLS x VIEW_ROWS is the LOGICAL screen: 40x25 cells of 8x8 low-res
+; pixels. Every coordinate in the game (cells, mouse, sprites, hit tests) is in
+; this space.
 VIEW_COLS               = 40
 VIEW_ROWS               = 25
 
-; VIC-IV FCM screen geometry, derived from VIEW_COLS so the column count lives
-; in exactly one place. screen_mode (loaded from FCM_SCREEN_MODE) drives
-; fcm_core's row stride, which is screen_mode*2 = VIEW_COLS cells per row.
-FCM_SCREEN_MODE         = VIEW_COLS / 2
-VIC_CHRCOUNT            = VIEW_COLS
-VIC_LINESTEP            = VIEW_COLS * 2
+; HIRES (the game, loader and overlays): the VIC-IV runs 640x200 (H640, 80
+; physical columns) so text can use thin hi-res glyphs, while all art keeps its
+; low-res look. Each logical cell is drawn as TWO physical cells holding the
+; art with every pixel doubled horizontally (see fcm_core.asm set_fcm_char16 /
+; create_fcm_char16 and DBL_* below). Sprites are NOT switched to H640: they
+; keep their 320-wide pixels and coordinates. The tile editor defines HIRES = 0
+; before including this file and runs the classic 320x200 screen unchanged.
+        .weak
+HIRES                   = 1
+        .endweak
+.if HIRES
+PHYS_COLS               = VIEW_COLS * 2
+.else
+PHYS_COLS               = VIEW_COLS
+.endif
 
-; 40 columns runs the display in H320; more than 40 needs H640. These select
-; the matching VIC3_CTRL H640 bit ($D031.7) and VIC4_CTRL sprite-X-in-640 bit
-; ($D054.4) so flipping VIEW_COLS flips the whole display mode in one place.
-.if VIEW_COLS > 40
+; VIC-IV FCM screen geometry. screen_mode (loaded from FCM_SCREEN_MODE) drives
+; fcm_core's row stride, which is screen_mode*2 = PHYS_COLS cells per row.
+FCM_SCREEN_MODE         = PHYS_COLS / 2
+VIC_CHRCOUNT            = PHYS_COLS
+VIC_LINESTEP            = PHYS_COLS * 2
+
+; More than 40 physical columns needs H640 ($D031.7). Sprite X in 640 units
+; ($D054.4) follows the LOGICAL width, so under HIRES sprites stay 320-based.
+.if PHYS_COLS > 40
 VIC_H640_BIT            = %10000000
-VIC_SPRH640_BIT         = %00010000
 .else
 VIC_H640_BIT            = %00000000
+.endif
+.if VIEW_COLS > 40
+VIC_SPRH640_BIT         = %00010000
+.else
 VIC_SPRH640_BIT         = %00000000
 .endif
+
+; Doubled char layout (HIRES). Logical char id -> 128 bytes: the left half
+; (source pixels 0-3, each doubled) as one 64-byte FCM char, then the right
+; half (pixels 4-7). Ids below 1024 sit at DBL_CHAR_ADDR + id*128 (banks 4-5);
+; the airport's ids (AIRPORT_CHAR_BASE..) are doubled into bank 1 at
+; DBL_AP_ADDR. Screen code = address / 64.
+DBL_CHAR_ADDR           = $40000
+DBL_CHAR_CODE           = DBL_CHAR_ADDR / 64            ; $1000
+DBL_AP_ADDR             = $17000                        ; above SCREEN_RAM (4000 B)
+DBL_AP_CODE             = DBL_AP_ADDR / 64              ; $5C0
+DBL_AP_ADDR_END         = $1F800                        ; colour-RAM mirror starts here
+; (The airport cursor + layout table move to AIRPORT_RT_ADDR, bank 1, for the
+; same reason: see ui_tile_layout.asm.)
+; Boot-only Attic scratch for the expansion pass (loader).
+ATTIC_EXPAND_PHYS       = $8780000             ; (Attic is 8 MB: $8000000-$87FFFFF)
 
 UI_TOP_ROWS             = 3
 UI_LEFT_COLS            = 4

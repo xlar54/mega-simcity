@@ -69,9 +69,8 @@ METER_C_DARK            = $0B
 METER_C_LIGHT           = $0F
 METER_C_FACE            = $0F       ; white meter face
 METER_C_TEXT            = $00
-METER_CHAR_ADDR         = (DEMAND_METER_CHAR_BASE * 64) & $FFFF
+METER_PHYS              = DBL_CHAR_ADDR + DEMAND_METER_CHAR_BASE * 128   ; 640-mode doubled chars
         .cerror METER_ROW + METER_ROWS > VIEW_ROWS, "demand meter runs off the bottom of the screen"
-        .cerror (DEMAND_METER_CHAR_BASE * 64) >> 16 != 0, "demand meter chars must sit in the first 64 KB of CHAR_DATA"
 
 ;---------------------------------------------------------------------------------------
 ; Public API
@@ -521,31 +520,49 @@ demand_meter_draw:
         dex
         bpl -
 
-        ; One char row (4 chars = 256 bytes) per pointer: z = cx*64 + py*8 + px.
+        ; 640-mode doubled layout: a char row is 4 logical chars = 8 physical
+        ; chars = 512 bytes, written as two 256-byte halves (dm_h). For byte z of
+        ; half h: x = h*16 + (z>>7)*8 + ((z>>6)&1)*4 + ((z&7)>>1),
+        ;         y = cy*8 + ((z>>3)&7); each low-res pixel lands in two bytes.
         lda #0
         sta dm_cy
 _dmd_row:
-        lda #<METER_CHAR_ADDR
+        lda #0
+        sta dm_h
+_dmd_half:
+        lda #<METER_PHYS            ; PTR = METER_PHYS + cy*512 + h*256
         sta PTR
         lda dm_cy
+        asl
         clc
-        adc #>METER_CHAR_ADDR
+        adc dm_h
+        clc
+        adc #>METER_PHYS
         sta PTR+1
-        lda #`CHAR_DATA
+        lda #`METER_PHYS
+        adc #0
         sta PTR+2
         lda #0
         sta PTR+3
         ldz #0
 _dmd_pix:
-        ; x = (z >> 6) * 8 + (z & 7); y = cy * 8 + ((z >> 3) & 7)
         tza
         and #7
+        lsr
         sta dm_x
         tza
+        and #$C0
         lsr
         lsr
         lsr
-        and #$F8
+        lsr
+        ora dm_x
+        sta dm_x
+        lda dm_h
+        asl
+        asl
+        asl
+        asl
         ora dm_x
         sta dm_x
         tza
@@ -564,6 +581,10 @@ _dmd_pix:
         sta [PTR],z
         inz
         bne _dmd_pix
+        inc dm_h
+        lda dm_h
+        cmp #2
+        bne _dmd_half
         inc dm_cy
         lda dm_cy
         cmp #METER_ROWS
@@ -711,6 +732,7 @@ dm_x:           .byte 0
 dm_y:           .byte 0
 dm_cx:          .byte 0
 dm_cy:          .byte 0
+dm_h:           .byte 0         ; 640 layout: which 256-byte half of the char row
 dv_target:      .word 0
 dv_actual:      .word 0
 dv_neg:         .byte 0

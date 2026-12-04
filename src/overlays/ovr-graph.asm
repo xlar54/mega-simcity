@@ -32,6 +32,7 @@ LEG_ROW                 = GR_ROW + GRAPH_ROWS + 1
 LEG_COL0                = 3
 LEG_STEP                = 10
 GR_PTR                  = $FC       ; PTR: 32-bit char-RAM pointer (scratch)
+GR_PHYS                 = DBL_CHAR_ADDR + GRAPH_CHAR_BASE * 128     ; plot chars, 640 doubled layout
 
 C_BG                    = $00
 C_GRID                  = $0B
@@ -220,28 +221,26 @@ _gsw_edge:
         bra +
 _gsw_bg:
         lda #C_BG
-+       sta [GR_PTR],z
++       sta gc_pix                  ; 640 layout: byte z -> two doubled bytes
+        stz gc_z                    ; (STZ stores the Z register: intended)
+        tza
+        jsr fcm_dbl_off
+        taz
+        lda gc_pix
+        sta [GR_PTR],z
+        inz
+        sta [GR_PTR],z
+        ldz gc_z
         inz
         cpz #64
         bne -
         rts
 
-; gc_id = char number -> GR_PTR = CHAR_DATA + id * 64.
+; gc_id = char number -> GR_PTR (= PTR) = its doubled bitmap (640 layout).
 gr_char_ptr:
         lda gc_id
-        sta GR_PTR
-        lda gc_id+1
-        sta GR_PTR+1
-        ldx #6
--       asl GR_PTR
-        rol GR_PTR+1
-        dex
-        bne -
-        lda #`CHAR_DATA
-        sta GR_PTR+2
-        lda #0
-        sta GR_PTR+3
-        rts
+        ldx gc_id+1
+        jmp fcm_char_addr
 
 ;---------------------------------------------------------------------------------------
 ; Plot
@@ -253,11 +252,11 @@ gr_draw:
         .byte $81, $00
         .byte $00
         .byte $03                   ; fill
-        .word GRAPH_COLS * GRAPH_ROWS * 64
+        .word GRAPH_COLS * GRAPH_ROWS * 128
         .byte C_BG, $00
         .byte $00
-        .word <>(CHAR_DATA + GRAPH_CHAR_BASE * 64)
-        .byte `(CHAR_DATA + GRAPH_CHAR_BASE * 64)
+        .word <>GR_PHYS
+        .byte `GR_PHYS
         .byte $00
         .word $0000
         ; grid
@@ -470,7 +469,7 @@ gr_plot:
         lsr
         tax
         lda gp_x
-        and #$F8                    ; (x / 8) * 64 = (x & $F8) * 8
+        and #$F8                    ; (x / 8) * 128 = (x & $F8) * 16
         sta GR_PTR
         lda #0
         sta GR_PTR+1
@@ -480,28 +479,41 @@ gr_plot:
         rol GR_PTR+1
         asl GR_PTR
         rol GR_PTR+1
+        asl GR_PTR
+        rol GR_PTR+1
+        lda gp_x
+        and #4
+        asl
+        asl
+        asl
+        asl
+        sta gc_tmp                  ; right half: +64
         lda gp_y
         and #7
         asl
         asl
         asl
+        ora gc_tmp
         sta gc_tmp
         lda gp_x
-        and #7
+        and #3
+        asl
         ora gc_tmp
-        ora GR_PTR
+        ora GR_PTR                  ; (low byte of (x&$F8)*16 is $00 or $80)
         clc
         adc row_lo,x
         sta GR_PTR
         lda GR_PTR+1
         adc row_hi,x
         sta GR_PTR+1
-        lda #`CHAR_DATA
+        lda #`GR_PHYS
         sta GR_PTR+2
         lda #0
         sta GR_PTR+3
         ldz #0
         lda gp_col
+        sta [GR_PTR],z
+        inz
         sta [GR_PTR],z
         rts
 
@@ -598,13 +610,13 @@ gr_bit:         .byte $01, $02, $04, $08, $10, $20
 grid_y:         .byte 1, (GR_PH - 1) / 3, (GR_PH - 1) * 2 / 3, GR_PH - 1
 row_lo:
         .for _r = 0, _r < GRAPH_ROWS, _r += 1
-        .byte <((GRAPH_CHAR_BASE + _r * GRAPH_COLS) * 64)
+        .byte <(GR_PHYS + _r * GRAPH_COLS * 128)
         .next
 row_hi:
         .for _r = 0, _r < GRAPH_ROWS, _r += 1
-        .byte >((GRAPH_CHAR_BASE + _r * GRAPH_COLS) * 64)
+        .byte >(GR_PHYS + _r * GRAPH_COLS * 128)
         .next
-        .cerror (GRAPH_SWATCH_BASE + 6) * 64 > $10000, "graph chars must sit in the first 64 KB of char RAM"
+        .cerror (GR_PHYS >> 16) != ((GR_PHYS + GRAPH_COLS * GRAPH_ROWS * 128 - 1) >> 16), "graph plot chars must sit in one 64 KB bank"
 ser_lo:
         .for _s = 0, _s < HIST_SERIES, _s += 1
         .byte <(hist_data + _s * HIST_LEN * 2)
@@ -622,6 +634,8 @@ gc_s:           .byte 0
 gc_k:           .byte 0
 gc_i:           .byte 0
 gc_tmp:         .byte 0
+gc_pix:         .byte 0
+gc_z:           .byte 0
 gc_start:       .byte 0
 gc_prev:        .byte 0
 gc_y:           .byte 0

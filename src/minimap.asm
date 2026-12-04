@@ -62,7 +62,10 @@ MM_ROW_MAX          = VIEW_ROWS - MM_WIN_H
 MM_COL_DEFAULT      = MM_COL_MAX
 MM_ROW_DEFAULT      = MM_ROW_MAX
 
-MM_CHAR_ADDR        = (MM_CONTENT_CHAR_BASE * 64) & $FFFF   ; offset inside CHAR_DATA's bank
+; Content chars in the 640-mode doubled layout (platform.asm DBL_*): logical
+; char k = 128 bytes at MM_CHAR_PHYS + k*128, left half then right half.
+MM_CHAR_PHYS        = DBL_CHAR_ADDR + MM_CONTENT_CHAR_BASE * 128
+        .cerror !HIRES, "minimap.asm writes the HIRES doubled char layout"
 MM_REFRESH_MASK     = $3F           ; also rebuild the pixels every 64 frames
 MM_MIN_FRAMES       = 2             ; at most one pixel rebuild per this many frames
 
@@ -125,11 +128,11 @@ minimap_init:
         .byte $81, $00              ; dst MB = $00
         .byte $00                   ; end of option list
         .byte $03                   ; FILL
-        .word MM_CONTENT_CHARS * 64
+        .word MM_CONTENT_CHARS * 128
         .byte MM_C_PANEL, $00       ; fill byte (src addr lo)
         .byte $00                   ; src bank
-        .word MM_CHAR_ADDR          ; dst addr
-        .byte `CHAR_DATA            ; dst bank (bank 4)
+        .word <>MM_CHAR_PHYS        ; dst addr
+        .byte `MM_CHAR_PHYS         ; dst bank
         .byte $00                   ; command high byte
         .word $0000                 ; modulo
 
@@ -827,52 +830,7 @@ _mrp_h:
         bra _mrp_h
 
 _mrp_copy:
-        ; PTR -> CHAR_DATA + MM_CHAR_ADDR + (py>>3)*16*64 + (py&7)*8, py = ty + MM_PAD_Y
-        lda mm_ty
-        clc
-        adc #MM_PAD_Y
-        sta mm_py
-        and #7
-        asl
-        asl
-        asl
-        sta mm_tmp                  ; (py&7)*8
-        lda mm_py
-        lsr
-        lsr
-        lsr
-        asl
-        asl                         ; (py>>3)*4 = high-byte step of 1024 bytes
-        sta mm_tmp2
-        clc
-        lda #<MM_CHAR_ADDR
-        adc mm_tmp
-        sta PTR
-        lda #>MM_CHAR_ADDR
-        adc mm_tmp2
-        sta PTR+1
-        lda #`CHAR_DATA
-        sta PTR+2
-        lda #0
-        sta PTR+3
-        ldx #0
-_mrp_cc:
-        ldz #0
-_mrp_b:
-        lda mm_line,x
-        sta [PTR],z
-        inx
-        inz
-        cpz #8
-        bne _mrp_b
-        clc
-        lda PTR
-        adc #64
-        sta PTR
-        bcc +
-        inc PTR+1
-+       cpx #MM_CONTENT_COLS * 8
-        bne _mrp_cc
+        jsr mm_store_line           ; mm_line -> the content chars of this pixel row
 
         clc                         ; next tile row = 2 cell rows = 480 bytes
         lda mm_rowoff
@@ -887,6 +845,66 @@ _mrp_b:
         beq +
         jmp _mrp_row
 +       rts
+
+;---------------------------------------------------------------------------------------
+; mm_store_line: copy mm_line (MM_CONTENT_COLS*8 pixels) into pixel row
+; py = mm_ty + MM_PAD_Y of the content chars, every pixel doubled for the 640
+; screen. Also called by ovr-mmap. Sets mm_py; clobbers A, X, Z, PTR.
+;---------------------------------------------------------------------------------------
+mm_store_line:
+        lda mm_ty
+        clc
+        adc #MM_PAD_Y
+        sta mm_py
+        and #7
+        asl
+        asl
+        asl                         ; (py&7)*8
+        clc
+        adc #<MM_CHAR_PHYS
+        sta PTR
+        lda mm_py
+        and #$F8                    ; (py>>3)*2048 bytes = (py&$F8) pages
+        adc #>MM_CHAR_PHYS
+        sta PTR+1
+        lda #`MM_CHAR_PHYS
+        adc #0
+        sta PTR+2
+        lda #0
+        sta PTR+3
+        ldx #0
+_msl_cc:
+        ldz #0                      ; pixels 0-3 -> left half
+_msl_l:
+        lda mm_line,x
+        sta [PTR],z
+        inz
+        sta [PTR],z
+        inz
+        inx
+        cpz #8
+        bne _msl_l
+        ldz #64                     ; pixels 4-7 -> right half
+_msl_r:
+        lda mm_line,x
+        sta [PTR],z
+        inz
+        sta [PTR],z
+        inz
+        inx
+        cpz #72
+        bne _msl_r
+        clc
+        lda PTR
+        adc #128
+        sta PTR
+        bcc +
+        inc PTR+1
+        bne +
+        inc PTR+2
++       cpx #MM_CONTENT_COLS * 8
+        bne _msl_cc
+        rts
 
 ;---------------------------------------------------------------------------------------
 ; Cell value -> minimap palette index (assembly-time table).

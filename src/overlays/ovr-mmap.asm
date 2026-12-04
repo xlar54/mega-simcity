@@ -315,50 +315,7 @@ _mr_hedge:
         bra -
 
 _mr_copy:
-        lda mm_ty
-        clc
-        adc #MM_PAD_Y
-        sta mm_py
-        and #7
-        asl
-        asl
-        asl
-        sta mm_tmp
-        lda mm_py
-        lsr
-        lsr
-        lsr
-        asl
-        asl
-        sta mm_tmp2
-        clc
-        lda #<MM_CHAR_ADDR
-        adc mm_tmp
-        sta PTR
-        lda #>MM_CHAR_ADDR
-        adc mm_tmp2
-        sta PTR+1
-        lda #`CHAR_DATA
-        sta PTR+2
-        lda #0
-        sta PTR+3
-        ldx #0
-_mr_cc:
-        ldz #0
--       lda mm_line,x
-        sta [PTR],z
-        inx
-        inz
-        cpz #8
-        bne -
-        clc
-        lda PTR
-        adc #64
-        sta PTR
-        bcc +
-        inc PTR+1
-+       cpx #MM_CONTENT_COLS * 8
-        bne _mr_cc
+        jsr mm_store_line           ; mm_line -> content chars (resident, minimap.asm)
 
         clc
         lda mm_rowoff

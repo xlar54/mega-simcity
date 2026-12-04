@@ -91,6 +91,7 @@ loader_entry:
         jsr boot_load_buildings              ; stadium/seaport art -> char RAM
         jsr boot_load_airport                ; 16x16 airport art + cursor -> bank 5
         jsr boot_load_actor_shapes           ; monster / truck / plane / ship sprites -> bank 5
+        jsr boot_expand_chars                ; 640 mode: double every char's pixels (see below)
 
         ; --- Stage 3: hand off to the tail trampoline ---------------------------------
         ; The next step KERNAL_LOADs mega-simcity.prg over us, which means the
@@ -175,8 +176,190 @@ tramp_size = * - tramp_src
 ; loss to the resident budget.
 ;=======================================================================================
 
+FCM_LOADER = 1                               ; fcm_core stamps originals here; boot_expand_chars doubles them
         .include "graphics/fcm_screen.asm"   ; set_screen_mode (and only that)
         .include "graphics/fcm_core.asm"     ; STAMP_CHAR macro the tile loaders need
         .include "assets.asm"                ; boot_load_*, tiles_init_palette,
                                              ; tiles_load, ui_load, tiles_load_*,
                                              ; all fcm_* bitmap tables (~10 KB)
+
+
+;=======================================================================================
+; boot_expand_chars: the 640x200 (HIRES) char layout.
+;
+; Everything above built the art exactly as the tile editor makes it: 8x8 FCM
+; chars, one byte per pixel, char id at CHAR_DATA + id*64, and the airport
+; asset raw in bank 5. The game runs the VIC-IV in H640, so each logical char is
+; shown as two physical chars with every pixel doubled horizontally (see
+; platform.asm DBL_*). This pass:
+;   1. copies bank 4 (ids 0..1023) and the airport chars to Attic scratch,
+;   2. copies the airport cursor sprite + layout table to AIRPORT_RT_ADDR,
+;   3. writes every char back doubled: ids 0..EXP_IDS-1 to DBL_CHAR_ADDR +
+;      id*128 (banks 4-5, over the now-finished boot stage) and the airport
+;      chars to DBL_AP_ADDR (bank 1).
+; Runs with IRQs off because it borrows zero page $F0-$F7 (saved / restored).
+;=======================================================================================
+EXP_IDS        = GRAPH_SWATCH_BASE + 6      ; highest char id in use + 1
+EXP_SRC        = $F0                        ; 32-bit Attic source pointer
+EXP_DST        = $F4                        ; 32-bit chip-RAM destination pointer
+
+boot_expand_chars:
+        sei
+        ldx #7
+-       lda EXP_SRC,x
+        sta exp_zp_save,x
+        dex
+        bpl -
+
+        lda #$00                            ; bank 4 (64 KB, as two 32 KB jobs:
+        sta $D707                           ; a count of 0 is not 64 KB everywhere)
+        .byte $80, $00
+        .byte $81, ATTIC_EXPAND_PHYS >> 20
+        .byte $00
+        .byte $00                           ; copy
+        .word $8000
+        .word <>CHAR_DATA
+        .byte `CHAR_DATA
+        .word <>ATTIC_EXPAND_PHYS
+        .byte (ATTIC_EXPAND_PHYS >> 16) & $0F
+        .byte $00
+        .word $0000
+        lda #$00
+        sta $D707
+        .byte $80, $00
+        .byte $81, ATTIC_EXPAND_PHYS >> 20
+        .byte $00
+        .byte $00                           ; copy
+        .word $8000
+        .word <>(CHAR_DATA + $8000)
+        .byte `CHAR_DATA
+        .word <>(ATTIC_EXPAND_PHYS + $8000)
+        .byte (ATTIC_EXPAND_PHYS >> 16) & $0F
+        .byte $00
+        .word $0000
+
+        lda #$00                            ; airport chars -> Attic scratch + 64 KB
+        sta $D707
+        .byte $80, $00
+        .byte $81, ATTIC_EXPAND_PHYS >> 20
+        .byte $00
+        .byte $00
+        .word AIRPORT_ART_CHARS * 64
+        .word <>(AIRPORT_ASSET_ADDR + $300)
+        .byte `(AIRPORT_ASSET_ADDR + $300)
+        .word <>(ATTIC_EXPAND_PHYS + $10000)
+        .byte ((ATTIC_EXPAND_PHYS + $10000) >> 16) & $0F
+        .byte $00
+        .word $0000
+
+        lda #$00                            ; airport cursor + layout -> bank 1
+        sta $D707
+        .byte $80, $00
+        .byte $81, $00
+        .byte $00
+        .byte $00
+        .word $0300
+        .word <>AIRPORT_ASSET_ADDR
+        .byte `AIRPORT_ASSET_ADDR
+        .word <>AIRPORT_RT_ADDR
+        .byte `AIRPORT_RT_ADDR
+        .byte $00
+        .word $0000
+
+        lda #<ATTIC_EXPAND_PHYS
+        ldx #<DBL_CHAR_ADDR
+        ldy #`DBL_CHAR_ADDR
+        jsr exp_set_ptrs
+        lda #<EXP_IDS
+        sta exp_count
+        lda #>EXP_IDS
+        sta exp_count+1
+        jsr exp_run
+
+        lda #<ATTIC_EXPAND_PHYS
+        ldx #<DBL_AP_ADDR
+        ldy #`DBL_AP_ADDR
+        jsr exp_set_ptrs
+        inc EXP_SRC+2                       ; Attic scratch + $10000
+        lda #>DBL_AP_ADDR
+        sta EXP_DST+1
+        lda #<AIRPORT_ART_CHARS
+        sta exp_count
+        lda #>AIRPORT_ART_CHARS
+        sta exp_count+1
+        jsr exp_run
+
+        ldx #7
+-       lda exp_zp_save,x
+        sta EXP_SRC,x
+        dex
+        bpl -
+        cli
+        rts
+
+; EXP_SRC = Attic scratch base, EXP_DST = Y:X:$00 (bank:lo, page from caller).
+exp_set_ptrs:
+        lda #<ATTIC_EXPAND_PHYS
+        sta EXP_SRC
+        lda #>ATTIC_EXPAND_PHYS
+        sta EXP_SRC+1
+        lda #(ATTIC_EXPAND_PHYS >> 16) & $FF
+        sta EXP_SRC+2
+        lda #ATTIC_EXPAND_PHYS >> 24
+        sta EXP_SRC+3
+        stx EXP_DST
+        lda #>DBL_CHAR_ADDR
+        sta EXP_DST+1
+        sty EXP_DST+2
+        lda #0
+        sta EXP_DST+3
+        rts
+
+; Double exp_count chars from [EXP_SRC] (64 B each) to [EXP_DST] (128 B each).
+exp_run:
+        ldz #0
+_exr_px:
+        lda [EXP_SRC],z
+        sta exp_pix
+        stz exp_z                           ; STZ stores the Z register (intended)
+        tza
+        jsr fcm_dbl_off
+        taz
+        lda exp_pix
+        sta [EXP_DST],z
+        inz
+        sta [EXP_DST],z
+        ldz exp_z
+        inz
+        cpz #64
+        bne _exr_px
+        clc                                 ; next source char (+64)
+        lda EXP_SRC
+        adc #64
+        sta EXP_SRC
+        bcc +
+        inc EXP_SRC+1
+        bne +
+        inc EXP_SRC+2
++       clc                                 ; next destination char (+128)
+        lda EXP_DST
+        adc #128
+        sta EXP_DST
+        bcc +
+        inc EXP_DST+1
+        bne +
+        inc EXP_DST+2
++       lda exp_count
+        bne +
+        dec exp_count+1
++       dec exp_count
+        lda exp_count
+        ora exp_count+1
+        bne exp_run
+        rts
+
+exp_zp_save:    .fill 8
+exp_count:      .word 0
+exp_pix:        .byte 0
+exp_z:          .byte 0
+
