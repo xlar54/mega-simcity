@@ -572,6 +572,96 @@ _tg_punct:
         .byte 44, 46, 36, 58        ; comma, dot, dollar, colon
         .cerror UI_TEXT_DOT != UI_TEXT_COMMA + 1 || UI_TEXT_DOLLAR != UI_TEXT_COMMA + 2 || UI_TEXT_COLON != UI_TEXT_COMMA + 3, "text_glyph punctuation order"
         .cerror UI_TEXT_COMMA != UI_TEXT_9 + 1, "text_glyph expects punctuation right after the digits"
+
+; text_print: the 0-terminated thin string at text_src (set by the caller) at
+; physical column X, row Y. Returns X = the column after the last glyph.
+text_print:
+        sty tp_row
+        ldy #0
+-       jsr tp_get
+        beq +
+        phy
+        ldy tp_row
+        jsr text_put
+        ply
+        inx
+        iny
+        bra -
++       ldy tp_row
+        rts
+tp_get:
+        lda $FFFF,y
+        rts
+text_src = tp_get + 1
+tp_row: .byte 0
+
+; text_num7: seven decimal digits (0..9 each, most significant first) at
+; tn_src (set by the caller) as "1,234,567" in the 10 physical cells X..X+9
+; on row Y: leading zeros and their commas blank, and the prefix glyph A
+; ($A4 "$", or $A0 for none) floating just left of the first digit.
+text_num7:
+        sta tn_pre
+        stx tn_x
+        sty tn_y
+        lda #0
+        sta tn_seen
+        sta tn_i
+        lda #$A0                    ; the prefix slot when all 7 digits show
+        jsr _tn_put
+_tn_loop:
+        ldx tn_i
+        cpx #1                      ; separators before digits 1 and 4
+        beq +
+        cpx #4
+        bne _tn_dig
++       lda #$A0
+        ldy tn_seen
+        beq +
+        lda #$AC                    ; ','
++       jsr _tn_put
+_tn_dig:
+        ldx tn_i
+        jsr tn_get
+        bne _tn_show
+        cpx #6                      ; the units digit always shows
+        beq _tn_show
+        ldy tn_seen
+        bne _tn_show
+        lda #$A0
+        bra _tn_out
+_tn_show:
+        ldy tn_seen
+        bne +
+        pha
+        dec tn_x                    ; the prefix sits left of the first digit
+        lda tn_pre
+        jsr _tn_put
+        pla
++       ldy #1
+        sty tn_seen
+        ora #$B0                    ; thin '0'
+_tn_out:
+        jsr _tn_put
+        inc tn_i
+        lda tn_i
+        cmp #7
+        bne _tn_loop
+        rts
+_tn_put:
+        ldx tn_x
+        ldy tn_y
+        jsr text_put
+        inc tn_x
+        rts
+tn_get:
+        lda $FFFF,x
+        rts
+tn_src = tn_get + 1
+tn_pre:  .byte 0
+tn_x:    .byte 0
+tn_y:    .byte 0
+tn_i:    .byte 0
+tn_seen: .byte 0
 .endif
 
 snc_char:                          ; low byte of the char id

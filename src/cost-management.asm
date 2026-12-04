@@ -30,17 +30,10 @@ COST_AIRPORT    = 10000
 
 FUNDS_INITIAL   = 20000
 
-; Menu-bar layout (row 0) for the "$XXXXXXX" field. No commas; leading zeros
-; are blanked so a value below 1,000,000 doesn't look like it has padding zeros.
+; Menu-bar layout (row 0): "$1,234,567" in thin text, right-aligned so it ends
+; at physical column 77 (text_num7, fcm_core.asm).
 FUNDS_ROW       = 0
-FUNDS_COL_DOL   = 30
-FUNDS_COL_MIL   = 31    ; millions digit       (blank if value < 1,000,000)
-FUNDS_COL_HT    = 32    ; hundred-thousands    (blank if value < 100,000)
-FUNDS_COL_TT    = 33    ; ten-thousands        (blank if value < 10,000)
-FUNDS_COL_T     = 34    ; thousands            (blank if value < 1,000)
-FUNDS_COL_H     = 35    ; hundreds             (blank if value < 100)
-FUNDS_COL_TE    = 36    ; tens                 (blank if value < 10)
-FUNDS_COL_U     = 37    ; units                (always shown)
+FUNDS_X         = 68
 
 ;---------------------------------------------------------------------------------------
 ; Public API
@@ -166,145 +159,14 @@ fd_powers_up:  .byte $0F,$01,$00,$00,$00,$00,$00
 
 funds_render:
         jsr funds_to_digits
-
-        ; $ glyph (col 20)
-        lda #UI_TEXT_DOLLAR
-        ldx #FUNDS_COL_DOL
+        lda #<fd_digits
+        sta tn_src
+        lda #>fd_digits
+        sta tn_src+1
+        lda #$A4                    ; thin '$'
+        ldx #FUNDS_X
         ldy #FUNDS_ROW
-        jsr set_fcm_char
-
-        ; --- digits 0..6 = millions..units, with leading-zero blanking ---
-        lda #0
-        sta fd_seen
-
-        ; millions (col 21)
-        lda fd_digits
-        beq _fr_d0_blank
-        jsr fr_set_seen
-        clc
-        adc #UI_TEXT_0
-        ldx #FUNDS_COL_MIL
-        ldy #FUNDS_ROW
-        jsr set_fcm_char
-        bra _fr_d1
-_fr_d0_blank:
-        lda #UI_TILE_MENU
-        ldx #FUNDS_COL_MIL
-        ldy #FUNDS_ROW
-        jsr set_fcm_char
-
-_fr_d1:
-        ; hundred-thousands (col 22)
-        lda fd_digits+1
-        ora fd_seen
-        beq _fr_d1_blank
-        lda fd_digits+1
-        jsr fr_set_seen
-        clc
-        adc #UI_TEXT_0
-        ldx #FUNDS_COL_HT
-        ldy #FUNDS_ROW
-        jsr set_fcm_char
-        bra _fr_d2
-_fr_d1_blank:
-        lda #UI_TILE_MENU
-        ldx #FUNDS_COL_HT
-        ldy #FUNDS_ROW
-        jsr set_fcm_char
-
-_fr_d2:
-        ; ten-thousands (col 23)
-        lda fd_digits+2
-        ora fd_seen
-        beq _fr_d2_blank
-        lda fd_digits+2
-        jsr fr_set_seen
-        clc
-        adc #UI_TEXT_0
-        ldx #FUNDS_COL_TT
-        ldy #FUNDS_ROW
-        jsr set_fcm_char
-        bra _fr_d3
-_fr_d2_blank:
-        lda #UI_TILE_MENU
-        ldx #FUNDS_COL_TT
-        ldy #FUNDS_ROW
-        jsr set_fcm_char
-
-_fr_d3:
-        ; thousands (col 24)
-        lda fd_digits+3
-        ora fd_seen
-        beq _fr_d3_blank
-        lda fd_digits+3
-        jsr fr_set_seen
-        clc
-        adc #UI_TEXT_0
-        ldx #FUNDS_COL_T
-        ldy #FUNDS_ROW
-        jsr set_fcm_char
-        bra _fr_d4
-_fr_d3_blank:
-        lda #UI_TILE_MENU
-        ldx #FUNDS_COL_T
-        ldy #FUNDS_ROW
-        jsr set_fcm_char
-
-_fr_d4:
-        ; hundreds (col 25)
-        lda fd_digits+4
-        ora fd_seen
-        beq _fr_d4_blank
-        lda fd_digits+4
-        jsr fr_set_seen
-        clc
-        adc #UI_TEXT_0
-        ldx #FUNDS_COL_H
-        ldy #FUNDS_ROW
-        jsr set_fcm_char
-        bra _fr_d5
-_fr_d4_blank:
-        lda #UI_TILE_MENU
-        ldx #FUNDS_COL_H
-        ldy #FUNDS_ROW
-        jsr set_fcm_char
-
-_fr_d5:
-        ; tens (col 26)
-        lda fd_digits+5
-        ora fd_seen
-        beq _fr_d5_blank
-        lda fd_digits+5
-        jsr fr_set_seen
-        clc
-        adc #UI_TEXT_0
-        ldx #FUNDS_COL_TE
-        ldy #FUNDS_ROW
-        jsr set_fcm_char
-        bra _fr_d6
-_fr_d5_blank:
-        lda #UI_TILE_MENU
-        ldx #FUNDS_COL_TE
-        ldy #FUNDS_ROW
-        jsr set_fcm_char
-
-_fr_d6:
-        ; units (col 27) -- always shown, even if value is zero
-        lda fd_digits+6
-        clc
-        adc #UI_TEXT_0
-        ldx #FUNDS_COL_U
-        ldy #FUNDS_ROW
-        jsr set_fcm_char
-        rts
-
-; Helper: mark "non-zero digit seen". Preserves A.
-fr_set_seen:
-        pha
-        lda #1
-        sta fd_seen
-        pla
-        rts
+        jmp text_num7
 
 ; --- state ---
 funds:                          ; current funds, 32-bit
@@ -321,5 +183,3 @@ fd_count:                       ; current digit accumulator
         .byte 0
 fd_digits:                      ; the 7 decoded digits (millions..units)
         .fill 7, 0
-fd_seen:                        ; 1 once a non-zero digit has been rendered
-        .byte 0

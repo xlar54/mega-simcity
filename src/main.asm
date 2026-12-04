@@ -5,6 +5,7 @@
         .cpu "45gs02"
         .include "platform.asm"
         .include "shared/ui_tile_layout.asm"
+        .include "shared/thin_enc.asm"     ; .enc "thin" for resident thin-text strings
 
 ;=======================================================================================
 ; BASIC stub - BANK 0 : SYS 8210 ($2012)

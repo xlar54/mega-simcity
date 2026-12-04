@@ -116,14 +116,8 @@ POLLUTION_PENALTY_STEP   = 50
 ; pop grows, instead of flipping all 9 cells at a single zone-wide threshold.
 
 POP_ROW       = 1               ; first status-strip row, under FUNDS row 0
-POP_COL_ICON  = 30
-POP_COL_MIL   = 31
-POP_COL_HT    = 32
-POP_COL_TT    = 33
-POP_COL_T     = 34
-POP_COL_H     = 35
-POP_COL_TE    = 36
-POP_COL_U     = 37
+POP_COL_ICON  = 33              ; logical col of the doubled icon (phys 66-67)
+POP_X         = 68              ; thin "1,234,567", physical 68..77 (as the funds)
 
 ; Saturating +1 on a news.asm problem counter (zones failing a growth gate).
 NEWS_GATE_COUNT .macro counter
@@ -2187,128 +2181,14 @@ population_render:
         ldx #POP_COL_ICON
         ldy #POP_ROW
         jsr set_fcm_char16
-
-        lda #0
-        sta pop_seen
-
-        lda pop_digits
-        beq _pr_d0_blank
-        jsr pr_set_seen
-        clc
-        adc #UI_TEXT_0
-        ldx #POP_COL_MIL
+        lda #<pop_digits
+        sta tn_src
+        lda #>pop_digits
+        sta tn_src+1
+        lda #$A0                    ; no prefix
+        ldx #POP_X
         ldy #POP_ROW
-        jsr set_fcm_char
-        bra _pr_d1
-_pr_d0_blank:
-        lda #UI_TILE_STATUS_LIGHT
-        ldx #POP_COL_MIL
-        ldy #POP_ROW
-        jsr set_fcm_char
-
-_pr_d1:
-        lda pop_digits+1
-        ora pop_seen
-        beq _pr_d1_blank
-        lda pop_digits+1
-        jsr pr_set_seen
-        clc
-        adc #UI_TEXT_0
-        ldx #POP_COL_HT
-        ldy #POP_ROW
-        jsr set_fcm_char
-        bra _pr_d2
-_pr_d1_blank:
-        lda #UI_TILE_STATUS_LIGHT
-        ldx #POP_COL_HT
-        ldy #POP_ROW
-        jsr set_fcm_char
-
-_pr_d2:
-        lda pop_digits+2
-        ora pop_seen
-        beq _pr_d2_blank
-        lda pop_digits+2
-        jsr pr_set_seen
-        clc
-        adc #UI_TEXT_0
-        ldx #POP_COL_TT
-        ldy #POP_ROW
-        jsr set_fcm_char
-        bra _pr_d3
-_pr_d2_blank:
-        lda #UI_TILE_STATUS_LIGHT
-        ldx #POP_COL_TT
-        ldy #POP_ROW
-        jsr set_fcm_char
-
-_pr_d3:
-        lda pop_digits+3
-        ora pop_seen
-        beq _pr_d3_blank
-        lda pop_digits+3
-        jsr pr_set_seen
-        clc
-        adc #UI_TEXT_0
-        ldx #POP_COL_T
-        ldy #POP_ROW
-        jsr set_fcm_char
-        bra _pr_d4
-_pr_d3_blank:
-        lda #UI_TILE_STATUS_LIGHT
-        ldx #POP_COL_T
-        ldy #POP_ROW
-        jsr set_fcm_char
-
-_pr_d4:
-        lda pop_digits+4
-        ora pop_seen
-        beq _pr_d4_blank
-        lda pop_digits+4
-        jsr pr_set_seen
-        clc
-        adc #UI_TEXT_0
-        ldx #POP_COL_H
-        ldy #POP_ROW
-        jsr set_fcm_char
-        bra _pr_d5
-_pr_d4_blank:
-        lda #UI_TILE_STATUS_LIGHT
-        ldx #POP_COL_H
-        ldy #POP_ROW
-        jsr set_fcm_char
-
-_pr_d5:
-        lda pop_digits+5
-        ora pop_seen
-        beq _pr_d5_blank
-        lda pop_digits+5
-        jsr pr_set_seen
-        clc
-        adc #UI_TEXT_0
-        ldx #POP_COL_TE
-        ldy #POP_ROW
-        jsr set_fcm_char
-        bra _pr_d6
-_pr_d5_blank:
-        lda #UI_TILE_STATUS_LIGHT
-        ldx #POP_COL_TE
-        ldy #POP_ROW
-        jsr set_fcm_char
-
-_pr_d6:
-        ; Units digit always renders -- a city with 0 people still shows "0".
-        lda pop_digits+6
-        clc
-        adc #UI_TEXT_0
-        ldx #POP_COL_U
-        ldy #POP_ROW
-        jmp set_fcm_char
-
-pr_set_seen:
-        ldx #1
-        stx pop_seen
-        rts
+        jmp text_num7
 
 ;---------------------------------------------------------------------------------------
 ; Internal: convert `population` (24-bit) to pop_digits[0..6] (millions..units).
@@ -2530,5 +2410,3 @@ pd_count:
         .byte 0
 pop_digits:
         .fill 7, 0
-pop_seen:
-        .byte 0

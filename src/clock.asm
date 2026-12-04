@@ -23,8 +23,7 @@ sim_speed_fpm_hi:           .byte >FPM_SLOW, >FPM_NORMAL, >FPM_FAST
 ; Menu-bar layout, row 0: "Mmm YYYY" centered on the menu line (date starts at
 ; col 20), then a small gap before the $ funds field.
 CLK_ROW      = 0
-CLK_COL_MON  = 20           ; month: 3 chars starting here (cols 20..22)
-CLK_COL_YR   = 24           ; year:  4 digits starting here (cols 24..27)
+CLK_X        = 36           ; physical column of "Jan 2026" (thin text, centred)
 
 ;---------------------------------------------------------------------------------------
 ; Public API
@@ -214,63 +213,30 @@ _cu_done:
 ;---------------------------------------------------------------------------------------
 
 clock_render:
-        ; Month: 3 chars from month_chars[(sim_month-1) * 3 ..]
-        lda sim_month
-        sec
-        sbc #1
-        sta clk_tmp
-        asl                         ; *2
-        clc
-        adc clk_tmp                 ; *3
-        sta clk_mon_base
-
-        ldx clk_mon_base
-        lda month_chars,x
-        ldx #CLK_COL_MON
+        jsr year_to_digits          ; (clobbers X: done before the drawing)
+        lda sim_month               ; "Jan": month_names + (month - 1) * 4
+        asl
+        asl
+        adc #<(month_names - 4)     ; (carry clear: month <= 12)
+        sta text_src
+        lda #>(month_names - 4)
+        adc #0
+        sta text_src+1
+        ldx #CLK_X
         ldy #CLK_ROW
-        jsr set_fcm_char
-        ldx clk_mon_base
+        jsr text_print
+        inx                         ; one blank cell, then the year
+        ldy #0
+-       lda year_d,y
+        ora #$B0                    ; thin '0'
+        phy
+        ldy #CLK_ROW
+        jsr text_put
+        ply
         inx
-        lda month_chars,x
-        ldx #CLK_COL_MON+1
-        ldy #CLK_ROW
-        jsr set_fcm_char
-        ldx clk_mon_base
-        inx
-        inx
-        lda month_chars,x
-        ldx #CLK_COL_MON+2
-        ldy #CLK_ROW
-        jsr set_fcm_char
-
-        ; Year: 4 digits. Year starts at 2026 and only grows, so no leading-zero
-        ; blanking needed.
-        jsr year_to_digits
-
-        lda year_d
-        clc
-        adc #UI_TEXT_0
-        ldx #CLK_COL_YR
-        ldy #CLK_ROW
-        jsr set_fcm_char
-        lda year_d+1
-        clc
-        adc #UI_TEXT_0
-        ldx #CLK_COL_YR+1
-        ldy #CLK_ROW
-        jsr set_fcm_char
-        lda year_d+2
-        clc
-        adc #UI_TEXT_0
-        ldx #CLK_COL_YR+2
-        ldy #CLK_ROW
-        jsr set_fcm_char
-        lda year_d+3
-        clc
-        adc #UI_TEXT_0
-        ldx #CLK_COL_YR+3
-        ldy #CLK_ROW
-        jsr set_fcm_char
+        iny
+        cpy #4
+        bne -
         rts
 
 ;---------------------------------------------------------------------------------------
@@ -313,19 +279,13 @@ _ytd_next:
 yd_powers_lo:  .byte <1000, <100, <10, <1
 yd_powers_hi:  .byte >1000, >100, >10, >1
 
-month_chars:                ; 3 chars per month, in calendar order
-        .byte UI_TEXT_J, UI_TEXT_A, UI_TEXT_N
-        .byte UI_TEXT_F, UI_TEXT_E, UI_TEXT_B
-        .byte UI_TEXT_M, UI_TEXT_A, UI_TEXT_R
-        .byte UI_TEXT_A, UI_TEXT_P, UI_TEXT_R
-        .byte UI_TEXT_M, UI_TEXT_A, UI_TEXT_Y
-        .byte UI_TEXT_J, UI_TEXT_U, UI_TEXT_N
-        .byte UI_TEXT_J, UI_TEXT_U, UI_TEXT_L
-        .byte UI_TEXT_A, UI_TEXT_U, UI_TEXT_G
-        .byte UI_TEXT_S, UI_TEXT_E, UI_TEXT_P
-        .byte UI_TEXT_O, UI_TEXT_C, UI_TEXT_T
-        .byte UI_TEXT_N, UI_TEXT_O, UI_TEXT_V
-        .byte UI_TEXT_D, UI_TEXT_E, UI_TEXT_C
+        .enc "thin"
+month_names:                ; 4 bytes per month ("Jan", 0), calendar order
+        .text "Jan", 0, "Feb", 0, "Mar", 0, "Apr", 0, "May", 0, "Jun", 0
+        .text "Jul", 0, "Aug", 0, "Sep", 0, "Oct", 0, "Nov", 0, "Dec", 0
+str_game_title:
+        .text "MegaCity", 0
+        .enc "none"
 
 ; --- state ---
 sim_month:                  ; 1..12

@@ -17,7 +17,8 @@
 NEWS_ROW                = 2
 NEWS_COL                = TOP_BTN_COUNT * TOP_BTN_W + 1     ; one cell right of the last top button
 NEWS_WIDTH              = VIEW_COLS - NEWS_COL - 1          ; 28 cells
-NEWS_SPACE              = $FF       ; encoded space (drawn as UI_TILE_STATUS_LIGHT)
+NEWS_X                  = NEWS_COL * 2                      ; thin text: physical columns
+NEWS_W                  = NEWS_WIDTH * 2
 NEWS_DEMAND_SHOW        = 24        ; valve at/above which "build more X" is reported
 NEWS_TAX_HIGH           = 10        ; R, C or I tax rate at/above which taxes are a problem
 NEWS_CRIME_HIGH         = 100       ; average crime at homes
@@ -26,14 +27,7 @@ NEWS_FUNDS_LOW          = 2000
 NEWS_MAX_CANDIDATES     = 22
 NEWS_SRC                = $E8       ; 16-bit string pointer (free BASIC zero page, see landvalue.asm)
 
-        .enc "news"
-        .cdef "AZ", UI_TEXT_A
-        .cdef "09", UI_TEXT_0
-        .cdef "  ", NEWS_SPACE
-        .cdef ",,", UI_TEXT_COMMA
-        .cdef "..", UI_TEXT_DOT
-        .cdef "$$", UI_TEXT_DOLLAR
-        .cdef "::", UI_TEXT_COLON
+        .enc "thin"
 
 NEWS_TEXT .macro text
         .text \text
@@ -42,29 +36,29 @@ NEWS_TEXT .macro text
 .endmacro
 
         .section lowram             ; message text + tables live in low RAM
-news_text_welcome:      #NEWS_TEXT "WELCOME, MAYOR. ZONE LAND"
-news_text_power:        #NEWS_TEXT "SOME ZONES HAVE NO POWER"
-news_text_road:         #NEWS_TEXT "ZONES NEED ROAD ACCESS"
-news_text_res:          #NEWS_TEXT "CITIZENS WANT MORE HOUSING"
-news_text_com:          #NEWS_TEXT "SHOPS WANTED: ZONE STORES"
-news_text_ind:          #NEWS_TEXT "JOBS WANTED: ZONE INDUSTRY"
-news_text_tax:          #NEWS_TEXT "TAXES ARE TOO HIGH"
-news_text_crime:        #NEWS_TEXT "CRIME IS UP. ADD POLICE"
-news_text_poll:         #NEWS_TEXT "POLLUTION IS HURTING HOMES"
-news_text_funds:        #NEWS_TEXT "CITY FUNDS ARE RUNNING LOW"
-news_text_ok:           #NEWS_TEXT "CITY IS RUNNING SMOOTHLY"
-news_text_stadium:      #NEWS_TEXT "CITIZENS DEMAND A STADIUM"
-news_text_seaport:      #NEWS_TEXT "INDUSTRY NEEDS A SEAPORT"
-news_text_airport:      #NEWS_TEXT "COMMERCE NEEDS AN AIRPORT"
-news_text_fire:         #NEWS_TEXT "FIRE: CLICK HERE TO SEE IT"
-news_text_flood:        #NEWS_TEXT "FLOODING: CLICK TO SEE IT"
-news_text_tornado:      #NEWS_TEXT "TORNADO: CLICK TO SEE IT"
-news_text_monster:      #NEWS_TEXT "MONSTER: CLICK TO SEE IT"
-news_text_quake:        #NEWS_TEXT "EARTHQUAKE: CLICK TO SEE"
-news_text_wear:         #NEWS_TEXT "ROADS CRUMBLE: FUND THEM"
-news_text_riot:         #NEWS_TEXT "RIOTS: CLICK TO SEE THEM"
-news_text_meltdown:     #NEWS_TEXT "MELTDOWN: CLICK TO SEE IT"
-news_text_plant:        #NEWS_TEXT "A WORN OUT PLANT SHUT DOWN"
+news_text_welcome:      #NEWS_TEXT "Welcome, Mayor. Zone land"
+news_text_power:        #NEWS_TEXT "Some zones have no power"
+news_text_road:         #NEWS_TEXT "Zones need road access"
+news_text_res:          #NEWS_TEXT "Citizens want more housing"
+news_text_com:          #NEWS_TEXT "Shops wanted: zone stores"
+news_text_ind:          #NEWS_TEXT "Jobs wanted: zone industry"
+news_text_tax:          #NEWS_TEXT "Taxes are too high"
+news_text_crime:        #NEWS_TEXT "Crime is up. Add police"
+news_text_poll:         #NEWS_TEXT "Pollution is hurting homes"
+news_text_funds:        #NEWS_TEXT "City funds are running low"
+news_text_ok:           #NEWS_TEXT "City is running smoothly"
+news_text_stadium:      #NEWS_TEXT "Citizens demand a stadium"
+news_text_seaport:      #NEWS_TEXT "Industry needs a seaport"
+news_text_airport:      #NEWS_TEXT "Commerce needs an airport"
+news_text_fire:         #NEWS_TEXT "Fire: click here to see it"
+news_text_flood:        #NEWS_TEXT "Flooding: click to see it"
+news_text_tornado:      #NEWS_TEXT "Tornado: click to see it"
+news_text_monster:      #NEWS_TEXT "Monster: click to see it"
+news_text_quake:        #NEWS_TEXT "Earthquake: click to see"
+news_text_wear:         #NEWS_TEXT "Roads crumble: fund them"
+news_text_riot:         #NEWS_TEXT "Riots: click to see them"
+news_text_meltdown:     #NEWS_TEXT "Meltdown: click to see it"
+news_text_plant:        #NEWS_TEXT "A worn out plant shut down"
         .enc "none"
 
 NEWS_WELCOME            = 0
@@ -269,42 +263,28 @@ news_update:
         jmp news_render
 +       rts
 
-; Draw the current message, padded with the status-row tile.
+; Draw the current message in thin text, padded with blanks.
 news_render:
         ldx news_msg
         lda news_text_lo,x
-        sta NEWS_SRC
+        sta _nr_get+1
         lda news_text_hi,x
-        sta NEWS_SRC+1
-        lda #0
-        sta news_i
-        sta news_end
-_nr_loop:
-        lda news_end
-        bne _nr_blank
-        ldy news_i
-        lda (NEWS_SRC),y
-        bne +
-        lda #1
-        sta news_end
-        bra _nr_blank
-+       cmp #NEWS_SPACE
-        bne _nr_draw
-_nr_blank:
-        lda #UI_TILE_STATUS_LIGHT
-_nr_draw:
-        pha
-        lda news_i
-        clc
-        adc #NEWS_COL
-        tax
+        sta _nr_get+2
+        ldx #NEWS_X
+        ldy #0
+_nr_get:
+        lda $FFFF,y
+        beq +                       ; past the end: stay on the 0, draw blanks
+        iny
+        bra ++
++       lda #$A0
++       phy
         ldy #NEWS_ROW
-        pla
-        jsr set_fcm_char
-        inc news_i
-        lda news_i
-        cmp #NEWS_WIDTH
-        bne _nr_loop
+        jsr text_put
+        ply
+        inx
+        cpx #NEWS_X + NEWS_W
+        bne _nr_get
         rts
 
 ;---------------------------------------------------------------------------------------
@@ -317,6 +297,4 @@ news_dirty:     .byte 1
 news_unpowered: .byte 0     ; zones that failed the power gate this month (population.asm)
 news_noroad:    .byte 0     ; zones that failed the road gate this month
 news_last_unpowered: .byte 0 ; last month's news_unpowered (ovr-eval.asm)
-news_i:         .byte 0
-news_end:       .byte 0
 news_cand:      .fill NEWS_MAX_CANDIDATES, 0

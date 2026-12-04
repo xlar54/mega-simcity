@@ -72,40 +72,14 @@ render_ui:
         ldy #2
         jsr render_fill_rect
 
-        ; Title at the top-left of the menu bar (cols 1..8); the FUNDS readout
-        ; takes the rest of the bar starting at col 18 (cost-management.asm).
-        lda #UI_TEXT_M
-        ldx #1
-        ldy #0
-        jsr set_fcm_char
-        lda #UI_TEXT_E
+        ; Title at the top-left of the menu bar, in thin text.
+        lda #<str_game_title
+        sta text_src
+        lda #>str_game_title
+        sta text_src+1
         ldx #2
         ldy #0
-        jsr set_fcm_char
-        lda #UI_TEXT_G
-        ldx #3
-        ldy #0
-        jsr set_fcm_char
-        lda #UI_TEXT_A
-        ldx #4
-        ldy #0
-        jsr set_fcm_char
-        lda #UI_TEXT_C
-        ldx #5
-        ldy #0
-        jsr set_fcm_char
-        lda #UI_TEXT_I
-        ldx #6
-        ldy #0
-        jsr set_fcm_char
-        lda #UI_TEXT_T
-        ldx #7
-        ldy #0
-        jsr set_fcm_char
-        lda #UI_TEXT_Y
-        ldx #8
-        ldy #0
-        jsr set_fcm_char
+        jsr text_print
         jsr funds_render            ; FUNDS: $xxx,xxx at cols 30+, row 0
         jsr clock_render            ; DATE:  Mmm YYYY at cols 20+, row 0
         jsr population_render        ; POP:   icon + 7 digits at cols 30+, row 1
