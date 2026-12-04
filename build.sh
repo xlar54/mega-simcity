@@ -46,6 +46,8 @@ rm -f mega-simcity.d81
 for n in fire flood melt monster crime traffic; do
     args+=(-f "scn-$n" -T SEQ -w "../src/assets/scenarios/scn-$n.sav")
 done
+# Showcase city for the Load City dialog (tools/bigcity/grow.sh).
+args+=(-f "metropolis.sim" -T SEQ -w "../src/assets/cities/metropolis.sim")
 cc1541 "${args[@]}" mega-simcity.d81 >/dev/null
 cd ..
 echo "Built target/mega-simcity.d81"
