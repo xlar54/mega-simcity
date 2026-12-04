@@ -4,19 +4,15 @@
 ; Sprite 0 = mouse pointer (follows mouse_x/y).
 ; Sprite 1 = yellow map cursor block (follows mouse_tile_x/y when over the map).
 ; Sprite 2 = toolbox selector block, positioned only on a toolbar click.
+; Sprite 3 = the tool-footprint cursor (road / zone / plant / park / airport).
+; Sprites 4-7 belong to actors.asm (4 + 5 the tornado / monster, 6 + 7 the
+; plane, ship and fire truck).
 ;
 ; Handlers (mouse.asm, viewport, toolbar) only set logical state. sprites_refresh
 ; reflects sprites 0 and 1 onto the hardware once per frame; sprite 2 moves only
 ; via sprite_position_selector (on click / at init). No other module pokes
 ; sprite registers.
 ;=======================================================================================
-
-; Sprite 4 (temporary): a yellow lightning bolt parked just below the last
-; toolbar icon. Fixed position; X gets the real-hardware correction like the other
-; toolbar sprites. Last toolbar row top = (UI_BTN_COUNT-2)*8 + UI_TOOL_SELECTOR_Y;
-; the icon is 16px tall, so +18 drops the bolt a couple px below it.
-LIGHTNING_SPRITE_X      = SPRITE_SCREEN_X + 12
-LIGHTNING_SPRITE_Y      = UI_TOOL_SELECTOR_Y + ((UI_BTN_COUNT - 2) * 8) + 18
 
 ; Detect Xemu vs real hardware and set the per-sprite X correction. The Xemu
 ; author specifies PLATFORM_FLAGS ($D60F) bit 5: set on real MEGA65 hardware,
@@ -72,10 +68,6 @@ sprites_init:
         sta SPRITE2_COLOR
         lda #$0A                ; yellow road cursor (8x8)
         sta SPRITE3_COLOR
-        lda #$0A                ; yellow lightning bolt body (sprite 4)
-        sta SPRITE4_COLOR
-        lda #$00                ; black lightning outline (sprite 5)
-        sta SPRITE5_COLOR
 
         lda SPRITE_MULTICOLOR
         and #%11000000          ; sprites 0-5 mono
@@ -92,7 +84,7 @@ sprites_init:
 
         lda SPRITE_ENABLE
         and #%11000000
-        ora #%00110101          ; sprite 0 (pointer) + 2 (selector) + 4,5 (lightning)
+        ora #%00000101          ; sprite 0 (pointer) + 2 (selector); 4/5 = big actor
         sta SPRITE_ENABLE
 
         ; Shape pointers: 0 = arrow, 1 = block, 2 = block (selector).
@@ -106,27 +98,6 @@ sprites_init:
         sta mouse_sprite_ptrs+6
         lda #>(sprite_road_cursor_shape / 64)
         sta mouse_sprite_ptrs+7
-
-        ; Sprite 4: yellow lightning bolt body, parked below the last toolbar icon.
-        ; Sprite 5: its black outline (the bolt dilated 1px), one px higher so it
-        ; peeks out around all sides; sprite 4 draws in front and covers the middle.
-        lda #<(sprite_lightning_shape / 64)
-        sta mouse_sprite_ptrs+8
-        lda #>(sprite_lightning_shape / 64)
-        sta mouse_sprite_ptrs+9
-        lda #<(sprite_lightning_outline_shape / 64)
-        sta mouse_sprite_ptrs+10
-        lda #>(sprite_lightning_outline_shape / 64)
-        sta mouse_sprite_ptrs+11
-        clc
-        lda #LIGHTNING_SPRITE_X
-        adc sprite_x_fix
-        sta SPRITE4_X
-        sta SPRITE5_X               ; outline shares the X; its shape holds the offset
-        lda #LIGHTNING_SPRITE_Y
-        sta SPRITE4_Y
-        lda #LIGHTNING_SPRITE_Y-1
-        sta SPRITE5_Y
 
         ; Initial placement from current state.
         jsr mouse_position_pointer_on_cursor_sprite
@@ -298,173 +269,6 @@ sprite3_use_park_shape:
 sprites_shutdown:
         lda SPRITE_ENABLE
         and #%11000000
-        sta SPRITE_ENABLE
-        rts
-
-;=======================================================================================
-; TEMP test: each frame, move the lightning bolt (sprites 4 & 5) to the top-left
-; cell of one visible zone, cycling through them round-robin. Scans the visible
-; cell window; is_zone_origin_value (city.asm) is true ONLY for the 3 TL cell
-; values (one per R/C/I), so each 3x3 zone is found exactly once. Speed is
-; unimportant; this is throwaway.
-;=======================================================================================
-BOLT_ZONE_MAX = 64
-
-bolt_test_update:
-        lda #0
-        sta bolt_zone_count
-        sta bolt_row_i
-        lda view_y
-        asl
-        sta bolt_scan_cy
-_btu_row:
-        lda #0
-        sta bolt_col_i
-        lda view_x
-        asl
-        sta bolt_scan_cx
-_btu_col:
-        lda bolt_scan_cx
-        sta city_ptr_x
-        lda bolt_scan_cy
-        sta city_ptr_y
-        jsr city_cell_ptr
-        ldz #0
-        lda [MAP_PTR],z
-        jsr is_zone_origin_value
-        bcs _btu_found
-        ; Police + fire-station buildings consume power too -- show the bolt
-        ; over an unpowered one. The TL cell of each 3x3 footprint has value
-        ; *_CELL_FIRST (offset 0), so a simple equality check picks the origin
-        ; without iterating the rest of the structure footprint.
-        cmp #POLICE_CELL_FIRST
-        beq _btu_found
-        cmp #STADIUM_CELL_FIRST
-        beq _btu_found
-        cmp #SEAPORT_CELL_FIRST
-        beq _btu_found
-        cmp #AIRPORT_CELL_FIRST
-        beq _btu_found
-        cmp #FIRESTATION_CELL_FIRST
-        bne _btu_next
-_btu_found:
-        ; only round-robin over UNPOWERED zones (power.asm marked the powered ones).
-        ; city_cell_ptr above left the cell offset, so reuse it for the power array.
-        jsr power_ptr_into_map
-        ldz #0
-        lda [MAP_PTR],z
-        bne _btu_next               ; powered -> no bolt
-        ldx bolt_zone_count
-        cpx #BOLT_ZONE_MAX
-        bcs _btu_next
-        lda bolt_col_i              ; store view-relative cell (col_i = vrx, row_i = vry)
-        sta bolt_zx,x
-        lda bolt_row_i
-        sta bolt_zy,x
-        inx
-        stx bolt_zone_count
-_btu_next:
-        inc bolt_scan_cx
-        inc bolt_col_i
-        lda bolt_col_i
-        cmp #(MAIN_TILE_COLS * 2)
-        bne _btu_col
-        inc bolt_scan_cy
-        inc bolt_row_i
-        lda bolt_row_i
-        cmp #(MAIN_TILE_ROWS * 2)
-        bne _btu_row
-
-        lda bolt_zone_count
-        bne _btu_have
-        jmp bolt_hide               ; no visible zones -> hide the bolt
-_btu_have:
-        lda bolt_rr                 ; target = bolt_rr mod count
-_btu_mod:
-        cmp bolt_zone_count
-        bcc _btu_moddone
-        sec
-        sbc bolt_zone_count
-        bra _btu_mod
-_btu_moddone:
-        tax                         ; X = chosen zone index
-        inc bolt_rr
-
-        lda bolt_zx,x               ; sprite X = vrx*8 + screen origin
-        sta bolt_sx
-        lda #0
-        sta bolt_sx+1
-        asl bolt_sx
-        rol bolt_sx+1
-        asl bolt_sx
-        rol bolt_sx+1
-        asl bolt_sx
-        rol bolt_sx+1
-        clc
-        lda bolt_sx
-        adc #<(SPRITE_SCREEN_X + MAIN_PIXEL_X)
-        sta bolt_sx
-        lda bolt_sx+1
-        adc #>(SPRITE_SCREEN_X + MAIN_PIXEL_X)
-        sta bolt_sx+1
-
-        lda bolt_zy,x               ; sprite Y = vry*8 + screen origin
-        asl
-        asl
-        asl
-        clc
-        adc #(SPRITE_SCREEN_Y + MAIN_PIXEL_Y)
-        sta bolt_sy
-
-        lda SPRITE_ENABLE           ; make sure both bolt sprites are on
-        ora #%00110000
-        sta SPRITE_ENABLE
-        ; fall through to bolt_set_position
-
-; Position sprites 4 (body) & 5 (outline) at 16-bit sprite X = bolt_sx, Y = bolt_sy
-; (sprite 5 one px higher). Applies sprite_x_fix and the per-sprite X MSB bit.
-bolt_set_position:
-        clc
-        lda bolt_sx
-        adc sprite_x_fix
-        sta bolt_sx
-        lda bolt_sx+1
-        adc #0
-        sta bolt_sx+1
-
-        lda bolt_sx
-        sta SPRITE4_X
-        sta SPRITE5_X
-        lda bolt_sy
-        sta SPRITE4_Y
-        sec
-        sbc #1
-        sta SPRITE5_Y
-
-        lda SPRITE_X_MSB            ; X bit 8 for sprites 4 and 5
-        and #%11001111
-        sta SPRITE_X_MSB
-        lda bolt_sx+1
-        and #$01
-        beq +
-        lda SPRITE_X_MSB
-        ora #%00110000
-        sta SPRITE_X_MSB
-+
-        lda VIC4_SPRXMSB9          ; clear the 640-mode X bit and the Y MSBs (Y<256)
-        and #%11001111
-        sta VIC4_SPRXMSB9
-        lda VIC4_SPRYMSB8
-        and #%11001111
-        sta VIC4_SPRYMSB8
-        lda VIC4_SPRYMSB9
-        and #%11001111
-        sta VIC4_SPRYMSB9
-        rts
-
-bolt_hide:
-        lda SPRITE_ENABLE
-        and #%11001111              ; disable sprites 4 and 5
         sta SPRITE_ENABLE
         rts
 
@@ -844,28 +648,6 @@ mouse_sprite_mode:
 sprite_x_fix:
         .byte 0                     ; real-hardware sprite-X correction (0 or 16)
 
-; TEMP bolt round-robin state
-bolt_rr:
-        .byte 0
-bolt_zone_count:
-        .byte 0
-bolt_scan_cx:
-        .byte 0
-bolt_scan_cy:
-        .byte 0
-bolt_col_i:
-        .byte 0
-bolt_row_i:
-        .byte 0
-bolt_sx:
-        .word 0
-bolt_sy:
-        .byte 0
-bolt_zx:
-        .fill BOLT_ZONE_MAX, 0
-bolt_zy:
-        .fill BOLT_ZONE_MAX, 0
-
         .align 16
 mouse_sprite_ptrs:
         .fill 16, 0
@@ -989,62 +771,6 @@ sprite_zone_cursor_shape:
         .byte %10000000,%00000000,%00000001
         .byte %10000000,%00000000,%00000001
         .byte %11111111,%11111111,%11111111
-        .byte %00000000,%00000000,%00000000
-        .byte %00000000,%00000000,%00000000
-        .byte %00000000,%00000000,%00000000
-        .byte %00000000,%00000000,%00000000
-        .byte %00000000,%00000000,%00000000
-        .byte %00000000,%00000000,%00000000
-        .byte %00000000,%00000000,%00000000
-        .byte %00000000,%00000000,%00000000
-        .byte %00000000,%00000000,%00000000
-        .byte %00000000
-
-        ; Lightning bolt body (sprite 4): yellow, ~6px wide x 9px tall, kept inside
-        ; cols 1-5 so the black outline (sprite 5) has a 1px margin on every side.
-        ; Top-left downstroke, a rightward kink, then tapering to a point.
-        .align 64
-sprite_lightning_shape:
-        .byte %00011000,%00000000,%00000000
-        .byte %00111000,%00000000,%00000000
-        .byte %01110000,%00000000,%00000000
-        .byte %01111100,%00000000,%00000000
-        .byte %00001100,%00000000,%00000000
-        .byte %00011000,%00000000,%00000000
-        .byte %00110000,%00000000,%00000000
-        .byte %00100000,%00000000,%00000000
-        .byte %01000000,%00000000,%00000000
-        .byte %00000000,%00000000,%00000000
-        .byte %00000000,%00000000,%00000000
-        .byte %00000000,%00000000,%00000000
-        .byte %00000000,%00000000,%00000000
-        .byte %00000000,%00000000,%00000000
-        .byte %00000000,%00000000,%00000000
-        .byte %00000000,%00000000,%00000000
-        .byte %00000000,%00000000,%00000000
-        .byte %00000000,%00000000,%00000000
-        .byte %00000000,%00000000,%00000000
-        .byte %00000000,%00000000,%00000000
-        .byte %00000000,%00000000,%00000000
-        .byte %00000000
-
-        ; Lightning outline (sprite 5): the bolt body dilated by 1px (8-connected),
-        ; so when drawn one px above sprite 4 it forms a 1px black border. The body
-        ; sits at rows 1-9 here to align with sprite 4 (which is one px lower).
-        .align 64
-sprite_lightning_outline_shape:
-        .byte %00111100,%00000000,%00000000
-        .byte %01111100,%00000000,%00000000
-        .byte %11111100,%00000000,%00000000
-        .byte %11111110,%00000000,%00000000
-        .byte %11111110,%00000000,%00000000
-        .byte %11111110,%00000000,%00000000
-        .byte %01111110,%00000000,%00000000
-        .byte %01111100,%00000000,%00000000
-        .byte %11111000,%00000000,%00000000
-        .byte %11110000,%00000000,%00000000
-        .byte %11100000,%00000000,%00000000
-        .byte %00000000,%00000000,%00000000
         .byte %00000000,%00000000,%00000000
         .byte %00000000,%00000000,%00000000
         .byte %00000000,%00000000,%00000000

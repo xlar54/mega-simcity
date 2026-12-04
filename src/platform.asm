@@ -69,6 +69,7 @@ SPRITE2_COLOR           = $D029
 SPRITE3_COLOR           = $D02A
 SPRITE4_COLOR           = $D02B
 SPRITE5_COLOR           = $D02C
+SPRITE_16COLOUR         = $D06B    ; VIC-IV SPR16EN: bit n = sprite n is 16-colour (also VIC4_CHARPTRMB's address above: that name is wrong, $D06B holds no char pointer)
 
 MULTINA                 = $D770
 MULTINB                 = $D774
@@ -713,8 +714,8 @@ FIRE_CELL_A             = 60
 FIRE_CELL_B             = 61
 FIRE_CELL_NEW           = 62
 FLOOD_CELL              = 63
-TORNADO_CELL            = 64
-MONSTER_CELL            = 65        ; the monster (ovr-sim), drawn like the tornado
+TORNADO_CELL            = 64        ; retired: the tornado / monster are sprites now
+MONSTER_CELL            = 65        ; (actors.asm big_frame); nothing writes 64 / 65
 RADIATION_CELL          = 66        ; nuclear fallout: unbuildable, decays slowly
 DISASTER_CELL_FIRST     = FIRE_CELL_A
 DISASTER_CELL_LAST      = RADIATION_CELL

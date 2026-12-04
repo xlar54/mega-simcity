@@ -47,9 +47,10 @@ app_loop:
         jsr clock_tick              ; advance the in-game month every 3 wall minutes
         jsr render_frame
         jsr sprites_refresh
-        jsr actors_frame            ; monster / fire truck / plane / ship sprites (actors.asm)
+        jsr actors_frame            ; fire truck / plane / ship sprites (actors.asm)
+        jsr big_frame               ; tornado / monster sprites (actors.asm)
         jsr power_update            ; recompute zone power if the network changed
-        jsr bolt_test_update        ; round-robin the bolt over UNPOWERED zones
+        jsr blink_update            ; flash a bolt on unpowered zones / buildings (render.asm)
         jsr funds_update            ; redraw FUNDS readout if it changed
         jsr clock_update            ; redraw DATE readout if it changed
         jsr population_update       ; redraw POP readout if it changed

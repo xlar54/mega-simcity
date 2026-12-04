@@ -26,8 +26,8 @@ SAVE_VERSION            = 1         ; the save format (ovr-disk.asm header comme
 ; ovr-sim keeps its persistent state (fire / flood lists, tornado, rng) in one
 ; block at a fixed window address so ovr-disk can save and restore it straight
 ; from ovr-sim's Attic slot. ovr-sim asserts it fits.
-SIM_STATE_ADDR          = $AE00
-SIM_STATE_LEN           = $0200
+SIM_STATE_ADDR          = $AE40
+SIM_STATE_LEN           = $01C0
 SIM2_FN_MONTHLY         = 0         ; ovr-sim2 entry points
 SIM2_FN_FIXUP           = 1
 

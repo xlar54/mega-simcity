@@ -89,11 +89,12 @@ loader_entry:
         jsr ui_load
         jsr boot_load_buildings              ; stadium/seaport art -> char RAM
         jsr boot_load_airport                ; 16x16 airport art + cursor -> bank 5 (last KERNAL call)
-        jsr boot_load_actor_shapes           ; monster / truck / plane / ship sprites -> bank 5
+        jsr boot_load_actor_shapes           ; truck / plane / ship sprites + bolt char -> bank 5
         jsr splash_off                       ; blank + VIC registers back: the picture's
                                              ; memory is about to be reused
         jsr tiles_apply_palette
         jsr boot_expand_chars                ; 640 mode: double every char's pixels (see below)
+        jsr boot_big_sprites                 ; tornado / monster frames + sprite palette bank
         jsr boot_wait_screen                 ; "Building your city..." for main's init
 
         ; --- Stage 3: hand off to the tail trampoline ---------------------------------

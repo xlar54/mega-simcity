@@ -267,15 +267,40 @@ AIRPORT_LAYOUT_ADDR     = AIRPORT_RT_ADDR + $200
 AIRPORT_CHAR_BASE       = (AIRPORT_ASSET_ADDR + $300 - CHAR_DATA) / 64
         .cerror AIRPORT_ASSET_ADDR + $300 + AIRPORT_ART_CHARS * 64 > $60000, "airport art overflows bank 5"
         .cerror BLDG_CHAR_BASE + BLDG_CHAR_COUNT > 1024, "building art chars exceed resident char-bank window"
-; Map-actor sprite shapes (actors.asm / assets/actor_shapes.asm): five 64-byte
-; mono sprites, DMA'd here by the loader; the top of bank 5, above the airport.
+; Map-actor sprite shapes + the unpowered bolt char (actors.asm, render.asm;
+; generated into assets/actor_shapes.asm by tools/art/gen_actor_sprites.py),
+; 64-byte slots DMA'd here by the loader; the top of bank 5, above the airport.
+;   0..3   16x16 actors: truck, plane facing right / left, ship
+;   4..5   the bolt: one doubled 640-mode char (128 bytes), char id BOLT_CHAR_ID
 ACTOR_SPR_ADDR          = $5F000
-ACT_SHAPE_MONSTER       = 0
-ACT_SHAPE_TRUCK         = 1
-ACT_SHAPE_PLANE_R       = 2
-ACT_SHAPE_PLANE_L       = 3
-ACT_SHAPE_SHIP          = 4
-ACT_SHAPE_COUNT         = 5
+ACT_SHAPE_TRUCK         = 0
+ACT_SHAPE_PLANE_R       = 1
+ACT_SHAPE_PLANE_L       = 2
+ACT_SHAPE_SHIP          = 3
+BOLT_SHAPE              = 4
+ACT_SHAPE_COUNT         = 6
+; The big actor (tornado / monster, actors.asm big_frame): 16-colour sprites 4 + 5
+; side by side, 16x21 pixels each, so a frame is 32x21 (64x42 on screen,
+; X- and Y-expanded). Generated into assets/big_sprites.asm by
+; tools/art/gen_actor_sprites.py; the loader DMAs them into the unused tail of
+; the doubled-airport area in bank 1 and gives sprites their own palette bank
+; (boot_big_sprites). One frame = BIG_FRAME_BYTES: the left sprite's 168 bytes
+; (21 rows x 8) padded to 192, then the right sprite's.
+BIG_SPR_ADDR            = $1E000
+BIG_SPR_PTR             = BIG_SPR_ADDR / 64
+BIG_FRAME_BYTES         = 384
+BIG_FR_TORNADO          = 0         ; 4 frames
+BIG_FR_MON_R            = 4         ; walking right, 4 frames
+BIG_FR_MON_L            = 8         ; walking left, 4 frames
+BIG_FR_FIRE_R           = 12        ; breathing fire right / left
+BIG_FR_FIRE_L           = 13
+BIG_FRAME_COUNT         = 14
+        .cerror BIG_SPR_ADDR < DBL_AP_ADDR + AIRPORT_ART_CHARS * 128, "big actor sprites overlap the doubled airport chars"
+        .cerror BIG_SPR_ADDR + BIG_FRAME_COUNT * BIG_FRAME_BYTES > DBL_AP_ADDR_END, "big actor sprites run into the colour-RAM mirror"
+        .cerror (<BIG_SPR_PTR) + BIG_FRAME_COUNT * 6 > 256, "big actor sprite pointers must not carry into the high byte"
+BOLT_CHAR_ID            = (ACTOR_SPR_ADDR + BOLT_SHAPE * 64 - DBL_CHAR_ADDR) / 128
+        .cerror ((ACTOR_SPR_ADDR + BOLT_SHAPE * 64 - DBL_CHAR_ADDR) & 127) != 0, "the bolt char must be 128-byte aligned in the doubled char layout"
+        .cerror BOLT_CHAR_ID >= 1024 || BOLT_CHAR_ID < GRAPH_SWATCH_BASE + 6, "the bolt char id must sit above the doubled chars and below the airport ids"
         .cerror AIRPORT_ASSET_ADDR + $300 + AIRPORT_ART_CHARS * 64 > ACTOR_SPR_ADDR, "airport art runs into the actor sprites"
         .cerror ACTOR_SPR_ADDR + ACT_SHAPE_COUNT * 64 > $60000, "actor sprites overflow bank 5"
 ; City-evaluation glyphs (%, +, -, ?): stamped at runtime by ovr-eval.asm each

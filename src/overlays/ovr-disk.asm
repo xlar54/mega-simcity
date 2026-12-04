@@ -60,7 +60,7 @@
 ; 1346  graph history (HIST_BYTES)
 ;    7  eval_pop_year (3) + eval_score_last (2) + disaster_active +
 ;       disaster_pending
-;  512  ovr-sim state (SIM_STATE_LEN: running fires, floods, tornado / monster)
+;  448  ovr-sim state (SIM_STATE_LEN: running fires, floods, tornado / monster)
 ;
 ; Existence check uses OPEN-for-read, one CHRIN, then reads KERNAL status
 ; byte $90. Non-zero ST after the first read = file not found (or some other

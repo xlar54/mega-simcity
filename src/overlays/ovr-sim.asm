@@ -28,14 +28,19 @@
 ;              FLOOD_GROW_TICKS (buildings it reaches are wrecked to
 ;              rubble), then recedes to bare ground.
 ;   Tornado    TORNADO_STEPS cells along a wobbling path from near a zone;
-;              flattens zones and buildings to rubble, trees to ground.
+;              flattens zones and buildings to rubble, trees to ground. Drawn
+;              as the big actor sprite (actors.asm big_frame), not in the map.
 ;   Earthquake around downtown: EQ_HITS random cells, buildings become
 ;              rubble, some catch fire, plain roads crack.
 ;   Riot       the worst crime block: RIOT_TRIES random cells within 8 of
 ;              it; zones and buildings hit catch fire.
-;   Monster    shares the tornado path code (tor_kind = 1): MONSTER_STEPS
-;              cells, drawn as MONSTER_CELL; also tramples roads, rails and
-;              lines to rubble.
+;   Monster    shares the tornado path code (tor_kind = 1): rises in a zone,
+;              picks the nearest water along the 8 compass lines (else a map
+;              edge) and walks there (3/4 of the steps steer, 1/4 wobble),
+;              trampling roads, rails and lines too, until it reaches the
+;              water / its target or MONSTER_STEPS run out. A big sprite too.
+;              1/8 of its steps it stops and breathes fire (mon_breathe):
+;              whatever burnable is under the flame catches fire.
 ;   Meltdown   a nuclear plant (a worn-out one first) catches fire and
 ;              MELT_HITS fallout cells (RADIATION_CELL) land within 8 of it.
 ;              Radiation decays monthly with a 1/64 chance per cell.
@@ -48,15 +53,15 @@
 
         * = OVR_WINDOW_ADDR
 
-FIRE_MAX                = 128       ; burning cells tracked (list entries)
-FLOOD_MAX               = 96
+FIRE_MAX                = 112       ; burning cells tracked (list entries)
+FLOOD_MAX               = 80
 FLOOD_GROW_TICKS        = 32        ; ~10 s of spreading, then it recedes
 TORNADO_STEPS           = 48
 EQ_HITS                 = 48
 EQ_SPAN                 = 32        ; hits land within +-16 cells of downtown
 WEAR_PER_PCT            = 8         ; per road cell per month: (100-fund)*8/65536
 DEAD                    = $FF       ; list x of a removed entry (CELL_COLS < 255)
-MONSTER_STEPS           = 96        ; the monster walks twice as far as a tornado
+MONSTER_STEPS           = 255       ; upper bound on the monster's walk to the sea
 RIOT_TRIES              = 24        ; random cells tried around the crime peak
 RIOT_SPAN               = 16        ; within +-8 cells
 MELT_HITS               = 40        ; fallout cells tried
@@ -141,7 +146,7 @@ _st_run:
         beq +
         jsr tor_tick
 +       jsr truck_step              ; fire truck sprite (actors.asm)
-        jsr monster_export
+        jsr big_export
         ; fall through
 sim_update_active:
         lda #0
@@ -332,21 +337,20 @@ _ts_place:
 _ts_done:
         rts
 
-; Monster (actor slot 0): follow tor_x / tor_y while the monster walks.
-monster_export:
+; Tornado / monster sprite (actors.asm big_frame): its kind and cell.
+big_export:
+        ldx #BIG_NONE
         lda tor_steps
-        beq _me_done
-        lda tor_kind
-        beq _me_done
+        beq +
         lda tor_x
-        sta act_cx
+        sta big_cx
         lda tor_y
-        sta act_cy
-        ldx #0
-        lda #ACT_MONSTER
-        jmp actor_place_cell
-_me_done:
+        sta big_cy
+        ldx tor_kind
+        inx                         ; BIG_TORNADO / BIG_MONSTER
++       stx big_kind
         rts
+        .cerror BIG_TORNADO != 1 || BIG_MONSTER != 2, "big_export: tor_kind + 1 is the BIG_* kind"
 
 list_compact_fire:
         ldx #0
@@ -602,7 +606,10 @@ tor_start:
         jsr rnd_dir                 ; heading
         stx tor_dx
         sty tor_dy
-        ; start 12 cells "behind" the target
+        ; the tornado starts 12 cells "behind" the target; the monster rises
+        ; in the middle of the zone (on land) and heads for the sea from there
+        lda tor_kind
+        bne _ts_here
         ldx #12
 -       lda city_ptr_x
         sec
@@ -618,13 +625,17 @@ tor_start:
         sta city_ptr_y
 +       dex
         bne -
+_ts_here:
         lda city_ptr_x
         sta tor_x
         lda city_ptr_y
         sta tor_y
         lda tor_len
         sta tor_steps
-        jsr tor_hit
+        lda tor_kind
+        beq +
+        jsr mon_find_sea
++       jsr tor_hit
         lda #NEWS_TORNADO
         ldx tor_kind
         beq +
@@ -633,29 +644,88 @@ tor_start:
 _ts_done:
         rts
 
-tor_tick:
-        ; put back what the funnel was covering
+; The monster heads for the sea: look along the 8 compass lines from it for the
+; nearest water cell (mon_tx / mon_ty). With no water on any line it takes the
+; nearest map edge instead (scored worse than any water up to 127 cells away).
+mon_find_sea:
+        lda #$FF
+        sta g_max                   ; best score so far
+        ldx #7
+_mfs_dir:
+        stx g_i
         lda tor_x
         sta city_ptr_x
         lda tor_y
         sta city_ptr_y
+        lda #0
+        sta g_row                   ; cells walked
+_mfs_walk:
+        ldx g_i
+        lda city_ptr_x
+        clc
+        adc dir_dx,x
+        cmp #CELL_COLS
+        bcs _mfs_edge
+        sta city_ptr_x
+        lda city_ptr_y
+        clc
+        adc dir_dy,x
+        cmp #CELL_ROWS
+        bcs _mfs_edge
+        sta city_ptr_y
+        inc g_row
         jsr cell_read
-        cmp #TORNADO_CELL
-        beq _tt_restore
-        cmp #MONSTER_CELL
-        bne +
-_tt_restore:
-        lda tor_under
-        jsr cell_write
-+       dec tor_steps
+        jsr classify
+        cmp #CL_WATER
+        bne _mfs_walk
+        lda g_row                   ; water: score = distance (max 127)
+        bpl _mfs_score
+        lda #127
+        bra _mfs_score
+_mfs_edge:
+        lda g_row                   ; edge: 128 + distance / 2
+        lsr
+        ora #$80
+_mfs_score:
+        cmp g_max
+        bcs +
+        sta g_max
+        lda city_ptr_x
+        sta mon_tx
+        lda city_ptr_y
+        sta mon_ty
++       ldx g_i
+        dex
+        bpl _mfs_dir
+        rts
+
+tor_tick:
+        dec tor_steps
         beq _tt_done
         jsr rnd                     ; wobble: 1/4 of the steps pick a new heading
+        tax
         and #3
-        bne +
+        beq _tt_rnd
+        lda tor_kind
+        beq _tt_step                ; the tornado keeps its heading
+        txa
+        and #$1C
+        beq mon_breathe             ; the monster: 1/8 of the steps breathe fire
+        ldx #0                      ; the monster steers for mon_tx / mon_ty
+        lda mon_tx
+        jsr _tt_sign
+        stx tor_dx
+        ldx #1
+        lda mon_ty
+        jsr _tt_sign
+        stx tor_dy
+        bra _tt_step
+_tt_rnd:
         jsr rnd_dir
         stx tor_dx
         sty tor_dy
-+       lda tor_x
+_tt_step:
+        lda tor_x
         clc
         adc tor_dx
         cmp #CELL_COLS
@@ -673,8 +743,57 @@ _tt_off:
         sta tor_steps
 _tt_done:
         rts
+; A = target, X = axis (0 x, 1 y) -> X = sign(target - tor_x / tor_y).
+_tt_sign:
+        cmp tor_x,x
+        beq _tts_0
+        ldx #1
+        bcs +
+        ldx #$FF
++       rts
+_tts_0:
+        ldx #0
+        rts
 
-; Wreck the cell under (tor_x, tor_y) and draw the funnel there.
+; The monster stops and breathes fire (big_breath: actors.asm shows the frame)
+; the way its sprite faces (big_face). The flame is drawn from its head, about
+; 3 cells ahead and 3 up from the cell it stands on; whatever burnable thing is
+; there (trees, zones, buildings) catches fire like any other fire.
+mon_breathe:
+        lda #SIM_TICK_MASK + 1      ; frames to show the breath (one tick)
+        sta big_breath
+        jsr firecov_build           ; the fire fighters' coverage, as fire_start
+        lda #3
+        ldx big_face
+        beq +
+        lda #-3
++       clc
+        adc tor_x
+        cmp #CELL_COLS
+        bcs _mb_done
+        sta city_ptr_x
+        lda tor_y
+        sec
+        sbc #3
+        bcc _mb_done
+        sta city_ptr_y
+        jsr cell_read
+        jsr classify
+        cmp #CL_TREE
+        bcc _mb_done                ; NONE / WATER / GROUND / NET don't burn
+        cmp #CL_FIRE
+        bcs _mb_done
+        lda fire_n
+        cmp #FIRE_MAX - 12
+        bcs _mb_done
+        lda cl_class
+        jmp ignite
+_mb_done:
+        rts
+
+; Wreck the cell under (tor_x, tor_y). The funnel / monster itself is a sprite
+; (big_export); the map only ever holds what is left behind. The monster is
+; done once it reaches the sea (or its target, a map edge, if there is none).
 tor_hit:
         lda tor_x
         sta city_ptr_x
@@ -682,6 +801,17 @@ tor_hit:
         sta city_ptr_y
         jsr cell_read
         jsr classify
+        ldx tor_kind
+        beq _th_wreck
+        cmp #CL_WATER
+        beq _th_gone
+        ldy tor_x
+        cpy mon_tx
+        bne _th_wreck
+        ldy tor_y
+        cpy mon_ty
+        beq _th_gone
+_th_wreck:
         cmp #CL_TREE
         bne +
         lda #TILE_GROUND
@@ -704,19 +834,12 @@ tor_hit:
         sta fp_list
         lda #DEBRIS_CELL
         jsr fp_stamp
-        jsr audio_explosion
+        jmp audio_explosion
+_th_gone:
+        lda #0
+        sta tor_steps
 _th_draw:
-        lda tor_x
-        sta city_ptr_x
-        lda tor_y
-        sta city_ptr_y
-        jsr cell_read
-        sta tor_under
-        lda #TORNADO_CELL
-        ldx tor_kind
-        beq +
-        lda #MONSTER_CELL
-+       jmp cell_write
+        rts
 
 ;---------------------------------------------------------------------------------------
 ; Earthquake
@@ -736,25 +859,9 @@ quake_start:
         lda #EQ_HITS
         sta eq_n
 _qs_hit:
-        jsr rnd
-        and #EQ_SPAN - 1
-        sec
-        sbc #EQ_SPAN / 2
-        clc
-        adc quake_x
-        cmp #CELL_COLS
+        lda #EQ_SPAN - 1
+        jsr rnd_near
         bcs _qs_next
-        sta city_ptr_x
-        jsr rnd
-        and #EQ_SPAN - 1
-        sec
-        sbc #EQ_SPAN / 2
-        clc
-        adc quake_y
-        cmp #CELL_ROWS
-        bcs _qs_next
-        sta city_ptr_y
-        jsr cell_read
         cmp #ROAD_CELL_FIRST
         bcc +
         cmp #ROAD_CELL_H_POWER
@@ -809,25 +916,9 @@ riot_start:
         lda #RIOT_TRIES
         sta eq_n
 _rs_try:
-        jsr rnd
-        and #RIOT_SPAN - 1
-        sec
-        sbc #RIOT_SPAN / 2
-        clc
-        adc quake_x
-        cmp #CELL_COLS
+        lda #RIOT_SPAN - 1
+        jsr rnd_near
         bcs _rs_next
-        sta city_ptr_x
-        jsr rnd
-        and #RIOT_SPAN - 1
-        sec
-        sbc #RIOT_SPAN / 2
-        clc
-        adc quake_y
-        cmp #CELL_ROWS
-        bcs _rs_next
-        sta city_ptr_y
-        jsr cell_read
         jsr classify
         cmp #CL_ZONE                ; rioters torch zones and buildings
         bcc _rs_next
@@ -891,25 +982,9 @@ _ms_pick:
         lda #MELT_HITS
         sta eq_n
 _ms_hit:
-        jsr rnd
-        and #MELT_SPAN - 1
-        sec
-        sbc #MELT_SPAN / 2
-        clc
-        adc quake_x
-        cmp #CELL_COLS
+        lda #MELT_SPAN - 1
+        jsr rnd_near
         bcs _ms_hnext
-        sta city_ptr_x
-        jsr rnd
-        and #MELT_SPAN - 1
-        sec
-        sbc #MELT_SPAN / 2
-        clc
-        adc quake_y
-        cmp #CELL_ROWS
-        bcs _ms_hnext
-        sta city_ptr_y
-        jsr cell_read
         jsr classify
         cmp #CL_WATER
         beq _ms_hnext
@@ -967,8 +1042,6 @@ sim_monthly:
         sta wr_fire0
         lda flood_n
         sta wr_flood0
-        lda tor_steps
-        sta wr_tor0
         lda #0
         sta wr_y
 _sm_row:
@@ -1023,15 +1096,7 @@ _sm_other:
         cmp #FLOOD_CELL
         beq _sm_flood
         cmp #RADIATION_CELL
-        beq _sm_rad
-        cmp #TORNADO_CELL
-        beq +
-        cmp #MONSTER_CELL
         bne _sm_next
-+       ldx wr_tor0
-        bne _sm_next
-        lda #TILE_GROUND
-        bra _sm_write
 _sm_rad:
         jsr rnd                     ; fallout decays: 1/64 per cell per month
         and #63
@@ -1608,6 +1673,30 @@ neighbour:
 nb_dx:  .byte 0, 1, 0, $FF
 nb_dy:  .byte $FF, 0, 1, 0
 
+; A = span - 1 (span a power of two) -> city_ptr = (quake_x, quake_y) plus a
+; random offset in -span/2 .. span/2-1 on each axis, A = the cell (cell_read)
+; and carry clear; carry set if that is off the map.
+rnd_near:
+        sta f_tmp
+        lsr
+        sta f_dir                   ; span/2 - 1
+        ldx #1
+-       jsr rnd
+        and f_tmp
+        clc
+        sbc f_dir                   ; - span/2
+        clc
+        adc quake_x,x
+        cmp rn_lim,x
+        bcs +
+        sta city_ptr_x,x
+        dex
+        bpl -
+        jmp cell_read               ; (returns carry clear)
++       rts
+rn_lim: .byte CELL_COLS, CELL_ROWS
+        .cerror city_ptr_y != city_ptr_x + 1, "rnd_near: city_ptr_x / y must be adjacent"
+
 ; X/Y = a random non-zero step (each -1, 0 or +1).
 rnd_dir:
         jsr rnd
@@ -1716,9 +1805,8 @@ tor_x:          .byte 0
 tor_y:          .byte 0
 tor_dx:         .byte 0
 tor_dy:         .byte 0
-tor_under:      .byte 0
 quake_x:        .byte CELL_COLS / 2
-quake_y:        .byte CELL_ROWS / 2
+quake_y:        .byte CELL_ROWS / 2  ; (follows quake_x: rnd_near)
 ; scratch
 f_end:          .byte 0
 f_i:            .byte 0
@@ -1750,9 +1838,10 @@ wr_y:           .byte 0
 wr_z:           .byte 0
 wr_fire0:       .byte 0
 wr_flood0:      .byte 0
-wr_tor0:        .byte 0
 wr_reo:         .byte 0
 tor_kind:       .byte 0             ; 0 = tornado, 1 = monster
+mon_tx:         .byte 0             ; the monster's goal (water or an edge)
+mon_ty:         .byte 0
 tor_len:        .byte 0
 g_i:            .byte 0
 g_layer:        .byte 0

@@ -9,8 +9,8 @@
 ; Result lives in a 1-byte-per-cell "powered" array in Attic (ATTIC_POWER_PHYS):
 ; 0 = unpowered, 1 = powered. It doubles as the flood's visited marker. The work
 ; stack of (cx,cy) pairs lives in Attic (ATTIC_PSTACK_PHYS), addressed by the
-; zero-page POWER_STACK_PTR. bolt_test_update (sprites.asm) reads this array to
-; show the "no power" bolt only over unpowered zones.
+; zero-page POWER_STACK_PTR. blink_update (render.asm) reads this array to
+; flash the "no power" bolt only over unpowered zones and buildings.
 ;
 ; Recompute is on-demand: city.asm sets power_dirty whenever the network changes
 ; (a power line, zone, or plant is placed or bulldozed); power_update runs the
@@ -45,8 +45,8 @@ _ipn_zone:
         bcs _ipn_yes
         ; Police cells consume power: any cell in the police range is a node
         ; so the flood reaches the building and the powered marker gets set
-        ; (sprites.asm bolt_test_update reads that marker to decide whether
-        ; to show the lightning bolt over an unpowered police origin).
+        ; (render.asm blink_update reads that marker to decide whether
+        ; to flash the bolt over an unpowered police origin).
         cmp #POLICE_CELL_FIRST
         bcc _ipn_check_firestation
         cmp #POLICE_CELL_LAST+1

@@ -601,7 +601,7 @@ _pu_done:
 ;
 ; power_ptr_into_map reuses city_ptr_lo/hi from the most recent city_cell_ptr
 ; call (see power.asm), so we have to jsr city_cell_ptr first to seed the
-; offset. (Mirrors the bolt_test_update pattern in sprites.asm.)
+; offset. (Mirrors the blink_update pattern in render.asm.)
 is_zone_powered_at_tmp:
         lda pop_tmp_cx
         sta city_ptr_x

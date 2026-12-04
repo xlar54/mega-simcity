@@ -2,9 +2,8 @@
 ; Map actors: hardware sprites 6 and 7 drawn over the city. The movement logic
 ; lives in the lowram segment; drawing and state in the main segment.
 ;
-;   slot 0 (sprite 6): the monster while it walks (ovr-sim exports its cell
-;                      every tick), otherwise a plane taking off from a powered
-;                      airport now and then and flying off the map east or west.
+;   slot 0 (sprite 6): a plane taking off from a powered airport now and then
+;                      and flying off the map east or west.
 ;   slot 1 (sprite 7): the fire truck while a fire burns (ovr-sim drives it one
 ;                      cell per tick from the first fire station towards the
 ;                      first fire, and fires within one cell of it go out),
@@ -17,16 +16,20 @@
 ; inside the visible map (not under the toolbar / top chrome), and never while
 ; a popup or the minimap window is open, so the sprites never cover UI.
 ;
-; ovr-sim owns ACT_MONSTER / ACT_TRUCK (it calls actor_place_cell); actors_frame
-; drops them as soon as disaster_active says the disaster is over (New City,
-; load, burnt out) and runs the plane / ship itself.
+; ovr-sim owns ACT_TRUCK (it calls actor_place_cell); actors_frame drops it as
+; soon as disaster_active says the fire is over (New City, load, burnt out) and
+; runs the plane / ship itself.
+;
+; The tornado and the monster are the "big actor" (big_frame, below): hardware
+; sprites 4 (left half) and 5 (right half), 16-colour, 16x21 each, X- and
+; Y-expanded to a 64x42 picture, animated, gliding between the cells ovr-sim
+; exports.
 ;=======================================================================================
 
 ACT_NONE                = 0
-ACT_MONSTER             = 1
-ACT_TRUCK               = 2
-ACT_PLANE               = 3
-ACT_SHIP                = 4
+ACT_TRUCK               = 1
+ACT_PLANE               = 2
+ACT_SHIP                = 3
 
 ACT_PLANE_GAP           = 100       ; x 8 frames between planes (~13 s)
 ACT_SHIP_GAP            = 60        ; x 8 frames between ships (~8 s)
@@ -40,9 +43,9 @@ ACT_WORLD_W             = CELL_COLS * 8
 
         .section lowram
 
-; One-time sprite setup for sprites 6 and 7 (after sprites_init).
+; One-time sprite setup for sprites 4 to 7 (after sprites_init).
 actors_init:
-        lda #$C0
+        lda #$F0
         trb SPRITE_ENABLE
         trb SPRITE_X_MSB
         trb SPRITE_MULTICOLOR
@@ -91,15 +94,8 @@ _apc_px:                            ; A = cell -> A = lo, act_hi = hi of cell*8+
 ; Once a frame, after sprites_refresh.
 actors_frame:
         inc act_frame
-        ; drop monster / truck once ovr-sim says that disaster is over
-        lda actor_kind
-        cmp #ACT_MONSTER
-        bne +
-        lda disaster_active
-        and #DIS_ACTIVE_MONSTER
-        bne +
-        sta actor_kind
-+       lda actor_kind+1
+        ; drop the truck once ovr-sim says the fire is over
+        lda actor_kind+1
         cmp #ACT_TRUCK
         bne +
         lda disaster_active
@@ -118,8 +114,6 @@ actors_frame:
 act_run_plane:
         lda actor_kind
         beq _ap_idle
-        cmp #ACT_PLANE
-        bne _ap_done                ; the monster has the slot
         ldx #0
         jsr act_move
         lda actor_xl                ; off the world (or wrapped below 0)?
@@ -357,7 +351,7 @@ act_draw:
         beq _ad_off
         ; act_sx = x - view_x * 16 - 8, must be 0 .. ACT_VIS_W-1
         lda view_x
-        jsr _ad_view16
+        jsr act_view16
         sec
         lda actor_xl,x
         sbc act_lo
@@ -373,7 +367,7 @@ act_draw:
         bcs _ad_off
         ; act_sy = y - view_y * 16 - 8 - ACT_VIS_TOP, must be 0 .. ACT_VIS_H-1
         lda view_y
-        jsr _ad_view16
+        jsr act_view16
         clc
         lda act_lo
         adc #ACT_VIS_TOP
@@ -447,7 +441,7 @@ _ad_off:
         lda act_bit,x
         trb SPRITE_ENABLE
         rts
-_ad_view16:                         ; A = view tile -> act_lo/hi = A * 16 + 8
+act_view16:                         ; A = view tile -> act_lo/hi = A * 16 + 8
         sta act_lo
         lda #0
         sta act_hi
@@ -462,15 +456,15 @@ _ad_view16:                         ; A = view tile -> act_lo/hi = A * 16 + 8
         rts
 
 act_bit:        .byte $40, $80
-act_kind_shape: .byte ACT_SHAPE_MONSTER, ACT_SHAPE_TRUCK, ACT_SHAPE_PLANE_R, ACT_SHAPE_SHIP
-act_kind_color: .byte 7, 13, 15, 15         ; green, red, white, white
+act_kind_shape: .byte ACT_SHAPE_TRUCK, ACT_SHAPE_PLANE_R, ACT_SHAPE_SHIP
+act_kind_color: .byte 13, 15, 15            ; red, white, white
 act_spot_dx:    .char -1, 4, 1, 1           ; open water beside a 4x4 seaport:
 act_spot_dy:    .char 1, 1, -1, 4           ; W, E, N, S of its origin
 act_dir_dx:     .char -1, 1, 0, 0           ; ...and the way the ship heads out
 act_dir_dy:     .char 0, 0, -1, 1
 
 actor_kind:     .byte 0, 0
-actor_cx:       .byte 0, 0                  ; cell (monster / truck)
+actor_cx:       .byte 0, 0                  ; cell (truck)
 actor_cy:       .byte 0, 0
 actor_xl:       .byte 0, 0                  ; world pixel position (cell centre)
 actor_xh:       .byte 0, 0
@@ -485,6 +479,218 @@ act_hi:         .byte 0
 act_sx:         .word 0
 act_sy:         .byte 0
 act_frame:      .byte 0
+;--- big actor: the tornado / the monster (sprites 4 + 5) --------------------------------
+; ovr-sim exports big_kind (BIG_*) and big_cx / big_cy (the cell it is on) every
+; disaster tick (16 frames, one cell per tick). Each frame the sprite glides 1 px
+; per axis every other frame towards that cell's centre (8 px in 16 frames), or
+; snaps there when it is far off (first frame, a load). Facing follows the last
+; x step. Hidden while a popup / the minimap window is open, and unless the
+; whole 64x42 picture is inside the visible map (sprites are never clipped).
+; While big_breath is set (ovr-sim: the monster stopped to breathe fire) it
+; shows the fire-breath frame instead of walking.
+BIG_NONE                = 0
+BIG_TORNADO             = 1
+BIG_MONSTER             = 2
+BIG_AX                  = 32        ; sprite left = point x - BIG_AX
+BIG_AY                  = 36        ; sprite top  = point y - BIG_AY (feet / tip low)
+BIG_VIS_W               = MAIN_TILE_COLS * CITY_TILE_PIXELS - 64
+BIG_VIS_H               = (MAIN_TILE_ROWS - FIRST_VISIBLE_TILE_ROW) * CITY_TILE_PIXELS - 42
+BIG_SNAP                = 24        ; further than this from the target: jump there
+        .cerror BIG_VIS_W > 255 || BIG_VIS_H > 255, "big actor visible range must fit a byte"
+
+big_frame:
+        lda disaster_active         ; New City / load / the end: drop it
+        and #DIS_ACTIVE_TORNADO | DIS_ACTIVE_MONSTER
+        bne +
+        sta big_kind
++       lda big_breath              ; fire-breath frames left
+        beq +
+        dec big_breath
++       lda big_kind
+        beq _bf_off
+        ldx #1                      ; Y axis, then X
+_bf_axis:
+        lda big_cx,x                ; target = cell * 8 + 4
+        sta act_lo
+        lda #0
+        sta act_hi
+        ldy #3
+-       asl act_lo
+        rol act_hi
+        dey
+        bne -
+        lda act_lo
+        ora #4
+        sta act_lo
+        sec                         ; diff = target - current
+        sbc big_pl,x
+        tay                         ; Y = diff low
+        lda act_hi
+        sbc big_ph,x
+        beq _bf_pos                 ; 0 .. 255
+        cmp #$FF
+        bne _bf_snap
+        cpy #256 - BIG_SNAP         ; -1 .. -BIG_SNAP: step back
+        bcc _bf_snap
+        lda act_frame
+        lsr
+        bcs _bf_next
+        lda big_pl,x
+        bne +
+        dec big_ph,x
++       dec big_pl,x
+        txa
+        bne _bf_next
+        inc a
+        sta big_face                ; moving left
+        bra _bf_next
+_bf_pos:
+        tya
+        beq _bf_next                ; there
+        cmp #BIG_SNAP + 1
+        bcs _bf_snap
+        lda act_frame
+        lsr
+        bcs _bf_next
+        inc big_pl,x
+        bne +
+        inc big_ph,x
++       txa
+        bne _bf_next
+        sta big_face                ; moving right
+        bra _bf_next
+_bf_snap:
+        lda act_lo
+        sta big_pl,x
+        lda act_hi
+        sta big_ph,x
+_bf_next:
+        dex
+        bpl _bf_axis
+
+        lda overlay_active
+        ora mm_open
+        bne _bf_off
+        ; big_s = point - view * 16 - offset, both axes 0 .. limit-1
+        ldx #1
+_bf_vis:
+        lda view_x
+        cpx #0
+        beq +
+        lda view_y
++       jsr act_view16              ; act_lo/hi = view * 16 + 8 (Y clobbered)
+        clc
+        lda act_lo
+        adc big_off,x
+        sta act_lo
+        bcc +
+        inc act_hi
++       sec
+        lda big_pl,x
+        sbc act_lo
+        sta big_s,x
+        lda big_ph,x
+        sbc act_hi
+        bne _bf_off                 ; < 0 or >= 256
+        lda big_s,x
+        cmp big_lim,x
+        bcs _bf_off
+        dex
+        bpl _bf_vis
+        ; hardware position: sprite 5 sits 32 px right of sprite 4 (X bit 8 of
+        ; each in $D010 bits 4 / 5)
+        lda big_s+1
+        clc
+        adc #ACT_VIS_TOP + MAIN_PIXEL_Y + SPRITE_SCREEN_Y
+        sta SPRITE4_Y
+        sta SPRITE5_Y
+        ldx #0
+        lda big_s
+        clc
+        adc #MAIN_PIXEL_X + SPRITE_SCREEN_X
+        bcc +
+        inx
++       clc
+        adc sprite_x_fix
+        bcc +
+        inx
++       sta SPRITE4_X
+        ldy #$10
+        jsr _bf_msb
+        clc
+        adc #32
+        bcc +
+        inx
++       sta SPRITE5_X
+        ldy #$20
+        jsr _bf_msb
+        ; frame: tornado (act_frame / 4) & 3; monster walking + 4 (right) / + 8
+        ; (left); breathing fire 12 / 13
+        lda act_frame
+        lsr
+        lsr
+        and #3
+        ldy big_kind
+        cpy #BIG_MONSTER
+        bne _bf_shape
+        ora #BIG_FR_MON_R
+        ldx big_face
+        beq +
+        eor #BIG_FR_MON_R | BIG_FR_MON_L    ; 4..7 -> 8..11
++       ldy big_breath
+        beq _bf_shape
+        txa
+        ora #BIG_FR_FIRE_R
+_bf_shape:
+        sta act_lo                          ; pointer = BIG_SPR_PTR + frame * 6
+        asl
+        adc act_lo
+        asl
+        adc #<BIG_SPR_PTR
+        sta mouse_sprite_ptrs + 8
+        adc #3
+        sta mouse_sprite_ptrs + 10
+        lda #>BIG_SPR_PTR
+        sta mouse_sprite_ptrs + 9
+        sta mouse_sprite_ptrs + 11
+        lda #0                              ; pixel value 0 is transparent
+        sta SPRITE4_COLOR
+        sta SPRITE5_COLOR
+        lda #$30
+        tsb SPRITE_16COLOUR
+        tsb SPRITE_X_EXPAND
+        tsb SPRITE_Y_EXPAND
+        tsb SPRITE_ENABLE
+        rts
+_bf_off:
+        lda #$30
+        trb SPRITE_ENABLE
+        rts
+_bf_msb:                                    ; Y = the sprite's $D010 bit, X = bit 8
+        pha
+        tya
+        cpx #0
+        beq +
+        tsb SPRITE_X_MSB
+        pla
+        rts
++       trb SPRITE_X_MSB
+        pla
+        rts
+        .cerror BIG_FR_MON_R != 4 || BIG_FR_MON_L != 8 || BIG_FR_FIRE_R != 12 || BIG_FR_FIRE_L != 13, "big_frame: frame numbering"
+        .cerror BIG_FRAME_BYTES != 6 * 64, "big_frame: a frame is 6 sprite blocks"
+
+big_off:        .byte BIG_AX - 8, BIG_AY - 8 + ACT_VIS_TOP
+big_lim:        .byte BIG_VIS_W, BIG_VIS_H
+big_kind:       .byte 0                     ; BIG_* (ovr-sim)
+big_cx:         .byte 0                     ; its cell (ovr-sim); big_cy must follow
+big_cy:         .byte 0
+big_breath:     .byte 0                     ; frames left breathing fire (ovr-sim sets it)
+big_pl:         .byte 0, 0                  ; shown world pixel x, y (low)
+big_ph:         .byte 0, 0                  ; (high)
+big_s:          .byte 0, 0                  ; position inside the visible map
+big_face:       .byte 0                     ; 0 right, 1 left
+
 act_plane_wait: .byte ACT_PLANE_GAP / 4
 act_ship_wait:  .byte ACT_SHIP_GAP / 4
 act_ship_moves:  .byte 0

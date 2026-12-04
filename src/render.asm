@@ -661,6 +661,217 @@ render_redraw_cell_tile:
 _rrct_skip:
         rts
 
+;---------------------------------------------------------------------------------------
+; Unpowered blink (display only). Every BLINK_FRAMES frames blink_phase flips.
+; On the bolt phase the middle cell of every unpowered zone / power-using
+; building on screen shows the bolt char (BOLT_CHAR_ID); on the other phase the
+; middle cell of every such origin -- powered or not -- is redrawn from the map,
+; so a zone that just got power is never left showing a bolt. Only screen RAM
+; changes: the map, the power array, saves and the minimap never see the bolt.
+; A full redraw (scroll, popup close) just wipes the bolts until the next bolt
+; phase; while a popup is open nothing is drawn (its close repaints the map).
+; Middle cell: (1,1) from the origin for 3x3 zones / stations and the 4x4
+; stadium / seaport, (7,7) for the 16x16 airport.
+;---------------------------------------------------------------------------------------
+BLINK_FRAMES            = 30        ; frames per phase (~0.5 s)
+BLINK_MARGIN            = 7         ; scan this many cells left of / above the view: an
+                                    ; origin off screen can have its middle cell on it
+        .cerror BLINK_MARGIN < FIRST_VISIBLE_TILE_ROW * 2, "blink_update: BLINK_MARGIN below the hidden rows"
+        .cerror BLINK_MARGIN < AIRPORT_COLS / 2 - 1, "blink_update: BLINK_MARGIN must reach the airport's middle cell"
+
+blink_update:
+        lda overlay_active
+        beq +
+        lda #0
+        sta blink_phase
+        rts
++       dec blink_timer
+        bpl _blu_done
+        lda #BLINK_FRAMES - 1
+        sta blink_timer
+        lda blink_phase
+        eor #1
+        sta blink_phase
+        ; cells bl_x .. bl_xend-1, rows bl_y .. bl_yend-1
+        lda view_y
+        asl
+        pha
+        clc
+        adc #MAIN_TILE_ROWS * 2
+        sta bl_yend
+        pla
+        sec
+        sbc #BLINK_MARGIN - FIRST_VISIBLE_TILE_ROW * 2
+        bcs +
+        lda #0
++       sta bl_y
+        lda view_x
+        asl
+        pha
+        clc
+        adc #MAIN_TILE_COLS * 2
+        sta bl_xend
+        pla
+        sec
+        sbc #BLINK_MARGIN
+        bcs +
+        lda #0
++       sta bl_x
+_blu_row:
+        lda bl_x
+        sta city_ptr_x
+        lda bl_y
+        sta city_ptr_y
+        jsr city_cell_ptr
+        ldz #0
+_blu_col:
+        lda [MAP_PTR],z
+        jsr blink_middle            ; carry set: an origin, X = middle offset
+        bcc _blu_next
+        stx bl_mid
+        tza
+        sta bl_z
+        jsr power_ptr_into_map      ; the same cell in the power array (Z kept)
+        lda [MAP_PTR],z
+        beq _blu_draw               ; unpowered
+        lda blink_phase
+        bne _blu_fix                ; powered: no bolt
+_blu_draw:
+        clc
+        lda bl_x
+        adc bl_z
+        adc bl_mid
+        sta city_ptr_x
+        clc
+        lda bl_y
+        adc bl_mid
+        sta city_ptr_y
+        jsr blink_cell
+_blu_fix:
+        lda bl_x                    ; back to the row
+        sta city_ptr_x
+        lda bl_y
+        sta city_ptr_y
+        jsr city_cell_ptr
+        ldz bl_z
+_blu_next:
+        inz
+        tza
+        clc
+        adc bl_x
+        cmp bl_xend
+        bcc _blu_col
+        inc bl_y
+        lda bl_y
+        cmp bl_yend
+        bcc _blu_row
+_blu_done:
+        rts
+
+; A = map value -> carry set and X = the middle cell's offset (dx = dy) when it
+; is the origin of a zone or of a building that needs power. Keeps A.
+blink_middle:
+        ldx #1
+        jsr is_zone_origin_value
+        bcs _blm_yes
+        cmp #POLICE_CELL_FIRST
+        beq _blm_yes
+        cmp #FIRESTATION_CELL_FIRST
+        beq _blm_yes
+        cmp #STADIUM_CELL_FIRST
+        beq _blm_yes
+        cmp #SEAPORT_CELL_FIRST
+        beq _blm_yes
+        ldx #AIRPORT_COLS / 2 - 1
+        cmp #AIRPORT_CELL_FIRST
+        beq _blm_yes
+        clc
+        rts
+_blm_yes:
+        sec
+        rts
+
+; city_ptr_x / y = a middle cell: draw it (the bolt, or its map char) if it is
+; inside the visible map and not under the minimap window.
+blink_cell:
+        lda view_x
+        asl
+        sta bl_t
+        lda city_ptr_x
+        sec
+        sbc bl_t
+        bcc _blc_skip
+        cmp #MAIN_TILE_COLS * 2
+        bcs _blc_skip
+        sta bl_cx
+        lda view_y
+        asl
+        sta bl_t
+        lda city_ptr_y
+        sec
+        sbc bl_t
+        bcc _blc_skip
+        cmp #MAIN_TILE_ROWS * 2
+        bcs _blc_skip
+        cmp #FIRST_VISIBLE_TILE_ROW * 2
+        bcc _blc_skip
+        sta bl_cy
+        lda mm_open
+        beq _blc_draw
+        lda bl_cx
+        lsr
+        sec
+        sbc mm_tx0
+        cmp #MM_TILES_W
+        bcs _blc_draw
+        lda bl_cy
+        lsr
+        sec
+        sbc mm_ty0
+        cmp #MM_TILES_H
+        bcc _blc_skip
+_blc_draw:
+        lda blink_phase
+        beq _blc_map
+        lda #>BOLT_CHAR_ID
+        sta snc_char_hi
+        lda #<BOLT_CHAR_ID
+        bra _blc_put
+_blc_map:
+        jsr city_cell_ptr
+        ldz #0
+        lda [MAP_PTR],z
+        ldx #0                      ; zone / building cells ignore the parity
+        jsr cell_to_char
+        ldx ctc_char_hi
+        stx snc_char_hi
+_blc_put:
+        pha
+        lda bl_cx
+        clc
+        adc #MAIN_COL
+        tax
+        lda bl_cy
+        clc
+        adc #MAIN_ROW
+        tay
+        pla
+        jmp set_fcm_char16
+_blc_skip:
+        rts
+
+blink_timer:    .byte 0
+blink_phase:    .byte 0             ; 1 = bolts showing
+bl_t:           .byte 0
+bl_x:           .byte 0
+bl_y:           .byte 0
+bl_xend:        .byte 0
+bl_yend:        .byte 0
+bl_z:           .byte 0
+bl_mid:         .byte 0
+bl_cx:          .byte 0
+bl_cy:          .byte 0
+
 render_col:
         .byte 0
 render_row:

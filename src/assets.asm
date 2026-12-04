@@ -266,7 +266,8 @@ airport_name:
         .text "airport"
 airport_name_end:
 
-; Map-actor sprite shapes (monster, fire truck, plane, ship) -> ACTOR_SPR_ADDR.
+; Map-actor sprite shapes (fire truck, plane, ship) and the unpowered bolt char
+; -> ACTOR_SPR_ADDR.
 ; Boot-only: they live in this PRG and in bank 5, never in resident RAM.
 boot_load_actor_shapes:
         lda #$00
@@ -284,6 +285,93 @@ boot_load_actor_shapes:
         .word $0000
         rts
         .include "assets/actor_shapes.asm"
+
+; The big actor's 16-colour frames -> BIG_SPR_ADDR (bank 1), and a palette bank
+; of their own for the sprites. Run after boot_expand_chars: the splash picture
+; used that memory, and the game / UI palette entries must already be written.
+;
+; Palette: a 16-colour sprite n paints entry n*16 + pixel of the SPRITE palette
+; bank ($D070 bits 3-2, SPRPALSEL); entries 64..95 of the game's bank are zone
+; colours, so the sprites get the next bank: a copy of all 256 game entries
+; (mono sprites keep their colours), then big_sprite_pal over 65..79 (sprite 4)
+; and 81..95 (sprite 5). $D070: bits 7-6 MAPEDPAL (the bank $D100-$D3FF
+; edits), 5-4 BTPALSEL (text / bitmap), 3-2 SPRPALSEL, 1-0 ABTPALSEL.
+boot_big_sprites:
+        lda #$00
+        sta $D707
+        .byte $80, $00
+        .byte $81, $00
+        .byte $00
+        .byte $00
+        .word BIG_FRAME_COUNT * BIG_FRAME_BYTES
+        .word big_sprites
+        .byte $00
+        .word <>BIG_SPR_ADDR
+        .byte `BIG_SPR_ADDR
+        .byte $00
+        .word $0000
+        lda $D070
+        and #$30                            ; the shown bank, as bits 5-4
+        sta bbs_t
+        asl
+        asl
+        sta bbs_rd                          ; ... as MAPEDPAL
+        lda bbs_t
+        eor #$10                            ; the sprite bank (bits 5-4)
+        lsr
+        lsr
+        sta bbs_t                           ; ... as SPRPALSEL (bits 3-2)
+        lda $D070
+        and #$33
+        ora bbs_t
+        sta bbs_fin                         ; final: SPRPALSEL = sprite bank
+        lda bbs_t
+        asl
+        asl
+        asl
+        asl
+        ora bbs_fin
+        sta bbs_wr                          ; MAPEDPAL = sprite bank
+        lda bbs_fin
+        ora bbs_rd
+        sta bbs_rd                          ; MAPEDPAL = shown bank
+        ldx #0
+-       lda bbs_rd
+        sta $D070
+        ldy $D200,x
+        ldz $D300,x
+        lda $D100,x
+        pha
+        lda bbs_wr
+        sta $D070
+        pla
+        sta $D100,x
+        tya
+        sta $D200,x
+        stz $D300,x                         ; (stores Z: the blue byte)
+        inx
+        bne -
+        ldx #14
+-       lda big_sprite_pal,x
+        sta $D100 + 4 * 16 + 1,x
+        sta $D100 + 5 * 16 + 1,x
+        lda big_sprite_pal + 15,x
+        sta $D200 + 4 * 16 + 1,x
+        sta $D200 + 5 * 16 + 1,x
+        lda big_sprite_pal + 30,x
+        sta $D300 + 4 * 16 + 1,x
+        sta $D300 + 5 * 16 + 1,x
+        dex
+        bpl -
+        lda bbs_rd                          ; MAPEDPAL back to the shown bank
+        sta $D070
+        ldz #0
+        rts
+bbs_t:  .byte 0
+bbs_rd: .byte 0
+bbs_wr: .byte 0
+bbs_fin: .byte 0
+        .include "assets/big_sprites.asm"
 
 ;---------------------------------------------------------------------------------------
 ; Palette (shared by both tilesets)
