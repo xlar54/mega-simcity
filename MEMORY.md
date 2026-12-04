@@ -21,9 +21,17 @@ The MEGA65 has three memory areas this project uses:
 | Text screen | `$0800` | legacy C65 text screen (BASIC mode only) |
 | Low RAM segment | `$1700-$1EFF` | `lowram.asm` (`.dsection lowram`): overlay stubs, sim hooks, airport layout, news texts. The PRG loads from `$1700`; this range only held the loader's palette shadow before the game starts |
 | BASIC stub | `$2001` | `SYS 8210` one-liner that launches the game |
-| Program | `$2012-~$4639` | game code + data (grows; stays well below `$6000`) |
+| Main program | `$1700-$9FFF` | `mega-simcity.prg`: the lowram section, then resident code + data (ends about `$9EFC`; `.cerror` at `$A000`). DMA'd there from Attic by the `$1600` trampoline |
+| Overlay window | `$A000-$AFFF` | `OVR_WINDOW_ADDR`: one overlay at a time, DMA'd in from its Attic slot |
+| Text set TOP | `$0B000-$0C7FF` | `TXS_TOP_ADDR`: thin glyphs 0..95 cut for the upper half of a navy title bar / button (built by the loader's `boot_build_text_sets`) |
+| Text set BOT | `$0C800-$0DFFF` | `TXS_BOT_ADDR`: the lower half of the same bars |
+| Text set PAPER | `$0E000-$0F7FF` | `TXS_PAPER_ADDR`: glyphs on ledger paper (the budget) |
+| (free) | `$0F800-$0FFFF` | pattern-tested untouched by the game |
 | **Bank 1** | `$10000-$11FFF` | **RESERVED — C65 KERNAL/DOS workspace, do not use** |
+| Airport cursor | `$12000` | `AIRPORT_RT_ADDR` (`boot_expand_chars`) |
+| Text set PANEL | `$14000-$157FF` | `TXS_PANEL_ADDR` = `THIN_FONT_ADDR`: thin glyphs on popup grey, plus the frame / groove pieces |
 | FCM screen | `$16000` | `SCREEN_RAM` — char-code matrix the VIC-IV displays |
+| Doubled airport chars | `$17000-$1F7FF` | `DBL_AP_ADDR` (the colour-RAM mirror starts at `$1F800`) |
 | **Bank 4** | `$40000` | `CHAR_DATA` — FCM glyph bitmaps (64 bytes/char) |
 | **Bank 5** | `$50000` | boot asset staging buffer (`TILESET_STAGE_BANK`) |
 | Boot splash (loader only) | see below | picture shown while the loader runs |
@@ -48,9 +56,9 @@ of it is left once `boot_expand_chars` runs.
 | What | Address | Free because |
 |---|---|---|
 | LOAD target | `$40000-$4FA31` (bank 4) | char RAM is filled only from `tiles_load` on, after the copy out |
-| chars 0..863 | `$12000-$1F7FF` (bank 1) | airport cursor / thin font / doubled airport chars are written there by `boot_expand_chars`, after `splash_off`; `$16000` (game `SCREEN_RAM`) is zeroed by `splash_off` |
+| chars 0..863 | `$12000-$1F7FF` (bank 1) | airport cursor / PANEL text set / doubled airport chars are written there by `boot_expand_chars`, after `splash_off`; `$16000` (game `SCREEN_RAM`) is zeroed by `splash_off` |
 | screen codes | `$0A000-$0A7CF` (bank 0) | above the loader (asserted); `mega-simcity.prg` is copied over `$1700-$9FFF` only at the very end |
-| chars 864..999 | `$0A800-$0C9FF` (bank 0) | as above |
+| chars 864..999 | `$0A800-$0C9FF` (bank 0) | as above; the TOP / BOT text sets (`$0B000+`) are built over it after `splash_off` |
 | colour RAM | `$FF81000-$FF817CF` | clear of the KERNAL's 80x25 text colours at offset 0; main clears colour RAM |
 | palette | entries `$10-$1F` | the game palette is applied after `splash_off` |
 | main program image | Attic `$87A0000` (`ATTIC_MAINIMG_PHYS`) | KERNAL-loaded in stage 1 (via the bank-5 stage); the `$1600` trampoline DMAs it to `$1700` |
@@ -95,6 +103,21 @@ boot by a single DMA fill (`city_fill_ground`). Placed 2 MB in to leave the firs
 `$FF80000` — 32 KB VIC-IV attribute/colour RAM (set up in
 `src/graphics/fcm_screen.asm`, cleared by `clear_color_ram_fcm`). The cleared
 state leaves the per-char NCM bit off, so chars render as full-byte FCM pixels.
+
+Thin text uses it for ink: `text_put` writes the cell's ink (palette 0..15)
+into the low nibble of colour-RAM byte 1 (`COLRAM_DELTA`), and the `$FF`
+pixels of the text-set glyphs paint in that ink. `text_style` (`set << 4 |
+ink`, `ST_*` in `platform.asm`) picks the set and the ink. The high nibble
+(blink / reverse / bold / underline: attribute mode is on) is always 0.
+Main's `set_screen_mode` clears colour RAM, so the loader's boot wait screen
+can only rely on ink 0.
+
+## UI palette entries
+
+Entries 240-247 (`PAL_NAVY` .. `PAL_INKRULE`, `platform.asm`) are the UI
+chrome colours, written by the loader (`boot_ui_palette`): navy, navy
+highlight, navy shadow, ledger paper, ledger rule, margin red, shade grey and
+the dark ledger rule. Art must not use them.
 
 ## Simulation layers
 

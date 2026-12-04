@@ -142,6 +142,9 @@ overlay_close:
         sta mouse_left_debounce
         lda #1
         sta mouse_ignore_left_until_release
+        ; Repaint the chrome as well as the map: a tall popup's navy title bar
+        ; sits on status row 2 (the news bar), which the map repaint skips.
+        jsr render_mark_ui_dirty
         jmp render_mark_view_dirty
 
 ;---------------------------------------------------------------------------------------

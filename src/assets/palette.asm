@@ -15,7 +15,10 @@
 ; Indices 0..36 use the colours the game has always used. Indices 37..48 are
 ; bevel highlight/shade colours added for the 3D tool-rail icons. Indices 49..255
 ; are zero-filled -- room for the tile/palette editor to populate without
-; changing the file format.
+; changing the file format. Exception: 240..247 are the UI chrome colours
+; (PAL_NAVY .. PAL_INKRULE, platform.asm). They stay zero here; the loader's
+; boot_ui_palette writes them after this file is applied, so art must not use
+; those indices.
 ;=======================================================================================
 
         .cpu "45gs02"
