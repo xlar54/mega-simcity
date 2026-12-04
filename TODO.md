@@ -20,8 +20,9 @@ Tracking known issues. Severity from the code review; line numbers are on
 
 - [x] **Disk loads retry forever on failure.** Every boot asset now goes
       through `boot_kload` (`src/assets.asm`): three attempts, then a red
-      border and "DISK ERROR LOADING <name>". The `$1600` trampoline's load of
-      `mega-simcity` does the same with its own message.
+      border and "DISK ERROR LOADING <name>". `mega-simcity` itself is loaded
+      the same way (into Attic, early, while the splash is up); the `$1600`
+      trampoline only DMAs it into place.
 
 - [ ] **UI tile index file is ignored by the loader.** The index exists in
       `src/assets/ui_tiles.asm` (~line 40), but the runtime loader DMAs using

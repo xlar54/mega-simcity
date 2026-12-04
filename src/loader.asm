@@ -1,31 +1,26 @@
 ;=======================================================================================
-; MEGA-SimCity loader -- Phase 1: prove the trampoline before stripping main.
+; MEGA-SimCity loader.
 ;
 ; Built as its own PRG. BASIC SYS bootstraps INTO HERE, not into mega-simcity.prg
 ; directly. Job:
-;   1. KERNAL_LOAD every disk asset (tileset, uitiles, ovr-disk, ovr-inspect,
-;      ovr-budget, ovr-disaster, ovr-eval) into its Attic slot.
-;   2. Init the palette and DMA every char bitmap into char RAM. Display mode
-;      is left at the C65 BASIC default; main owns display-state changes.
-;   3. Hop to a tail trampoline parked at TRAMP_DEST ($1600) that KERNAL_LOADs
-;      mega-simcity.prg over us at $2001 and JMPs to main_entry.
+;   0. KERNAL_LOAD the splash picture and show it (splash.asm). It stays up for
+;      every load below.
+;   1. KERNAL_LOAD mega-simcity.prg's body into Attic (ATTIC_MAINIMG_PHYS) and
+;      every disk asset (tileset, uitiles, overlays, ...) into its Attic slot.
+;   2. Load the palette, DMA every char bitmap into char RAM, load the building /
+;      airport art. That is the last KERNAL call: splash_off blanks the display
+;      and puts the VIC registers back, then the palette is applied and
+;      boot_expand_chars builds the 640-mode char layout (over the picture).
+;   3. Hop to a tail trampoline parked at TRAMP_DEST ($1600) that DMAs
+;      mega-simcity.prg from Attic over us at $1700.. and JMPs to main_entry,
+;      whose set_screen_mode turns the display back on.
 ;
 ; The whole loader runs in pristine BASIC65 env: no SEI, no 40 MHz, no custom
-; MAP, no $01 / $D030 / VIC-mode changes. That's what HYPPO LOAD requires, so
-; the loader is the one place every KERNAL call lives at boot. Note: this is
-; about BOOT asset loading. The in-game SAVE/LOAD overlays still use KERNAL
-; disk I/O at gameplay time -- isolating BOOT loads is the point of this PRG,
-; not eliminating KERNAL from the game.
-;
-; PHASING (see PR discussion):
-;   Phase 1 (this commit): build the loader as a real PRG, leave main unchanged.
-;     The loader stages assets, trampoline-loads mega-simcity.prg, and main
-;     redundantly re-loads the same assets via its own app_init. That's
-;     deliberate -- it proves the trampoline and second KERNAL_LOAD round-trip
-;     on real hardware before we delete anything resident.
-;   Phase 2 (follow-up): strip main of boot_load_*, assets.asm, tiles_load,
-;     ui_load; main_entry assumes graphics assets are already resident. This
-;     is where the ~9 KB resident savings actually land.
+; MAP, no $01 / $D030 changes. That's what HYPPO LOAD requires, so the loader is
+; the one place every KERNAL call lives at boot. The splash only touches VIC-IV
+; display registers (saved and restored), colour RAM and palette entries, which
+; the KERNAL does not depend on. Note: this is about BOOT asset loading. The
+; in-game SAVE/LOAD overlays still use KERNAL disk I/O at gameplay time.
 ;=======================================================================================
 
         .cpu "45gs02"
@@ -62,10 +57,15 @@ loader_entry:
         cld
         cli                                  ; keep KERNAL IRQ alive for boot LOADs
 
+        ; --- Stage 0: splash ---------------------------------------------------------
+        ; First, so it is up for the whole boot (bank 4 stage, bank 0/1 display; see
+        ; splash.asm). A missing / short splash file is not fatal.
+        jsr splash_show
+
         ; --- Stage 1: disk -> Attic ---------------------------------------------------
         ; Each of these is a KERNAL_LOAD into a chip-RAM staging buffer plus a
-        ; DMA up to the matching Attic slot. Same code as today's
-        ; boot_load_overlays sequence, lifted verbatim from assets.asm.
+        ; DMA up to the matching Attic slot.
+        jsr boot_load_main                   ; mega-simcity.prg -> ATTIC_MAINIMG_PHYS
         jsr boot_load_tileset                ; -> ATTIC_TILE_*
         jsr boot_load_ui_tiles               ; -> ATTIC_UI_TILE_*
         jsr boot_load_ovr_disk               ; -> ATTIC_OVR_DISK_*
@@ -77,37 +77,35 @@ loader_entry:
         jsr boot_load_ovr_stage4             ; -> ovr-sim2 / -graph / -newcity / -scenario / -loaddlg
 
         ; --- Stage 2: char RAM ---------------------------------------------------------
-        ; Display mode stays at the C65 BASIC default (text). Palette writes
-        ; and char-RAM DMAs work in any VIC mode, so there's no reason to flip
-        ; into FCM40 here -- main_entry will do that as its first display step.
-        ; Keeping the loader in BASIC text mode means the final KERNAL_LOAD in
-        ; the trampoline runs in the same VIC state that the boot_load_* calls
-        ; above run in. The map and UI charsets DMA from Attic; only the small
-        ; runtime/control chars still STAMP_CHAR-DMA from bitmap tables baked
-        ; into THIS PRG (cursor, top-strip buttons, OK button, population icon).
-        jsr tiles_init_palette
+        ; The palette is LOADed into its shadow here but applied only after
+        ; splash_off: the splash uses entries $10-$1F of the same palette bank.
+        ; Palette writes and char-RAM DMAs work in any VIC mode; main_entry flips
+        ; into the game's FCM mode as its first display step. The map and UI
+        ; charsets DMA from Attic; only the small runtime/control chars still
+        ; STAMP_CHAR-DMA from bitmap tables baked into THIS PRG (cursor, top-strip
+        ; buttons, OK button, population icon).
+        jsr boot_load_palette                ; -> PALETTE_SHADOW_ADDR (no VIC writes)
         jsr tiles_load
         jsr ui_load
         jsr boot_load_buildings              ; stadium/seaport art -> char RAM
-        jsr boot_load_airport                ; 16x16 airport art + cursor -> bank 5
+        jsr boot_load_airport                ; 16x16 airport art + cursor -> bank 5 (last KERNAL call)
         jsr boot_load_actor_shapes           ; monster / truck / plane / ship sprites -> bank 5
+        jsr splash_off                       ; blank + VIC registers back: the picture's
+                                             ; memory is about to be reused
+        jsr tiles_apply_palette
         jsr boot_expand_chars                ; 640 mode: double every char's pixels (see below)
 
         ; --- Stage 3: hand off to the tail trampoline ---------------------------------
-        ; The next step KERNAL_LOADs mega-simcity.prg over us, which means the
-        ; running instruction stream cannot be inside the loader anymore. Copy
-        ; a tiny trampoline (KERNAL_SETBNK/SETLFS/SETNAM/LOAD + JMP) into
-        ; TRAMP_DEST ($1600, reserved in platform.asm) and jump to it.
-        ; mega-simcity.prg's load range starts at LOWRAM_ADDR ($1700: the
-        ; lowram segment, then the BASIC stub at $2001 and resident code), so
-        ; the $1600 page is untouched by the second LOAD. The trampoline must
-        ; stay inside $1600-$16FF (asserted below).
-        ;
-        ; LOAD convention: secondary=1 (use the PRG header, $1700). main.asm
-        ; still puts its BASIC stub at $2001..$2011 and main_entry at $2012,
-        ; which is pinned above. The LOAD gets BOOT_LOAD_TRIES attempts; after
-        ; that the border goes red and a message is printed (the loader body is
-        ; partly overwritten by then, so the trampoline carries its own text).
+        ; The next step copies mega-simcity.prg over us, which means the running
+        ; instruction stream cannot be inside the loader anymore. Copy a tiny
+        ; trampoline (one DMA + JMP) into TRAMP_DEST ($1600, reserved in
+        ; platform.asm) and jump to it. mega-simcity.prg's range starts at
+        ; LOWRAM_ADDR ($1700: the lowram segment, then the BASIC stub at $2001 and
+        ; resident code up to $A000), so the $1600 page is untouched. The
+        ; trampoline must stay inside $1600-$16FF (asserted below). The program
+        ; itself was KERNAL-loaded in stage 1 (boot_load_main, bounded retries and
+        ; the DISK ERROR message like every other boot file), so no disk I/O and
+        ; no failure path remain here.
         ldx #tramp_size
 _lcp:   lda tramp_src-1,x
         sta TRAMP_DEST-1,x
@@ -117,57 +115,80 @@ _lcp:   lda tramp_src-1,x
 
 tramp_src:
 .logical TRAMP_DEST
-        lda #BOOT_LOAD_TRIES
-        sta tr_tries
-tr_try:
-        lda #$00                             ; data bank = 0 (chip RAM)
-        ldx #$00                             ; filename bank = 0
-        jsr KERNAL_SETBNK
-        lda #$00                             ; logical file 0
-        ldx #$08                             ; device 8
-        ldy #$01                             ; secondary 1 = use PRG header for load addr
-        jsr KERNAL_SETLFS
-        lda #main_prg_name_end - main_prg_name
-        ldx #<main_prg_name
-        ldy #>main_prg_name
-        jsr KERNAL_SETNAM
-        lda #$00                             ; 0 = LOAD (1 = VERIFY)
-        ldx #$00                             ; X/Y unused when secondary=1
-        ldy #$00
-        jsr KERNAL_LOAD
-        bcc tr_ok
-        dec tr_tries
-        bne tr_try
-        lda #2                               ; red border = boot failed
-        sta $D020
-        ldx #0
--       lda tr_msg,x
-        beq tr_park
-        stx tr_tries
-        jsr KERNAL_CHROUT
-        ldx tr_tries
-        inx
-        bne -
-tr_park:
-        jmp tr_park
-tr_ok:
+        lda #$00
+        sta $D707
+        .byte $80, ATTIC_MAINIMG_PHYS >> 20
+        .byte $81, $00
+        .byte $00
+        .byte $00                            ; copy
+tr_count:
+        .word 0                              ; set by boot_load_main
+        .word <>ATTIC_MAINIMG_PHYS
+        .byte (ATTIC_MAINIMG_PHYS >> 16) & $0F
+        .word LOWRAM_ADDR                    ; main.asm's first byte (its PRG header address)
+        .byte $00
+        .byte $00
+        .word $0000
         ; mega-simcity is now resident from $1700. JMP to its entry point.
         jmp main_entry
-tr_tries:
-        .byte 0
-tr_msg:
-        .byte $0D
-        .text "disk error loading mega-simcity" ; lower case: 64tass -a -> PETSCII upper
-        .byte $0D
-        .text "check the disk, then reset."
-        .byte $0D, 0
-main_prg_name:
-        .text "mega-simcity"
-main_prg_name_end:
 .endlogical
 tramp_size = * - tramp_src
         .cerror tramp_size > 255, "loader trampoline > 255 bytes; X-indexed copy loop overflows"
-        .cerror TRAMP_DEST + tramp_size > LOWRAM_ADDR, "loader trampoline runs into LOWRAM_ADDR; the main PRG LOAD would overwrite it"
+        .cerror TRAMP_DEST + tramp_size > LOWRAM_ADDR, "loader trampoline runs into LOWRAM_ADDR; the main program copy would overwrite it"
+
+;---------------------------------------------------------------------------------------
+; boot_load_main: KERNAL_LOAD mega-simcity.prg raw into the bank-5 stage (its
+; 2-byte header lands at +0, the body from LOWRAM_ADDR on at +2), DMA the body up
+; to ATTIC_MAINIMG_PHYS and put its length in the trampoline's DMA job. Runs
+; first in stage 1: the body is ~35 KB and may reach past AIRPORT_ASSET_ADDR,
+; which is only loaded in stage 2.
+;---------------------------------------------------------------------------------------
+MAIN_MAX_BYTES = OVR_WINDOW_ADDR - LOWRAM_ADDR      ; main.asm asserts it ends below $A000
+
+boot_load_main:
+        #BOOT_LOAD_FILE main_prg_name, main_prg_name_end - main_prg_name, TILESET_STAGE_BANK, TILESET_STAGE_ADDR
+        ; X/Y = end address of the load in bank 5. Length = end - (stage + 1): one
+        ; byte more than the body if X/Y points past the last byte (that extra
+        ; byte lands below $A000, unused), exact if it points at the last byte.
+        sec
+        txa
+        sbc #<(TILESET_STAGE_ADDR + 1)
+        sta tr_count - TRAMP_DEST + tramp_src
+        tya
+        sbc #>(TILESET_STAGE_ADDR + 1)
+        sta tr_count - TRAMP_DEST + tramp_src + 1
+        bcc _blm_clamp                       ; nonsense end address: copy the maximum
+        cmp #>MAIN_MAX_BYTES
+        bcc _blm_dma
+        bne _blm_clamp
+        lda tr_count - TRAMP_DEST + tramp_src
+        cmp #<MAIN_MAX_BYTES
+        bcc _blm_dma
+        beq _blm_dma
+_blm_clamp:
+        lda #<MAIN_MAX_BYTES
+        sta tr_count - TRAMP_DEST + tramp_src
+        lda #>MAIN_MAX_BYTES
+        sta tr_count - TRAMP_DEST + tramp_src + 1
+_blm_dma:
+        lda #$00                             ; MAIN_MAX_BYTES of stage -> Attic (a few
+        sta $D707                            ; stale bytes past the end are harmless:
+        .byte $80, $00                       ; only tr_count of them are copied down)
+        .byte $81, ATTIC_MAINIMG_PHYS >> 20
+        .byte $00
+        .byte $00
+        .word MAIN_MAX_BYTES
+        .word TILESET_STAGE_ADDR + 2
+        .byte TILESET_STAGE_BANK
+        .word <>ATTIC_MAINIMG_PHYS
+        .byte (ATTIC_MAINIMG_PHYS >> 16) & $0F
+        .byte $00
+        .word $0000
+        rts
+
+main_prg_name:
+        .text "mega-simcity"
+main_prg_name_end:
 
 ;=======================================================================================
 ; Modules pulled in from the existing tree -- ONLY the boot/asset surface.
@@ -182,6 +203,7 @@ FCM_LOADER = 1                               ; fcm_core stamps originals here; b
         .include "assets.asm"                ; boot_load_*, tiles_init_palette,
                                              ; tiles_load, ui_load, tiles_load_*,
                                              ; all fcm_* bitmap tables (~10 KB)
+        .include "splash.asm"                ; boot splash: splash_show / splash_off
 
 
 ;=======================================================================================
@@ -422,3 +444,5 @@ exp_count:      .word 0
 exp_pix:        .byte 0
 exp_z:          .byte 0
 
+        .cerror * > SPLASH_SCREEN, "loader runs into the splash screen / chars in bank 0 ($A000)"
+        .cerror ATTIC_EXPAND_PHYS + $10000 + AIRPORT_ART_CHARS * 64 > ATTIC_MAINIMG_PHYS, "expand scratch overlaps the staged main program in Attic"

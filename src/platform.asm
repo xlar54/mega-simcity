@@ -179,6 +179,9 @@ THIN_BG                 = $0C
 ; same reason: see ui_tile_layout.asm.)
 ; Boot-only Attic scratch for the expansion pass (loader).
 ATTIC_EXPAND_PHYS       = $8780000             ; (Attic is 8 MB: $8000000-$87FFFFF)
+; Boot-only: the loader KERNAL-loads mega-simcity.prg's body here early (while the
+; splash is up), and its trampoline DMAs it to LOWRAM_ADDR at the very end.
+ATTIC_MAINIMG_PHYS      = $87A0000
 
 UI_TOP_ROWS             = 3
 UI_LEFT_COLS            = 4

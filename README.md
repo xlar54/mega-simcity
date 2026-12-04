@@ -228,6 +228,12 @@ dispatch in `main.asm`:
   with `ovr-sim`)
 - `input.asm` — keyboard
 - `assets.asm`, `src/assets/` — tile/UI tile data and the shared palette
+- `splash.asm` (loader only) — the boot splash: `src/assets/splash.iff`, an
+  IFF ILBM picture (640x200, 16 colours), converted at build time by
+  `tools/iff2m65.py` into the disk file `splash` and shown while the loader
+  loads everything else. To change it, save your own 640x200 16-colour IFF
+  over `src/assets/splash.iff` and rebuild (`tools/art/gen_splash.py` draws
+  the default one)
 
 Each frame: read input -> dispatch by region (toolbar / map / off-map) -> tick ->
 render -> reflect state onto sprites. Three sprites are used: 0 = mouse pointer,

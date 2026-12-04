@@ -28,6 +28,7 @@ del target\ovr-scenario 2>nul
 del target\ovr-loaddlg 2>nul
 del target\bldgart 2>nul
 del target\airport 2>nul
+del target\splash 2>nul
 
 REM One disk for both platforms: the program detects Xemu vs real hardware at
 REM boot ($D60F bit 5) and applies the sprite-X correction at runtime.
@@ -82,9 +83,16 @@ if errorlevel 1 exit /b 1
 .\64tass.exe --cbm-prg -a src\overlays\ovr-loaddlg.asm -L target\ovr-loaddlg.lst -o target\ovr-loaddlg
 if errorlevel 1 exit /b 1
 
+REM Boot splash: src\assets\splash.iff (IFF ILBM, 640x200, 16 colours; replace it
+REM with your own picture) -> the loader's "splash" asset. tools\art\gen_splash.py
+REM draws the default picture; iff2m65.py needs only plain Python 3.
+python tools\iff2m65.py src\assets\splash.iff target\splash
+if errorlevel 1 exit /b 1
+
 REM Boot loader. Imports main's .lbl to resolve main_entry, so it must build
-REM AFTER main. Phase 1: loader runs on SYS, stages assets, trampoline-loads
-REM mega-simcity.prg, JMPs main_entry. Main is unchanged in Phase 1.
+REM AFTER main. The loader runs on SYS, shows the splash, stages mega-simcity.prg
+REM and every asset, then its trampoline DMAs mega-simcity into place and JMPs
+REM main_entry.
 .\64tass.exe --cbm-prg -a src\loader.asm -L target\loader.lst -o target\loader
 if errorlevel 1 exit /b 1
 .\64tass.exe --cbm-prg -a src\autoboot.asm -o target\autoboot
@@ -95,11 +103,13 @@ cd target
 if errorlevel 1 exit /b 1
 REM Disk-image order matters: AUTOBOOT.C65 (10 RUN "LOADER") is first, so a
 REM real MEGA65 starts the game at power-on and Xemu -autoload (first file)
-REM does the same; then loader, mega-simcity (trampoline target), then
+REM does the same; then loader, splash, mega-simcity, then
 REM overlays the main game streams during gameplay, then bulk tile data.
 ..\c1541.exe -attach mega-simcity.d81 -write autoboot autoboot.c65
 if errorlevel 1 exit /b 1
 ..\c1541.exe -attach mega-simcity.d81 -write loader loader
+if errorlevel 1 exit /b 1
+..\c1541.exe -attach mega-simcity.d81 -write splash splash
 if errorlevel 1 exit /b 1
 ..\c1541.exe -attach mega-simcity.d81 -write mega-simcity mega-simcity
 if errorlevel 1 exit /b 1

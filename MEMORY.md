@@ -26,6 +26,7 @@ The MEGA65 has three memory areas this project uses:
 | FCM screen | `$16000` | `SCREEN_RAM` — char-code matrix the VIC-IV displays |
 | **Bank 4** | `$40000` | `CHAR_DATA` — FCM glyph bitmaps (64 bytes/char) |
 | **Bank 5** | `$50000` | boot asset staging buffer (`TILESET_STAGE_BANK`) |
+| Boot splash (loader only) | see below | picture shown while the loader runs |
 
 Char data detail: bank 4 holds 64 KB / 64 = **1024 chars**; ~174 used (city
 tiles, zone cells, cursor, UI chrome, font, toolbar buttons). See `TODO.md`
@@ -34,6 +35,25 @@ tiles, zone cells, cursor, UI chrome, font, toolbar buttons). See `TODO.md`
 Boot asset staging: `tileset` / `uitiles` are KERNAL-LOADed into bank 5
 (`$50000`), then DMA-copied up to Attic. Bank 5 (top of the 384 KB) keeps the
 buffer clear of program code in bank 0. See `src/assets.asm`.
+
+## Boot splash (loader only, `src/splash.asm`)
+
+`src/assets/splash.iff` (IFF ILBM 640x200, 16 colours) -> `tools/iff2m65.py`
+(run by build.bat / build.sh) -> disk file `splash`: 1000 NCM chars (64000 B,
+40x25 cells of 16x8 pixels, 4 bits a pixel) + 48 B palette. Shown in H640 with
+16-bit chars and nybble colour; colour n = palette entry `$10 + n` of the bank
+the VIC shows. It is up from the first load to the last KERNAL call; nothing
+of it is left once `boot_expand_chars` runs.
+
+| What | Address | Free because |
+|---|---|---|
+| LOAD target | `$40000-$4FA31` (bank 4) | char RAM is filled only from `tiles_load` on, after the copy out |
+| chars 0..863 | `$12000-$1F7FF` (bank 1) | airport cursor / thin font / doubled airport chars are written there by `boot_expand_chars`, after `splash_off`; `$16000` (game `SCREEN_RAM`) is zeroed by `splash_off` |
+| screen codes | `$0A000-$0A7CF` (bank 0) | above the loader (asserted); `mega-simcity.prg` is copied over `$1700-$9FFF` only at the very end |
+| chars 864..999 | `$0A800-$0C9FF` (bank 0) | as above |
+| colour RAM | `$FF81000-$FF817CF` | clear of the KERNAL's 80x25 text colours at offset 0; main clears colour RAM |
+| palette | entries `$10-$1F` | the game palette is applied after `splash_off` |
+| main program image | Attic `$87A0000` (`ATTIC_MAINIMG_PHYS`) | KERNAL-loaded in stage 1 (via the bank-5 stage); the `$1600` trampoline DMAs it to `$1700` |
 
 ## Zero page pointers
 
