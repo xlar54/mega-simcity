@@ -74,6 +74,7 @@ bkl_tries: .byte 0
 
 ; Never returns. Screen is still the BASIC65 text screen at this point.
 boot_fatal_disk:
+        jsr splash_restore              ; back to the BASIC text screen (splash.asm)
         lda #2                          ; red border = boot failed
         sta $D020
         ldx #0
