@@ -1337,27 +1337,35 @@ classify:
 +       lda cl_kind,x
         sta cl_class
         rts
+; Each bound is the exclusive top of a range; the values freed by the building
+; layer (platform.asm) sit in the CL_NONE gaps between the origin + body pairs.
 cl_bound:
         .byte 1, 2, ROAD_CELL_FIRST, POWERLINE_CELL_LAST + 1, SPECIAL_CELL_FIRST
-        .byte SPECIAL_CELL_LAST + 1, FIRE_CELL_NEW + 1, COALPP_CELL_FIRST
-        .byte NUCLEARPP_CELL_LAST + 1, TREE_CELL_LAST + 1, WATER_SHORE_CELL_LAST + 1
-        .byte ZONE_CELL_LAST + 1, RAIL_CELL_LAST + 1, DEBRIS_CELL + 1, POLICE_CELL_LAST + 1
-        .byte COM_HEAVY_CELL_LAST + 1, AIRPORT_CELL_LAST + 1
+        .byte SPECIAL_CELL_LAST + 1, FIRE_CELL_A, FIRE_CELL_NEW + 1, COALPP_CELL_FIRST
+        .byte COALPP_CELL_LAST + 1, NUCLEARPP_CELL_FIRST, NUCLEARPP_CELL_LAST + 1
+        .byte TREE_CELL_FIRST, TREE_CELL_LAST + 1, WATER_SHORE_CELL_LAST + 1
+        .byte ZONE_CELL_LAST + 1, RAIL_CELL_LAST + 1, DEBRIS_CELL + 1, PARK_CELL_LAST + 1
+        .byte POLICE_CELL_FIRST, POLICE_CELL_LAST + 1, RES_HOUSE_CELL_FIRST
+        .byte COM_HEAVY_CELL_LAST + 1, FIRESTATION_CELL_LAST + 1, AIRPORT_CELL_FIRST
+        .byte AIRPORT_CELL_LAST + 1
 CL_RANGES = * - cl_bound
 cl_kind:
         .byte CL_WATER, CL_GROUND, CL_NONE, CL_NET, CL_NONE
-        .byte CL_STRUCT, CL_FIRE, CL_NONE
-        .byte CL_STRUCT, CL_TREE, CL_WATER
+        .byte CL_STRUCT, CL_NONE, CL_FIRE, CL_NONE
+        .byte CL_STRUCT, CL_NONE, CL_STRUCT
+        .byte CL_NONE, CL_TREE, CL_WATER
         .byte CL_ZONE, CL_NET, CL_GROUND, CL_STRUCT
-        .byte CL_ZONE, CL_STRUCT
+        .byte CL_NONE, CL_STRUCT, CL_NONE
+        .byte CL_ZONE, CL_STRUCT, CL_NONE
+        .byte CL_STRUCT
         .cerror * - cl_kind != CL_RANGES, "cl_kind / cl_bound length"
         .cerror ROAD_CELL_LAST >= POWERLINE_CELL_FIRST, "classify: roads must sit below power lines"
         .cerror POWERLINE_CELL_LAST + 1 > SPECIAL_CELL_FIRST, "classify: specials must follow power lines"
         .cerror SPECIAL_CELL_LAST >= FIRE_CELL_A, "classify: fire cells must follow the specials"
-        .cerror TREE_CELL_FIRST != NUCLEARPP_CELL_LAST + 1, "classify: trees must follow the nuclear plant"
+        .cerror FIRE_CELL_NEW >= COALPP_CELL_FIRST || NUCLEARPP_CELL_LAST >= TREE_CELL_FIRST, "classify: plants sit between the fires and the trees"
         .cerror POWER_BRIDGE_CELL_FIRST != ZONE_CELL_LAST + 1 || RAIL_CELL_FIRST != POWER_BRIDGE_CELL_LAST + 1, "classify: power bridges / rails follow the zones"
         .cerror DEBRIS_CELL != RAIL_CELL_LAST + 1 || PARK_CELL_FIRST != DEBRIS_CELL + 1, "classify: debris / parks follow the rails"
-        .cerror RES_HOUSE_CELL_FIRST != POLICE_CELL_LAST + 1 || FIRESTATION_CELL_FIRST != COM_HEAVY_CELL_LAST + 1, "classify: developed zones sit between police and fire"
+        .cerror POLICE_CELL_LAST >= RES_HOUSE_CELL_FIRST || FIRESTATION_CELL_FIRST != COM_HEAVY_CELL_LAST + 1, "classify: developed zones sit between police and fire"
 
 ; Work out (and unhook) the footprint under city_ptr. A = class of cl_v.
 ; Zones: whole 3x3, unregistered like the bulldozer. Structures: whole
@@ -1456,10 +1464,7 @@ _fp_struct:
         sta fp_w
         lda struct_rows,y
         sta fp_h
-        lda cl_v
-        sec
-        sbc struct_cell_base,y
-        jsr struct_find_origin      ; resident: handles the 8x8 airport layout
+        jsr struct_find_origin      ; resident: side-plane position / airport scan
         lda zone_org_x
         sta fp_ox
         lda zone_org_y

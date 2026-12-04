@@ -925,7 +925,7 @@ mm_color_tab:
         .byte MM_C_POWER
         .elsif v >= RAIL_CELL_FIRST && v <= RAIL_CELL_LAST
         .byte MM_C_RAIL
-        .elsif v >= COALPP_CELL_FIRST && v <= NUCLEARPP_CELL_LAST
+        .elsif (v >= COALPP_CELL_FIRST && v <= COALPP_CELL_LAST) || (v >= NUCLEARPP_CELL_FIRST && v <= NUCLEARPP_CELL_LAST)
         .byte MM_C_PLANT
         .elsif v >= ZONE_CELL_FIRST && v < ZONE_CELL_FIRST + 9
         .byte MM_C_RES_EMPTY

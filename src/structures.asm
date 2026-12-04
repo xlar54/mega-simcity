@@ -34,7 +34,10 @@ struct_tool_id:        .byte TILE_COALPP,                    TILE_NUCLEARPP,    
 struct_cols:           .byte COALPP_COLS,                    NUCLEARPP_COLS,                                                PARK_COLS,                                                    POLICE_COLS,                  FIRESTATION_COLS, STADIUM_COLS, SEAPORT_COLS, AIRPORT_COLS
 struct_rows:           .byte COALPP_ROWS,                    NUCLEARPP_ROWS,                                                PARK_ROWS,                                                    POLICE_ROWS,                  FIRESTATION_ROWS, STADIUM_ROWS, SEAPORT_ROWS, AIRPORT_ROWS
 struct_cell_base:      .byte COALPP_CELL_FIRST,              NUCLEARPP_CELL_FIRST,                                          PARK_CELL_FIRST,                                              POLICE_CELL_FIRST,            FIRESTATION_CELL_FIRST, STADIUM_CELL_FIRST, SEAPORT_CELL_FIRST, AIRPORT_CELL_FIRST
-struct_cell_count:     .byte COALPP_CELL_COUNT,              NUCLEARPP_CELL_COUNT,                                          PARK_CELL_COUNT,                                              POLICE_CELL_COUNT,            FIRESTATION_CELL_COUNT, STADIUM_CELL_COUNT, SEAPORT_CELL_COUNT, AIRPORT_CELL_COUNT
+; struct_val_count = how many MAP VALUES the row owns, [cell_base, cell_base +
+; count): origin + body for the building-layer rows (platform.asm BUILDING
+; LAYER), the class range for the airport. Not the footprint size (cols*rows).
+struct_val_count:      .byte BLDG_CELL_VALUES,               BLDG_CELL_VALUES,                                              BLDG_CELL_VALUES,                                             BLDG_CELL_VALUES,             BLDG_CELL_VALUES, BLDG_CELL_VALUES, BLDG_CELL_VALUES, AIRPORT_CELL_COUNT
 struct_char_base_lo:   .byte <COALPP_CHAR_BASE,              <NUCLEARPP_CHAR_BASE,                                          <PARK_CHAR_BASE,                                              <POLICE_CHAR_BASE,            <FIRESTATION_CHAR_BASE, <STADIUM_CHAR_BASE, <SEAPORT_CHAR_BASE, <AIRPORT_CHAR_BASE
 struct_char_base_hi:   .byte >COALPP_CHAR_BASE,              >NUCLEARPP_CHAR_BASE,                                          >PARK_CHAR_BASE,                                              >POLICE_CHAR_BASE,            >FIRESTATION_CHAR_BASE, >STADIUM_CHAR_BASE, >SEAPORT_CHAR_BASE, >AIRPORT_CHAR_BASE
 struct_cost_lo:        .byte <COST_COALPP,                   <COST_NUCLEARPP,                                               <COST_PARK,                                                   <COST_POLICE,                 <COST_FIRESTATION, <COST_STADIUM, <COST_SEAPORT, <COST_AIRPORT
@@ -49,7 +52,13 @@ struct_lifespan_years: .byte COAL_LIFESPAN_YEARS,            NUCLEARPP_LIFESPAN_
 struct_count           = 8
 STRUCT_ROW_COAL        = 0
 STRUCT_ROW_NUCLEAR     = 1
-STRUCT_ROW_AIRPORT     = 7
+STRUCT_ROW_PARK        = 2
+STRUCT_ROW_POLICE      = 3
+STRUCT_ROW_FIRE        = 4
+STRUCT_ROW_STADIUM     = 5
+STRUCT_ROW_SEAPORT     = 6
+STRUCT_ROW_AIRPORT     = 7          ; the last row: rows below it are the
+                                    ; origin + body building-layer rows
 
 ; Carry SET if cell value A is in any structure's [cell_base, cell_base+count)
 ; range. A is preserved. Used by powerline orientation (zones/plants are
@@ -65,7 +74,7 @@ _isc_loop:
         bcc _isc_next
         sec
         sbc struct_cell_base,y
-        cmp struct_cell_count,y
+        cmp struct_val_count,y
         bcc _isc_yes
 _isc_next:
         iny
@@ -95,7 +104,7 @@ _ipsc_loop:
         bcc _ipsc_next
         sec
         sbc struct_cell_base,y
-        cmp struct_cell_count,y
+        cmp struct_val_count,y
         bcc _ipsc_yes
 _ipsc_next:
         iny
@@ -324,7 +333,9 @@ _stw_yes:
         rts
 
 ;---------------------------------------------------------------------------------------
-; X = structure index. Writes each cell as struct_cell_base + (dy*cols + dx).
+; X = structure index. For each cell, struct_layout_offset (lowram.asm) writes
+; the side-plane byte for position dy*cols + dx and returns the cell's class;
+; the map cell becomes struct_cell_base + class (origin / body; airport classes).
 ;---------------------------------------------------------------------------------------
 structure_stamp:
         lda #0
@@ -342,7 +353,7 @@ _sts_col:
         adc cs_dy
         sta city_ptr_y
         jsr city_cell_ptr
-        ; cell value = struct_cell_base[x] + (cs_dy * struct_cols[x] + cs_dx)
+        ; position = cs_dy * struct_cols[x] + cs_dx -> side plane; map = base + class
         lda cs_dy
         sta MULTINA
         lda #0
@@ -358,7 +369,7 @@ _sts_col:
         clc
         lda MULTOUT
         adc cs_dx
-        jsr struct_layout_offset        ; airport: unique-tile layout (lowram.asm)
+        jsr struct_layout_offset        ; side plane + class (lowram.asm)
         clc
         adc struct_cell_base,x
         ldz #0
@@ -418,7 +429,7 @@ _srd_col:
 ;
 ; Input:   A = cell value (caller has confirmed it's a structure cell via
 ;              is_structure_cell), city_ptr_x/y = cell coords of A.
-; Action:  finds the structure row; recovers its origin from the cell offset;
+; Action:  finds the structure row; recovers its origin (struct_find_origin);
 ;          charges the full footprint bulldoze cost (COST_BULLDOZE * cols * rows);
 ;          stamps DEBRIS_CELL across the entire footprint and redraws every
 ;          covered tile; plays the explosion sfx; marks the power network dirty;
@@ -437,7 +448,7 @@ _sdc_find:
         bcc _sdc_find_next
         sec
         sbc struct_cell_base,y          ; A = offset within the structure footprint
-        cmp struct_cell_count,y
+        cmp struct_val_count,y
         bcc _sdc_found
 _sdc_find_next:
         iny
@@ -446,7 +457,8 @@ _sdc_found:
         sta sdc_offset
         sty sdc_row
 
-        ; origin from the cell offset (airport: scan for its unique origin cell)
+        ; origin from the cell's side-plane position (airport: scan for its
+        ; unique origin cell)
         jsr struct_find_origin          ; lowram.asm: -> zone_org_x/y
 
         ; cost = COST_BULLDOZE * cols * rows. cols*rows is up to 256 (airport),

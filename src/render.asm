@@ -292,7 +292,7 @@ _rdt_stamp_char:
 ;   POWER_BRIDGE_CELL_FIRST..LAST -> bridge;    char = POWER_BRIDGE_CHAR_BASE + (value - POWER_BRIDGE_CELL_FIRST)
 ;   RAIL_CELL_FIRST..LAST       -> rail;        char = RAIL_CHAR_BASE + (value - RAIL_CELL_FIRST)
 ;   DEBRIS_CELL_FIRST..LAST     -> debris;      char = DEBRIS_CHAR_BASE + (value - DEBRIS_CELL_FIRST)
-;   COALPP_CELL_FIRST..LAST / NUCLEARPP_CELL_FIRST..LAST -> structure table
+;   structures (structures.asm rows)   -> char_base + building side-plane byte
 ;   otherwise (water/ground/power base types) -> 2x2 tile, char = type*4 + parity
 ;
 ; The translated ranges (tree, water-shore, zone, power-bridge) and the
@@ -548,31 +548,6 @@ _ctc_check_com_heavy:
         pla
         rts
 _ctc_struct_scan:
-        ; Airport (16x16, stage 6): the map holds only a class; the char index
-        ; is in the Attic side plane at the same cell offset (same Z as the map
-        ; read, like the traffic threshold above).
-        cmp #AIRPORT_CELL_FIRST
-        bcc _ctc_not_airport
-        cmp #AIRPORT_CELL_LAST+1
-        bcs _ctc_not_airport
-        lda city_ptr_lo
-        sta PTR
-        lda city_ptr_hi
-        sta PTR+1
-        lda #`ATTIC_APAUX_PHYS
-        sta PTR+2
-        lda #(ATTIC_APAUX_PHYS >> 24)
-        sta PTR+3
-        lda [PTR],z
-        clc
-        adc #<AIRPORT_CHAR_BASE
-        pha
-        lda #>AIRPORT_CHAR_BASE
-        adc #0
-        sta ctc_char_hi
-        pla
-        rts
-_ctc_not_airport:
         ; Disaster cells (fire / flood / tornado, platform.asm) sit in the gap
         ; below the coal plant: one table lookup, all chars in one 256 page.
         cmp #DISASTER_CELL_FIRST
@@ -585,8 +560,11 @@ _ctc_not_airport:
         lda ctc_disaster_tab - DISASTER_CELL_FIRST,y
         rts
 _ctc_table_scan:
-        ; Structure table: scan rows for a value in [base, base + count). For each
-        ; match: char = (value - base) + (char_base_hi * 256 + char_base_lo). The
+        ; Structure table: scan rows for a value in [base, base + count). For a
+        ; match the map value is only origin / body (or an airport class); the
+        ; char is struct_char_base + the building side-plane byte (footprint
+        ; position, or the airport's art index) at the same cell offset -- same
+        ; Z as the caller's map read, like the traffic threshold above. The
         ; high byte goes to ctc_char_hi -- including any carry from the low-byte
         ; add -- so structures whose art lives above char id 255 render correctly.
         sta ctc_value
@@ -599,12 +577,14 @@ _ctc_struct_loop:
         bcc _ctc_struct_next
         sec
         sbc struct_cell_base,y
-        cmp struct_cell_count,y
+        cmp struct_val_count,y
         bcc _ctc_struct_hit
 _ctc_struct_next:
         iny
         bra _ctc_struct_loop
 _ctc_struct_hit:
+        jsr bldg_plane_ptr          ; keeps Y and Z
+        lda [PTR],z
         clc
         adc struct_char_base_lo,y   ; A = char low (with carry to hi below)
         pha                          ; save char low across the high-byte compute
@@ -636,6 +616,21 @@ _ctc_unknown:
         ; Sentinel: render water-TL (char 0). A blue square showing up on land
         ; is a clear "this cell value didn't map to anything" signal in xemu.
         lda #0
+        rts
+
+; PTR = the building side plane entry of the cell at city_ptr_lo/hi (set by the
+; last city_cell_ptr): ATTIC_BLDG_PHYS is 64K-aligned, so the cell offset is
+; its low 16 bits. Keeps X, Y, Z. Used by cell_to_char, struct_layout_offset
+; and struct_find_origin (lowram.asm) and ovr-sim2's fixup.
+bldg_plane_ptr:
+        lda city_ptr_lo
+        sta PTR
+        lda city_ptr_hi
+        sta PTR+1
+        lda #`ATTIC_BLDG_PHYS
+        sta PTR+2
+        lda #(ATTIC_BLDG_PHYS >> 24)
+        sta PTR+3
         rts
 
 ; FIRE_CELL_A, FIRE_CELL_B, FIRE_CELL_NEW, FLOOD_CELL, TORNADO_CELL -> char low byte.

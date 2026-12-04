@@ -18,7 +18,10 @@
 ;       (by difficulty) to start one of the seven picker disasters.
 ;   SIM2_FN_FIXUP (the frame after a load or a New City)
 ;     * clears the history (sim_reset_req bit SIM_RESET_SIM2);
-;     * rebuilds the airport side plane (ATTIC_APAUX, not saved);
+;     * rebuilds the building side plane (ATTIC_BLDG, not saved): footprint
+;       positions from every building origin, the airport's art indices;
+;     * files older than v12 stored one map value per building position;
+;       each becomes origin / body + its side-plane position (bldg_fixup);
 ;     * files older than v10 stored a smaller airport (3x4 before v7, 6x6 in
 ;       v7 / v8, 8x8 in v9); each one is rebuilt as the 16x16 airport where
 ;       the ground allows (also tried up to 8 cells left / up), else rubble;
@@ -55,8 +58,9 @@ sim2_entry:
         jmp scn_check
 
 ;---------------------------------------------------------------------------------------
-; FIXUP (after every load / New City). The airport side plane (ATTIC_APAUX) is
-; not saved, so it is cleared and rebuilt from each airport origin. Files
+; FIXUP (after every load / New City). The building side plane (ATTIC_BLDG) is
+; not saved, so it is cleared and rebuilt from each building / airport origin
+; (bldg_fixup also converts pre-v12 building cells). Files
 ; older than v10 hold a smaller airport (v4..v6 3x4, v7 / v8 6x6, v9 8x8):
 ; each is cleared and rebuilt as the 16x16 airport where the ground allows
 ; (old origin, or shifted up to 8 cells left / up), else rubble.
@@ -68,14 +72,14 @@ s2_fixup:
 +       lda #$00                    ; side plane := 0 (plain grass) everywhere
         sta $D707
         .byte $80, $00
-        .byte $81, ATTIC_APAUX_MB
+        .byte $81, ATTIC_BLDG_MB
         .byte $00
         .byte $03                   ; FILL
         .word CELL_MAP_SIZE
         .byte $00, $00              ; fill byte
         .byte $00
         .word $0000
-        .byte ATTIC_APAUX_BANK
+        .byte ATTIC_BLDG_BANK
         .byte $00
         .word $0000
         lda load_fixup
@@ -114,6 +118,8 @@ _fx_cell:
         cmp #AIRPORT_CELL_FIRST
         bne +
         jsr fx_convert
+        bra ++
++       jsr bldg_fixup              ; (after the history buffer)
 +       inc fx_x
         lda fx_x
         cmp #CELL_COLS
@@ -123,7 +129,12 @@ _fx_cell:
         cmp #CELL_ROWS
         bne _fx_row
         jsr power_mark_dirty
-        jsr demand_compute
+        lda fx_ver                  ; converted an old file: ovr-disk flushed the
+        cmp #BLDG_SAVE_VERSION      ; power and built the land-value layers
+        bcs +                       ; (police coverage needs power) from the
+        jsr power_flush_if_dirty    ; unconverted cells before we ran -- redo both
+        jsr landvalue_recompute
++       jsr demand_compute
         jmp render_mark_view_dirty
 
 ; Airport origin at (fx_x, fx_y). Current file: write the side plane over its
@@ -741,4 +752,95 @@ hist_count:     .byte 0             ; samples stored (0..HIST_LEN)
 hist_head:      .byte 0             ; next slot to write
 hist_data:      .fill HIST_LEN * HIST_SERIES * 2, 0
         .cerror * - hist_count != HIST_BYTES, "history layout"
+
+;---------------------------------------------------------------------------------------
+; Building layer fix-up, one map cell (platform.asm BUILDING LAYER). Lives after
+; the history buffer: the code below SIM2_HIST_ADDR is full. Called by the
+; FIXUP scan with A = the value at (fx_x, fx_y) = city_ptr_x/y, MAP_PTR on it.
+;   v12+ file: at a building origin, write each footprint position into the
+;     side plane (cells still holding that building's origin / body).
+;   older file: a per-position value V of row R (fx_v11_base[R] + position)
+;     becomes origin / body with the position in the side plane. Each cell is
+;     read once and only written in place, so the old ranges overlapping the
+;     new values (stadium 28..43 vs the seaport's new 30..31) cannot clash.
+; Buildings never overlap and are only placed / demolished whole, so the
+; origin's footprint rebuilds the plane unambiguously.
+;---------------------------------------------------------------------------------------
+bldg_fixup:
+        sta fx_val
+        ldx #STRUCT_ROW_AIRPORT - 1         ; the building-layer rows
+_bf_row:
+        lda fx_val
+        ldy fx_ver
+        cpy #BLDG_SAVE_VERSION
+        bcc _bf_old
+        cmp struct_cell_base,x
+        beq _bf_stamp                       ; origin of row X
+        bra _bf_next
+_bf_old:
+        sec
+        sbc fx_v11_base,x
+        bcc _bf_next
+        cmp fx_ncell,x
+        bcc _bf_conv
+_bf_next:
+        dex
+        bpl _bf_row
+        rts
+_bf_conv:                                   ; A = position, X = row
+        jsr struct_layout_offset            ; plane := position; A = 0 / 1
+        clc
+        adc struct_cell_base,x
+        ldz #0
+        sta [MAP_PTR],z
+        rts
+
+; Origin of row X at (fx_x, fx_y): plane positions over its footprint.
+_bf_stamp:
+        stx fx_k
+        lda #0
+        sta fx_dy
+        sta fx_pos
+_bfs_row:
+        lda #0
+        sta fx_dx
+_bfs_col:
+        lda fx_x
+        clc
+        adc fx_dx
+        sta city_ptr_x
+        lda fx_y
+        clc
+        adc fx_dy
+        sta city_ptr_y
+        jsr city_cell_ptr                   ; keeps X
+        ldz #0
+        lda [MAP_PTR],z
+        sec
+        sbc struct_cell_base,x
+        cmp #BLDG_CELL_VALUES
+        bcs +                               ; not this building's cell
+        lda fx_pos
+        jsr struct_layout_offset            ; keeps X
++       inc fx_pos
+        inc fx_dx
+        lda fx_dx
+        cmp struct_cols,x
+        bne _bfs_col
+        inc fx_dy
+        lda fx_dy
+        cmp struct_rows,x
+        bne _bfs_row
+        rts
+
+; Per building-layer row (STRUCT_ROW_* order, structures.asm): the v11 value of
+; the origin and the number of positions (one value each in v11 files).
+fx_v11_base:    .byte COALPP_CELL_FIRST, NUCLEARPP_CELL_FIRST, PARK_CELL_FIRST, POLICE_CELL_FIRST
+                .byte FIRESTATION_CELL_FIRST, STADIUM_CELL_FIRST, SEAPORT_V11_CELL_FIRST
+fx_ncell:       .byte COALPP_CELL_COUNT, NUCLEARPP_CELL_COUNT, PARK_CELL_COUNT, POLICE_CELL_COUNT
+                .byte FIRESTATION_CELL_COUNT, STADIUM_CELL_COUNT, SEAPORT_CELL_COUNT
+        .cerror fx_ncell - fx_v11_base != STRUCT_ROW_AIRPORT, "one entry per building-layer row"
+        .cerror STRUCT_ROW_COAL != 0 || STRUCT_ROW_NUCLEAR != 1 || STRUCT_ROW_PARK != 2 || STRUCT_ROW_POLICE != 3, "fx_v11_base row order"
+        .cerror STRUCT_ROW_FIRE != 4 || STRUCT_ROW_STADIUM != 5 || STRUCT_ROW_SEAPORT != 6, "fx_v11_base row order"
+fx_pos:         .byte 0
         .cerror * > OVR_WINDOW_ADDR + OVR_WINDOW_SIZE, "ovr-sim2 overflows the overlay window"

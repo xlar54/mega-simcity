@@ -20,9 +20,13 @@ OVL_GRAPH               = 1
 OVL_NEWCITY             = 2
 OVL_SCEN                = 3
 
-SAVE_VERSION            = 11        ; ovr-disk writes this; load_fixup below it converts
+SAVE_VERSION            = 12        ; ovr-disk writes this; load_fixup below it converts
                                     ; old airports (< 7: 3x4, 7..8: 6x6, 9: 8x8) to 16x16.
                                     ; v11 adds the eval / disaster trailer (ovr-disk)
+                                    ; v12: building layer (platform.asm), same file layout
+BLDG_SAVE_VERSION       = 12        ; first version with origin + body building cells:
+                                    ; ovr-sim2's fixup converts the per-position values
+                                    ; of files below this
 ; ovr-sim keeps its persistent state (fire / flood lists, tornado, rng) in one
 ; block at a fixed window address so ovr-disk can save and restore it straight
 ; from ovr-sim's Attic slot (v11 saves). ovr-sim asserts it fits.
@@ -225,27 +229,29 @@ scn_value:      .word 0             ; measured value for the result screen
 ui_request:     .byte 0             ; UI_REQ_* (0 = none)
 sim_reset_req:  .byte 0             ; SIM_RESET_* bits, consumed by the overlays
 load_fixup:     .byte 0             ; non-zero: run ovr-sim2's fixup pass next frame;
-                                    ; value = save version (< SAVE_VERSION: convert old airports)
+                                    ; value = save version (old ones: convert airports / buildings)
 game_difficulty: .byte DIFF_MEDIUM
 disaster_auto:  .byte 1             ; random disasters on/off (disaster picker)
 
         .send
 
 ;---------------------------------------------------------------------------------------
-; 16x16 airport: side-plane art + origin search (see platform.asm AIRPORT_*).
+; Building layer: side-plane writes + origin search (platform.asm BUILDING
+; LAYER, AIRPORT_*).
 ;---------------------------------------------------------------------------------------
         .section lowram
 
-; A = footprint offset (dy*cols+dx), X = struct row -> A = cell offset to add
-; to struct_cell_base. Identity for every row but the airport, where it also
-; writes the cell's art char (layout table in the bank-5 airport asset) into
-; the Attic side plane at MAP_PTR's offset and returns the cell class: 0 for
-; the origin, else 1 grass / 2 tarmac / 3 building. Keeps X; uses PTR.
+; A = footprint position (dy*cols+dx), X = struct row, city_ptr_lo/hi = the
+; cell (last city_cell_ptr). Writes the cell's building side-plane byte (the
+; position; for the airport its art char from the layout table in the bank-5
+; airport asset) and returns the class to add to struct_cell_base: 0 origin,
+; 1 body; airport 0 origin, else 1 grass / 2 tarmac / 3 building.
+; Keeps X; uses Y, Z and PTR.
 struct_layout_offset:
+        sta slo_i
+        sta slo_c
         cpx #STRUCT_ROW_AIRPORT
-        beq +
-        rts
-+       sta slo_i
+        bne +
         taz
         lda #<AIRPORT_LAYOUT_ADDR
         sta PTR
@@ -257,14 +263,7 @@ struct_layout_offset:
         sta PTR+3
         lda [PTR],z
         sta slo_c
-        lda MAP_PTR
-        sta PTR
-        lda MAP_PTR+1
-        sta PTR+1
-        lda #`ATTIC_APAUX_PHYS
-        sta PTR+2
-        lda #(ATTIC_APAUX_PHYS >> 24)
-        sta PTR+3
++       jsr bldg_plane_ptr              ; render.asm
         ldz #0
         lda slo_c
         sta [PTR],z
@@ -272,6 +271,8 @@ struct_layout_offset:
         lda slo_i
         beq ++
         iny
+        cpx #STRUCT_ROW_AIRPORT
+        bne ++
         lda slo_c
         cmp #AIRPORT_ART_T1
         bcc ++
@@ -285,13 +286,16 @@ struct_layout_offset:
 slo_i:          .byte 0
 slo_c:          .byte 0
 
-; Y = struct row, A = value - struct_cell_base, city_ptr_x/y = the cell.
-; Out: zone_org_x/y = the footprint origin. Keeps city_ptr_x/y (MAP_PTR is
-; clobbered on the airport path).
+; Y = struct row, city_ptr_x/y = a cell of that structure (A is ignored).
+; Out: zone_org_x/y = the footprint origin. Keeps city_ptr_x/y; MAP_PTR ends
+; on the cell (building rows) or is clobbered (airport path).
 struct_find_origin:
         cpy #STRUCT_ROW_AIRPORT
         beq _sfo_air
+        jsr city_cell_ptr               ; keeps X, Y
+        jsr bldg_plane_ptr
         ldz #0
+        lda [PTR],z                     ; A = position dy*cols+dx
 -       cmp struct_cols,y
         bcc +
         sbc struct_cols,y

@@ -55,7 +55,9 @@ _ipn_check_firestation:
         ; Fire-station cells consume power too -- same flood-fill conductivity
         ; as police so the bolt shows over an unpowered fire HQ origin.
         ; The airport range sits directly above the fire station's, so one
-        ; range test covers both.
+        ; range test covers both (and the free values 236..242 between them:
+        ; split this test before giving those to anything that is not a
+        ; power consumer; linear_net.asm has the same test).
         cmp #FIRESTATION_CELL_FIRST
         bcc _ipn_check_special
         cmp #AIRPORT_CELL_LAST+1
@@ -195,7 +197,7 @@ _psd_col:
         bcc _psd_next_col
         sec
         sbc struct_cell_base,y
-        cmp struct_cell_count,y
+        cmp struct_val_count,y
         bcs _psd_next_col
         ; plant cell still in range -> mark powered and push as a seed
         jsr power_ptr_into_map

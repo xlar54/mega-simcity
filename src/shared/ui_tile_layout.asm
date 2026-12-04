@@ -253,8 +253,8 @@ BLDG_CHAR_COUNT         = STADIUM_CELL_COUNT + SEAPORT_CELL_COUNT + DISASTER_ART
 ; 16x16 airport (stage 6): its own disk asset "airport" (tools/art/gen_airport.py),
 ; KERNAL-loaded raw into bank 5 after the boot staging is done with it. Char ids
 ; above 1023 address bank 5 (char RAM is CHAR_DATA + id*64). The map holds only
-; a class per airport cell; the char comes from the Attic side plane ATTIC_APAUX
-; (render.asm), filled from the layout table at placement / after a load.
+; a class per airport cell; the char comes from the building side plane
+; ATTIC_BLDG (render.asm), filled from the layout table at placement / after a load.
         .include "airport_art.asm"
 AIRPORT_ASSET_ADDR      = $58000                ; bank 5, above the boot stage (~22 KB)
 ; At run time the cursor sprite and layout table live in bank 1 at

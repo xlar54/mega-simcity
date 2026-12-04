@@ -73,8 +73,8 @@ ovr_inspect_main:
         ; cell belongs to; those survived overlay_open (it only touches
         ; screen RAM and popup_*, not the map pointer state).
         lda inspect_cell_value
-        cmp #COALPP_CELL_FIRST
-        bcc _oim_done
+        cmp #COALPP_CELL_FIRST          ; coal 71..72, nuclear 83..84 (the
+        bcc _oim_done                     ; free values between never occur)
         cmp #NUCLEARPP_CELL_LAST+1
         bcs _oim_done
         jsr find_plant_for_inspected_cell
@@ -480,9 +480,11 @@ tile_name_for_cell:
         cmp #STADIUM_CELL_FIRST
         bcc _tnfc_unknown
         cmp #STADIUM_CELL_LAST+1
-        bcc _tnfc_stadium           ; 28..43
+        bcc _tnfc_stadium           ; 28..29 (origin, body)
         cmp #SEAPORT_CELL_LAST+1
-        bcc _tnfc_seaport           ; 44..59
+        bcc _tnfc_seaport           ; 30..31
+        cmp #FIRE_CELL_A
+        bcc _tnfc_unknown           ; 32..59 free
         cmp #FLOOD_CELL
         bcc _tnfc_fire              ; 60..62
         beq _tnfc_flood             ; 63
@@ -494,9 +496,13 @@ tile_name_for_cell:
         cmp #COALPP_CELL_FIRST
         bcc _tnfc_unknown
         cmp #COALPP_CELL_LAST+1
-        bcc _tnfc_coal              ; 71..82
+        bcc _tnfc_coal              ; 71..72
+        cmp #NUCLEARPP_CELL_FIRST
+        bcc _tnfc_unknown           ; 73..82 free
         cmp #NUCLEARPP_CELL_LAST+1
-        bcc _tnfc_nuclear           ; 83..94
+        bcc _tnfc_nuclear           ; 83..84
+        cmp #TREE_CELL_FIRST
+        bcc _tnfc_unknown           ; 85..94 free
         cmp #TREE_CELL_LAST+1
         bcc _tnfc_forest            ; 95..110
         cmp #WATER_SHORE_CELL_LAST+1
@@ -524,11 +530,13 @@ tile_name_for_cell:
         cmp #PARK_CELL_FIRST
         bcc _tnfc_unknown
         cmp #PARK_CELL_LAST+1
-        bcc _tnfc_park              ; 173..188
+        bcc _tnfc_park              ; 173..174
         cmp #POLICE_CELL_FIRST
-        bcc _tnfc_unknown
+        bcc _tnfc_unknown           ; 175..188 free
         cmp #POLICE_CELL_LAST+1
-        bcc _tnfc_police            ; 189..197
+        bcc _tnfc_police            ; 189..190
+        cmp #RES_HOUSE_CELL_FIRST
+        bcc _tnfc_unknown           ; 191..197 free
         cmp #APT_CELL_LAST+1
         bcc _tnfc_res               ; 198..215 grown houses / apartments
         cmp #IND_HEAVY_CELL_LAST+1
@@ -536,7 +544,9 @@ tile_name_for_cell:
         cmp #COM_HEAVY_CELL_LAST+1
         bcc _tnfc_com               ; 225..233 offices
         cmp #FIRESTATION_CELL_LAST+1
-        bcc _tnfc_firestation       ; 234..242
+        bcc _tnfc_firestation       ; 234..235
+        cmp #AIRPORT_CELL_FIRST
+        bcc _tnfc_unknown           ; 236..242 free
         cmp #AIRPORT_CELL_LAST+1
         bcc _tnfc_airport           ; 243..254
         ; fall through to unknown for everything else

@@ -348,7 +348,7 @@ mm_kind:
         .byte K_LINE
         .elsif v >= ROAD_CELL_FIRST && v <= ROAD_CELL_LAST
         .byte K_ROAD
-        .elsif (v >= POWERLINE_CELL_FIRST && v <= POWERLINE_CELL_LAST) || (v >= POWER_BRIDGE_CELL_FIRST && v <= POWER_BRIDGE_CELL_LAST) || (v >= COALPP_CELL_FIRST && v <= NUCLEARPP_CELL_LAST)
+        .elsif (v >= POWERLINE_CELL_FIRST && v <= POWERLINE_CELL_LAST) || (v >= POWER_BRIDGE_CELL_FIRST && v <= POWER_BRIDGE_CELL_LAST) || (v >= COALPP_CELL_FIRST && v <= COALPP_CELL_LAST) || (v >= NUCLEARPP_CELL_FIRST && v <= NUCLEARPP_CELL_LAST)
         .byte K_LINE
         .elsif v >= RAIL_CELL_FIRST && v <= RAIL_CELL_LAST
         .byte K_RAIL
@@ -358,7 +358,7 @@ mm_kind:
         .byte K_COM
         .elsif (v >= ZONE_CELL_FIRST + 18 && v <= ZONE_CELL_LAST) || (v >= IND_HEAVY_CELL_FIRST && v <= IND_HEAVY_CELL_LAST)
         .byte K_IND
-        .elsif (v >= POLICE_CELL_FIRST && v <= POLICE_CELL_LAST) || (v >= FIRESTATION_CELL_FIRST && v <= AIRPORT_CELL_LAST) || (v >= SPECIAL_CELL_FIRST && v <= SPECIAL_CELL_LAST)
+        .elsif (v >= POLICE_CELL_FIRST && v <= POLICE_CELL_LAST) || (v >= FIRESTATION_CELL_FIRST && v <= FIRESTATION_CELL_LAST) || (v >= AIRPORT_CELL_FIRST && v <= AIRPORT_CELL_LAST) || (v >= SPECIAL_CELL_FIRST && v <= SPECIAL_CELL_LAST)
         .byte K_BLDG
         .else
         .byte K_OTHER
