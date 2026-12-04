@@ -296,12 +296,12 @@ sc_line_lo:     .byte <sc_line1, <sc_line2, <sc_line3, <sc_line4, <sc_line5, <sc
 sc_line_hi:     .byte >sc_line1, >sc_line2, >sc_line3, >sc_line4, >sc_line5, >sc_line6
 
         .enc "none"
-sc_file1:       .text "SCN-FIRE", 0
-sc_file2:       .text "SCN-FLOOD", 0
-sc_file3:       .text "SCN-MELT", 0
-sc_file4:       .text "SCN-MONSTER", 0
-sc_file5:       .text "SCN-CRIME", 0
-sc_file6:       .text "SCN-TRAFFIC", 0
+sc_file1:       .text "scn-fire", 0
+sc_file2:       .text "scn-flood", 0
+sc_file3:       .text "scn-melt", 0
+sc_file4:       .text "scn-monster", 0
+sc_file5:       .text "scn-crime", 0
+sc_file6:       .text "scn-traffic", 0
 sc_file_lo:     .byte <sc_file1, <sc_file2, <sc_file3, <sc_file4, <sc_file5, <sc_file6
 sc_file_hi:     .byte >sc_file1, >sc_file2, >sc_file3, >sc_file4, >sc_file5, >sc_file6
 
