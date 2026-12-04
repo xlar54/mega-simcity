@@ -31,7 +31,8 @@
 ;              flattens zones and buildings to rubble, trees to ground. Drawn
 ;              as the big actor sprite (actors.asm big_frame), not in the map.
 ;   Earthquake around downtown: EQ_HITS random cells, buildings become
-;              rubble, some catch fire, plain roads crack.
+;              rubble, some catch fire, plain roads crack. The screen shakes
+;              (shake_n, disaster.asm shake_frame).
 ;   Riot       the worst crime block: RIOT_TRIES random cells within 8 of
 ;              it; zones and buildings hit catch fire.
 ;   Monster    shares the tornado path code (tor_kind = 1): rises in a zone,
@@ -845,6 +846,8 @@ _th_draw:
 ; Earthquake
 ;---------------------------------------------------------------------------------------
 quake_start:
+        lda #SHAKE_FRAMES           ; the screen shakes (disaster.asm shake_frame)
+        sta shake_n
         jsr firecov_build
         lda lv_dt_x
         asl

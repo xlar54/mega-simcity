@@ -56,6 +56,53 @@ disaster_pending:   .byte DISASTER_NONE ; picked in the popup, not started yet
 disaster_active:    .byte 0             ; DIS_ACTIVE_* bits (news bar, tick gate)
 sim_open_budget:    .byte 0             ; ovr-sim goto asks for the budget window
 
+; Earthquake screen shake. ovr-sim quake_start sets shake_n = SHAKE_FRAMES;
+; app_loop calls shake_frame once a frame, right after wait_frame, whatever
+; else is going on (popup, minimap, pause). The first frame captures the text
+; position ($D04C TEXTXPOS low byte, $D04E TEXTYPOS low byte); every frame then
+; writes captured + offset: x swings +/- (n / 8) units (half a 320 pixel each),
+; flipping every 2 frames, y drops 2 lines on the "-" half. n = 0 gives offset
+; 0 on both, i.e. exactly the captured values, and ends it.
+SHAKE_FRAMES            = 80
+shake_frame:
+        ldx shake_n
+        beq _sk_rts
+        bit shake_live
+        bmi +
+        lda VIC4_TEXTXPOS
+        sta shake_x0
+        lda VIC4_TEXTYPOS
+        sta shake_y0
+        dec shake_live              ; $FF: captured
++       dex
+        stx shake_n
+        txa
+        and #2
+        tay                         ; Y = 0 or 2: the side of the swing
+        txa
+        lsr
+        lsr
+        lsr                         ; amplitude, decaying
+        cpy #0
+        beq +
+        neg
++       clc
+        adc shake_x0
+        sta VIC4_TEXTXPOS
+        tya
+        clc
+        adc shake_y0
+        sta VIC4_TEXTYPOS
+        cpx #0
+        bne _sk_rts
+        stx shake_live              ; done: the original position is back
+_sk_rts:
+        rts
+shake_n:            .byte 0
+shake_live:         .byte 0
+shake_x0:           .byte 0
+shake_y0:           .byte 0
+
 ; A = SIM_FN_*. Stream ovr-sim into the window, run it, write it back.
 sim_ovr_call:
         pha

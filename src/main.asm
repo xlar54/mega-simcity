@@ -37,6 +37,7 @@ main_entry:
 
 app_loop:
         jsr wait_frame
+        jsr shake_frame             ; earthquake screen shake (disaster.asm)
         jsr input_poll
         jsr mouse_dispatch
         lda input_action
