@@ -303,17 +303,31 @@ cell_to_char:
         bcc _ctc_done               ; power line: A already holds the char
         cmp #TREE_CELL_FIRST
         bcc _ctc_struct_scan        ; below trees -> fall through to structure table
-        cmp #TREE_CELL_LAST+1
-        bcs _ctc_check_water_shore
-        sec                         ; tree: char = (value - TREE_CELL_FIRST) + TREE_CHAR_BASE
-        sbc #TREE_CELL_FIRST
-        clc
-        adc #<TREE_CHAR_BASE
-        pha                         ; A=char_lo with carry pending into hi
-        lda #>TREE_CHAR_BASE
+        cmp #RES_HOUSE_CELL_FIRST
+        bcc _ctc_ranges
+        cmp #COM_HEAVY_CELL_LAST+1
+        bcs _ctc_ranges
+        jmp zv_char                 ; developed zone: a building variant (below)
+_ctc_ranges:
+        ; Translated ranges: char = value - FIRST + CHAR_BASE = value + delta
+        ; (16-bit delta, so a char base above 255 carries into the high byte).
+        ldy #CTC_RANGES - 1
+_ctc_rl:
+        cmp ctc_rng_first,y
+        bcc _ctc_rn
+        cmp ctc_rng_end,y
+        bcc _ctc_rhit
+_ctc_rn:
+        dey
+        bpl _ctc_rl
+        bra _ctc_struct_scan
+_ctc_rhit:                          ; carry clear from the bcc
+        adc ctc_rng_dlo,y
+        tax
+        lda ctc_rng_dhi,y
         adc #0
         sta ctc_char_hi
-        pla
+        txa
         rts
 _ctc_traffic_h:
         jsr _ctc_load_traffic_threshold
@@ -389,141 +403,6 @@ _ctc_load_traffic_threshold:
         sta PTR+3
         lda [PTR],z
         sta ctc_traffic_threshold
-        rts
-_ctc_check_water_shore:
-        cmp #WATER_SHORE_CELL_FIRST
-        bcc _ctc_struct_scan
-        cmp #WATER_SHORE_CELL_LAST+1
-        bcs _ctc_check_zone
-        sec                         ; shore: char = (value - WATER_SHORE_CELL_FIRST) + WATER_SHORE_CHAR_BASE
-        sbc #WATER_SHORE_CELL_FIRST
-        clc
-        adc #<WATER_SHORE_CHAR_BASE
-        pha
-        lda #>WATER_SHORE_CHAR_BASE
-        adc #0
-        sta ctc_char_hi
-        pla
-        rts
-_ctc_check_zone:
-        cmp #ZONE_CELL_FIRST
-        bcc _ctc_struct_scan
-        cmp #ZONE_CELL_LAST+1
-        bcs _ctc_check_power_bridge
-        sec                         ; zone: char = (value - ZONE_CELL_FIRST) + ZONE_GEN_BASE
-        sbc #ZONE_CELL_FIRST
-        clc
-        adc #<ZONE_GEN_BASE
-        pha
-        lda #>ZONE_GEN_BASE
-        adc #0
-        sta ctc_char_hi
-        pla
-        rts
-_ctc_check_power_bridge:
-        cmp #POWER_BRIDGE_CELL_FIRST
-        bcc _ctc_struct_scan
-        cmp #POWER_BRIDGE_CELL_LAST+1
-        bcs _ctc_check_rail
-        sec                         ; power bridge: (value - FIRST) + CHAR_BASE
-        sbc #POWER_BRIDGE_CELL_FIRST
-        clc
-        adc #<POWER_BRIDGE_CHAR_BASE
-        pha
-        lda #>POWER_BRIDGE_CHAR_BASE
-        adc #0
-        sta ctc_char_hi
-        pla
-        rts
-_ctc_check_rail:
-        cmp #RAIL_CELL_FIRST
-        bcc _ctc_struct_scan
-        cmp #RAIL_CELL_LAST+1
-        bcs _ctc_check_debris
-        sec                         ; rail: (value - FIRST) + RAIL_CHAR_BASE
-        sbc #RAIL_CELL_FIRST
-        clc
-        adc #<RAIL_CHAR_BASE
-        pha
-        lda #>RAIL_CHAR_BASE
-        adc #0
-        sta ctc_char_hi
-        pla
-        rts
-_ctc_check_debris:
-        cmp #DEBRIS_CELL_FIRST
-        bcc _ctc_check_res_house
-        cmp #DEBRIS_CELL_LAST+1
-        bcs _ctc_check_res_house
-        sec                         ; debris: (value - FIRST) + DEBRIS_CHAR_BASE
-        sbc #DEBRIS_CELL_FIRST
-        clc
-        adc #<DEBRIS_CHAR_BASE
-        pha
-        lda #>DEBRIS_CHAR_BASE
-        adc #0
-        sta ctc_char_hi
-        pla
-        rts
-_ctc_check_res_house:
-        cmp #RES_HOUSE_CELL_FIRST
-        bcc _ctc_struct_scan
-        cmp #RES_HOUSE_CELL_LAST+1
-        bcs _ctc_check_apt
-        sec                         ; res house: (value - FIRST) + CHAR_BASE
-        sbc #RES_HOUSE_CELL_FIRST
-        clc
-        adc #<RES_HOUSE_CHAR_BASE
-        pha
-        lda #>RES_HOUSE_CHAR_BASE
-        adc #0
-        sta ctc_char_hi
-        pla
-        rts
-_ctc_check_apt:
-        cmp #APT_CELL_FIRST
-        bcc _ctc_struct_scan
-        cmp #APT_CELL_LAST+1
-        bcs _ctc_check_ind_heavy
-        sec                         ; apartment: (value - FIRST) + CHAR_BASE
-        sbc #APT_CELL_FIRST
-        clc
-        adc #<APT_CHAR_BASE
-        pha
-        lda #>APT_CHAR_BASE
-        adc #0
-        sta ctc_char_hi
-        pla
-        rts
-_ctc_check_ind_heavy:
-        cmp #IND_HEAVY_CELL_FIRST
-        bcc _ctc_struct_scan
-        cmp #IND_HEAVY_CELL_LAST+1
-        bcs _ctc_check_com_heavy
-        sec                         ; industrial heavy: (value - FIRST) + CHAR_BASE
-        sbc #IND_HEAVY_CELL_FIRST
-        clc
-        adc #<IND_HEAVY_CHAR_BASE
-        pha
-        lda #>IND_HEAVY_CHAR_BASE
-        adc #0
-        sta ctc_char_hi
-        pla
-        rts
-_ctc_check_com_heavy:
-        cmp #COM_HEAVY_CELL_FIRST
-        bcc _ctc_struct_scan
-        cmp #COM_HEAVY_CELL_LAST+1
-        bcs _ctc_struct_scan
-        sec                         ; commercial heavy: (value - FIRST) + CHAR_BASE
-        sbc #COM_HEAVY_CELL_FIRST
-        clc
-        adc #<COM_HEAVY_CHAR_BASE
-        pha
-        lda #>COM_HEAVY_CHAR_BASE
-        adc #0
-        sta ctc_char_hi
-        pla
         rts
 _ctc_struct_scan:
         ; Disaster cells (fire / flood / tornado, platform.asm) sit in the gap
@@ -618,6 +497,155 @@ ctc_disaster_tab:
         .byte <DISASTER_ART_BASE + 4, <DISASTER_ART_BASE + 5
         .cerror (>DISASTER_ART_BASE) != (>(DISASTER_ART_BASE + DISASTER_ART_COUNT - 1)), "disaster chars must share one 256-char page"
         .cerror DISASTER_CELL_LAST - DISASTER_CELL_FIRST != 6, "disaster_char_tab expects seven disaster cells"
+
+; cell_to_char's translated ranges: first value, last value + 1, char delta
+; (CHAR_BASE - FIRST, 16-bit).
+CTC_RNG = [(TREE_CELL_FIRST, TREE_CELL_LAST, TREE_CHAR_BASE), (WATER_SHORE_CELL_FIRST, WATER_SHORE_CELL_LAST, WATER_SHORE_CHAR_BASE), (ZONE_CELL_FIRST, ZONE_CELL_LAST, ZONE_GEN_BASE), (POWER_BRIDGE_CELL_FIRST, POWER_BRIDGE_CELL_LAST, POWER_BRIDGE_CHAR_BASE), (RAIL_CELL_FIRST, RAIL_CELL_LAST, RAIL_CHAR_BASE), (DEBRIS_CELL_FIRST, DEBRIS_CELL_LAST, DEBRIS_CHAR_BASE)]
+CTC_RANGES = len(CTC_RNG)
+ctc_rng_first:  .byte CTC_RNG[:,0]
+ctc_rng_end:    .byte CTC_RNG[:,1] + 1
+ctc_rng_dlo:    .byte <(CTC_RNG[:,2] - CTC_RNG[:,0])
+ctc_rng_dhi:    .byte >(CTC_RNG[:,2] - CTC_RNG[:,0])
+        .cerror TREE_CELL_FIRST > RES_HOUSE_CELL_FIRST || DEBRIS_CELL_LAST >= RES_HOUSE_CELL_FIRST, "cell_to_char: the translated ranges sit between the power lines and the developed zones"
+
+;---------------------------------------------------------------------------------------
+; Zone variants (display only). A developed zone cell (RES_HOUSE_CELL_FIRST ..
+; COM_HEAVY_CELL_LAST: tier = (value - first) / 9 -- 0 houses, 1 apartments,
+; 2 industrial, 3 commercial -- and footprint position pos = dy*3+dx) is drawn
+; from one of several pictures (tools/art/gen_zonevar.py, tables in
+; shared/zonevar_art.asm). The choice depends only on the zone origin and the
+; land value there, so a zone keeps its look while the land value holds and
+; "evolves" when it moves to another band:
+;   band   = land value of the origin's block against zv_lv_thr (0..3)
+;   choice = a hash of the origin's cell coordinates, 0..3
+;   slot   = zv_band[tier*4 + band] + choice;  char = zv_slot[slot] + pos.
+; Houses are per cell instead: every cell is its own lot, hashed on its own
+; coordinates, and the slot is a one-char house (pos is not added).
+; In: A = value, X = parity (0..3), city_ptr_x/y = the tile's top-left cell (or
+; the cell itself with X = 0, as blink_cell does). Out: like cell_to_char.
+; Clobbers X, Y, Z, PTR.
+;---------------------------------------------------------------------------------------
+        .cerror LYR_LV != 0, "zv_char reads the land-value layer at LAYER_PHYS + row*64 + col"
+        .cerror APT_CELL_FIRST != RES_HOUSE_CELL_FIRST + 9 || IND_HEAVY_CELL_FIRST != APT_CELL_FIRST + 9 || COM_HEAVY_CELL_FIRST != IND_HEAVY_CELL_FIRST + 9, "zv_char: tiers are consecutive 9-value blocks: houses, apartments, industrial, commercial"
+zv_char:
+        sec
+        sbc #RES_HOUSE_CELL_FIRST
+        ldy #0
+-       cmp #9
+        bcc +
+        sbc #9
+        iny
+        bra -
++       sta zv_pos
+        sty zv_tier
+        txa                         ; this cell = city_ptr + parity
+        and #1
+        clc
+        adc city_ptr_x
+        sta zv_x
+        txa
+        lsr
+        clc
+        adc city_ptr_y
+        sta zv_y
+        cpy #0
+        beq +                       ; houses: the cell is its own lot
+        ldx zv_pos                  ; others: back to the zone origin
+        lda zv_x
+        sec
+        sbc offset_to_dx,x
+        sta zv_x
+        lda zv_y
+        sec
+        sbc offset_to_dy,x
+        sta zv_y
++       lda zv_y                    ; land value: padded block row ((y+1) >> 2) + 1
+        inc a
+        lsr
+        lsr
+        inc a
+        sta PTR+1
+        lda #0                      ; row * LAYER_STRIDE (64)
+        lsr PTR+1
+        ror a
+        lsr PTR+1
+        ror a
+        sta PTR
+        lda zv_x                    ; + padded column ((x+1) >> 2) + 1 (< 64)
+        inc a
+        lsr
+        lsr
+        inc a
+        ora PTR
+        sta PTR
+        lda #`LAYER_PHYS
+        sta PTR+2
+        lda #LAYER_PHYS >> 24
+        sta PTR+3
+        ldz #0
+        lda [PTR],z
+        ldx #0
+-       cmp zv_lv_thr,x
+        bcc +
+        inx
+        cpx #3
+        bne -
++       stx zv_t                    ; band
+        lda zv_tier
+        asl
+        asl
+        ora zv_t
+        tax                         ; X = tier*4 + band
+        lda zv_y                    ; choice = (T[(x + T[y & 15]) & 15] + x/16 + y/8) & 3
+        and #15
+        tay
+        lda zv_hash,y
+        clc
+        adc zv_x
+        and #15
+        tay
+        lda zv_hash,y
+        sta zv_t
+        lda zv_x
+        lsr
+        lsr
+        lsr
+        lsr
+        clc
+        adc zv_t
+        sta zv_t
+        lda zv_y
+        lsr
+        lsr
+        lsr
+        clc
+        adc zv_t
+        and #3
+        clc
+        adc zv_band,x
+        tay                         ; Y = slot
+        lda zv_tier
+        beq +                       ; houses: A = 0
+        lda zv_pos
++       clc
+        adc zv_slot_lo,y
+        tax
+        lda zv_slot_hi,y
+        adc #0
+        sta ctc_char_hi
+        txa
+        rts
+
+zv_lv_thr:      .byte 64, 82, 98    ; land value -> band 0..3 (LV is ~40 + downtown bonus 0..40 + scenery - pollution - crime)
+zv_hash:        .byte 73, 40, 5, 135, 62, 230, 126, 18, 69, 61, 2, 15, 68, 99, 56, 93
+zv_band:        .byte ZV_BAND_FIRST
+zv_slot_lo:     .byte <ZV_SLOT_IDS
+zv_slot_hi:     .byte >ZV_SLOT_IDS
+zv_pos:         .byte 0
+zv_tier:        .byte 0
+zv_x:           .byte 0
+zv_y:           .byte 0
+zv_t:           .byte 0
 
 ; Redraw the single viewport tile containing cell (city_ptr_x, city_ptr_y), if
 ; that tile is currently visible; otherwise do nothing. Paint paths use this so

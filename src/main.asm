@@ -5,6 +5,7 @@
         .cpu "45gs02"
         .include "platform.asm"
         .include "shared/ui_tile_layout.asm"
+        .include "shared/zonevar_art.asm"   ; zone building variants (gen_zonevar.py)
         .include "shared/thin_enc.asm"     ; .enc "thin" for resident thin-text strings
 
 ;=======================================================================================
@@ -77,6 +78,8 @@ app_init:
         lda #MODE_FCM40
         jsr set_screen_mode
 
+        ldx #OVL_NEWCITY            ; city_init's terrain step runs world_gen from
+        jsr ovl_load                ; ovr-newcity (WORLDGEN_VECTOR): stream it in first
         jsr city_init
         jsr landvalue_init          ; zero the land value / crime / pollution layers
         jsr demand_init             ; first R/C/I valves + meter pixels
@@ -310,7 +313,7 @@ ovr_inspect_invoke:
         .include "minimap.asm"
         .include "trees.asm"
         .include "water_shore.asm"
-        .include "world_gen.asm"
+        ; world_gen.asm is assembled into ovr-newcity (WORLDGEN_VECTOR).
         .include "networks/linear_net.asm"
         .include "networks/roads.asm"
         .include "networks/rails.asm"
@@ -342,6 +345,7 @@ ovr_inspect_invoke:
 ; overlay code into $A000-$AFFF on demand, so any resident code that lived
 ; in that range would be overwritten mid-execution. Catch overrun at
 ; assemble time, not in the dump after a hard wedge.
+        .warn format("resident end $%04x", *)
         .cerror * > OVR_WINDOW_ADDR, "resident main code grew past OVR_WINDOW_ADDR ($A000); shrink resident or move overlays"
 
 ; Second resident segment (see lowram.asm): loaded with the same PRG.

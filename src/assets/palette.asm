@@ -87,7 +87,7 @@ palette_body:
         #PB 255 ; 46 light yellow (highlight)
         #PB 176 ; 47 dark yellow (shade)
         #PB 216 ; 48 tan (wood highlight)
-        ; >>> gen_zones: zone art colours 64..124 (tools/art/gen_zones.py)
+        ; >>> gen_zones: zone art colours 64..144 (tools/art/gen_zones.py)
         ; 64: lawn_hi
         ; 65: lawn
         ; 66: lawn_sh
@@ -149,6 +149,26 @@ palette_body:
         ; 122: badge_r
         ; 123: badge_c
         ; 124: badge_i
+        ; 125: win
+        ; 126: win_lit
+        ; 127: cream_hi
+        ; 128: cream
+        ; 129: cream_sh
+        ; 130: grn_hi
+        ; 131: grn
+        ; 132: grn_sh
+        ; 133: teal_hi
+        ; 134: teal
+        ; 135: teal_sh
+        ; 136: sign_y
+        ; 137: orange
+        ; 138: purple
+        ; 139: sand
+        ; 140: sand_sh
+        ; 141: white
+        ; 142: blk_hi
+        ; 143: blk
+        ; 144: blk_sh
         .fill 64 - 49, 0
         #PB 118
         #PB 88
@@ -211,7 +231,27 @@ palette_body:
         #PB 56
         #PB 48
         #PB 176
-        .fill 256 - 125, 0
+        #PB 44
+        #PB 238
+        #PB 240
+        #PB 214
+        #PB 156
+        #PB 130
+        #PB 90
+        #PB 58
+        #PB 150
+        #PB 66
+        #PB 34
+        #PB 246
+        #PB 232
+        #PB 142
+        #PB 212
+        #PB 166
+        #PB 250
+        #PB 110
+        #PB 72
+        #PB 44
+        .fill 256 - 145, 0
         ; <<< gen_zones
 
 ;---------------------------------------------------------------------------------------
@@ -266,7 +306,7 @@ palette_body:
         #PB 240
         #PB 144
         #PB 168
-        ; >>> gen_zones: zone art colours 64..124 (tools/art/gen_zones.py)
+        ; >>> gen_zones: zone art colours 64..144 (tools/art/gen_zones.py)
         .fill 64 - 49, 0
         #PB 170
         #PB 144
@@ -329,7 +369,27 @@ palette_body:
         #PB 128
         #PB 88
         #PB 104
-        .fill 256 - 125, 0
+        #PB 56
+        #PB 214
+        #PB 226
+        #PB 194
+        #PB 138
+        #PB 178
+        #PB 138
+        #PB 96
+        #PB 228
+        #PB 166
+        #PB 100
+        #PB 198
+        #PB 132
+        #PB 92
+        #PB 194
+        #PB 150
+        #PB 250
+        #PB 114
+        #PB 74
+        #PB 46
+        .fill 256 - 145, 0
         ; <<< gen_zones
 
 ;---------------------------------------------------------------------------------------
@@ -384,7 +444,7 @@ palette_body:
         #PB 120
         #PB 0
         #PB 104
-        ; >>> gen_zones: zone art colours 64..124 (tools/art/gen_zones.py)
+        ; >>> gen_zones: zone art colours 64..144 (tools/art/gen_zones.py)
         .fill 64 - 49, 0
         #PB 72
         #PB 58
@@ -447,7 +507,27 @@ palette_body:
         #PB 56
         #PB 168
         #PB 40
-        .fill 256 - 125, 0
+        #PB 78
+        #PB 126
+        #PB 186
+        #PB 150
+        #PB 104
+        #PB 140
+        #PB 104
+        #PB 72
+        #PB 216
+        #PB 168
+        #PB 110
+        #PB 44
+        #PB 44
+        #PB 172
+        #PB 148
+        #PB 112
+        #PB 244
+        #PB 124
+        #PB 84
+        #PB 54
+        .fill 256 - 145, 0
         ; <<< gen_zones
 
 palette_body_end:

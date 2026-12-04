@@ -51,6 +51,14 @@ PAL = [
     ('lot_i', (178, 150, 110)), ('lot_i_sh', (146, 120, 88)),
     ('edge', (232, 232, 224)), ('edge_sh', (96, 96, 92)), ('ink', (28, 30, 34)),
     ('badge_r', (56, 128, 56)), ('badge_c', (48, 88, 168)), ('badge_i', (176, 104, 40)),
+    # building variants (tools/art/gen_zonevar.py)
+    ('win', (44, 56, 78)), ('win_lit', (238, 214, 126)),
+    ('cream_hi', (240, 226, 186)), ('cream', (214, 194, 150)), ('cream_sh', (156, 138, 104)),
+    ('grn_hi', (130, 178, 140)), ('grn', (90, 138, 104)), ('grn_sh', (58, 96, 72)),
+    ('teal_hi', (150, 228, 216)), ('teal', (66, 166, 168)), ('teal_sh', (34, 100, 110)),
+    ('sign_y', (246, 198, 44)), ('orange', (232, 132, 44)), ('purple', (142, 92, 172)),
+    ('sand', (212, 194, 148)), ('sand_sh', (166, 150, 112)), ('white', (250, 250, 244)),
+    ('blk_hi', (110, 114, 124)), ('blk', (72, 74, 84)), ('blk_sh', (44, 46, 54)),
 ]
 NAMES = [n for n, _ in PAL]
 C = {n: ZP_BASE + i for i, n in enumerate(NAMES)}
@@ -63,7 +71,8 @@ for a, b in [('lawn_hi', 'lawn_sh'), ('lawn', 'lawn_sh'), ('pave_hi', 'pave_sh')
              ('asph', 'asph_sh'), ('line', 'pave_sh'), ('con_hi', 'con_sh'), ('con', 'con_sh'),
              ('dirt', 'dirt_sh'), ('lot_r', 'lot_r_sh'), ('lot_c', 'lot_c_sh'), ('lot_i', 'lot_i_sh'),
              ('tree_hi', 'tree_sh'), ('tree', 'tree_sh'), ('wall', 'wall_sh'), ('met', 'met_sh'),
-             ('met_hi', 'met'), ('tank', 'tank_sh'), ('tank_hi', 'tank')]:
+             ('met_hi', 'met'), ('tank', 'tank_sh'), ('tank_hi', 'tank'),
+             ('sand', 'sand_sh'), ('grn', 'grn_sh'), ('cream', 'cream_sh')]:
     SHADE[C[a]] = C[b]
 
 
@@ -351,10 +360,8 @@ def write_tileset():
                         asm_block(['empty_r'], 'residential empty zone (chars 32-40)')
                         + ['; commercial zone cells (chars 41-49)'] + asm_block(['empty_c'], 'commercial empty zone')
                         + ['; industrial zone cells (chars 50-58)'] + asm_block(['empty_i'], 'industrial empty zone'))
-    # the commercial / industrial headers now live inside the generated block; drop the old ones
-    for lbl, names in (('tileset_residential_houses:', ['res_houses']), ('tileset_apartments:', ['res_apartments']),
-                       ('tileset_industrial_heavy:', ['ind_heavy']), ('tileset_commercial_heavy:', ['com_heavy'])):
-        t = replace_between(t, lbl, lbl[:-1] + '_end:', asm_block(names, lbl[:-1]))
+    # The four developed-tier blocks (tileset_residential_houses .. _commercial_heavy)
+    # hold building-variant pictures now: tools/art/gen_zonevar.py writes them.
     open(p, 'w').write(t)
 
 
@@ -393,5 +400,5 @@ if __name__ == '__main__':
     if '--preview' in sys.argv:
         preview(sys.argv[sys.argv.index('--preview') + 1])
     else:
-        write_palette(); write_tileset()
-        print('wrote palette.asm + tileset.asm zone art')
+        import gen_zonevar                  # palette, empty zones, then every building variant
+        gen_zonevar.main()

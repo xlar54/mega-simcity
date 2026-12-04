@@ -21,6 +21,9 @@
         .include "../../target/mega-simcity.lbl"
 
         * = OVR_WINDOW_ADDR
+        jmp newcity_main            ; ovl_open enters here
+        .cerror * != WORLDGEN_VECTOR, "city.asm's WORLDGEN_VECTOR must point at the next jmp"
+        jmp world_gen_run           ; city_init's terrain step (city.asm city_seed_terrain)
 
 NC_W                    = 16
 NC_H                    = 15
@@ -190,4 +193,6 @@ nc_text_len:    .byte str_medium - str_easy, str_hard - str_medium, str_scen - s
 nc_text_ink:    .byte INK_WHITE, INK_WHITE, INK_WHITE, INK_GOLD
 nc_i:           .byte 0
 
+        .enc "none"
+        .include "../world_gen.asm"     ; boot / New City terrain (was resident)
         .cerror * > OVR_WINDOW_ADDR + OVR_WINDOW_SIZE, "ovr-newcity overflows the overlay window"

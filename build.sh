@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 mkdir -p target
 rm -f target/*.d81 target/*.lst target/*.lbl
 rm -f target/mega-simcity target/tile-edit target/loader target/tileset target/uitiles \
-      target/palette target/bldgart target/airport target/splash target/ovr-disk target/ovr-inspect target/ovr-budget target/ovr-disaster target/ovr-eval target/ovr-sim target/ovr-mmap target/ovr-sim2 target/ovr-graph target/ovr-newcity target/ovr-scenario target/ovr-loaddlg
+      target/palette target/bldgart target/airport target/zonevar target/splash target/ovr-disk target/ovr-inspect target/ovr-budget target/ovr-disaster target/ovr-eval target/ovr-sim target/ovr-mmap target/ovr-sim2 target/ovr-graph target/ovr-newcity target/ovr-scenario target/ovr-loaddlg
 
 asm() { # asm <source> <output> [label-file]
     local src=$1 out=$2 lbl=${3:-}
@@ -27,6 +27,7 @@ asm() { # asm <source> <output> [label-file]
 64tass --cbm-prg -a src/assets/palette.asm -l target/palette.lbl -L target/palette.lst -o target/palette
 64tass --cbm-prg -a src/assets/buildings.asm -L target/bldgart.lst -o target/bldgart
 64tass --cbm-prg -a src/assets/airport.asm -L target/airport.lst -o target/airport
+64tass --cbm-prg -a src/assets/zonevar.asm -L target/zonevar.lst -o target/zonevar
 for o in ovr-disk ovr-inspect ovr-budget ovr-disaster ovr-eval ovr-sim ovr-mmap ovr-sim2 ovr-graph ovr-newcity ovr-scenario ovr-loaddlg; do
     64tass --cbm-prg -a "src/overlays/$o.asm" -L "target/$o.lst" -o "target/$o"
 done
@@ -38,7 +39,7 @@ python3 tools/iff2m65.py src/assets/splash.iff target/splash
 # Disk image. Order matters (see build.bat): AUTOBOOT.C65 first, then loader.
 cd target
 args=(-n simcity -i 01 -f autoboot.c65 -w autoboot -f loader -w loader -f splash -w splash -f mega-simcity -w mega-simcity -f tile-edit -w tile-edit)
-for f in ovr-disk ovr-inspect ovr-budget ovr-disaster ovr-eval ovr-sim ovr-mmap ovr-sim2 ovr-graph ovr-newcity ovr-scenario ovr-loaddlg tileset uitiles palette bldgart airport; do args+=(-f "$f" -w "$f"); done
+for f in ovr-disk ovr-inspect ovr-budget ovr-disaster ovr-eval ovr-sim ovr-mmap ovr-sim2 ovr-graph ovr-newcity ovr-scenario ovr-loaddlg tileset uitiles palette bldgart airport zonevar; do args+=(-f "$f" -w "$f"); done
 rm -f mega-simcity.d81
 # Scenario cities (stage 5): ordinary format-1 save files, written as SEQ so the
 # game's LOAD path (",S,R") opens them.

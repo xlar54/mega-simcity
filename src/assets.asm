@@ -255,6 +255,16 @@ bldg_name:
         .text "bldgart"
 bldg_name_end:
 
+; Zone building variants (tools/art/gen_zonevar.py): raw 64-byte chars, staged
+; in Attic; boot_expand_chars doubles them into their regions.
+boot_load_zonevar:
+        #LOAD_ASSET zonevar_name, zonevar_name_end - zonevar_name, ZV_ASSET_CHARS * 64, ATTIC_ZONEVAR_PHYS >> 20, <>ATTIC_ZONEVAR_PHYS, (ATTIC_ZONEVAR_PHYS >> 16) & $0F
+        rts
+
+zonevar_name:
+        .text "zonevar"
+zonevar_name_end:
+
 ; 16x16 airport art (stage 6): KERNAL_LOAD raw straight into bank 5 at
 ; AIRPORT_ASSET_ADDR (the 2-byte PRG header lands just below it). Runs last,
 ; after every load that uses the bank-5 stage below it.

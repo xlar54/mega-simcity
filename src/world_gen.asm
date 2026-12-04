@@ -806,7 +806,7 @@ _wgat_col:
 ;---------------------------------------------------------------------------------------
 ; State
 ;---------------------------------------------------------------------------------------
-worldgen_rng:           .dword 0
+; worldgen_rng (the LFSR state) is resident in city.asm: ovr-sim / ovr-sim2 seed from it.
 
 wg_ca_cols:             .byte 0     ; automaton area
 wg_ca_rows:             .byte 0

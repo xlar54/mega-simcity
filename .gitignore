@@ -3,3 +3,4 @@
 *.d81
 target/
 .claude/settings.local.json
+tools/art/__pycache__/

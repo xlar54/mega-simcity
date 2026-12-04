@@ -26,6 +26,7 @@
         .cpu "45gs02"
         .include "platform.asm"
         .include "shared/ui_tile_layout.asm"
+        .include "shared/zonevar_art.asm"   ; zone building variants (gen_zonevar.py)
 
         ; main_entry is the BASIC SYS target in main.asm ($2012, after the
         ; BASIC stub at $2001..$2011). We don't .include the main .lbl here
@@ -88,6 +89,7 @@ loader_entry:
         jsr tiles_load
         jsr ui_load
         jsr boot_load_buildings              ; stadium/seaport art -> char RAM
+        jsr boot_load_zonevar                ; zone building variants -> Attic (doubled below)
         jsr boot_load_airport                ; 16x16 airport art + cursor -> bank 5 (last KERNAL call)
         jsr boot_load_actor_shapes           ; truck / plane / ship sprites + bolt char -> bank 5
         jsr splash_off                       ; blank + VIC registers back: the picture's
@@ -234,9 +236,9 @@ EXP_DST        = $F4                        ; 32-bit chip-RAM destination pointe
 ; Needs the thin font (boot_expand_chars). Black = a zeroed 64-byte char in the
 ; gap below the actor sprites; render_init overwrites the whole screen later.
 ;---------------------------------------------------------------------------------------
-WAIT_BLACK_ADDR = ACTOR_SPR_ADDR - 64
+WAIT_BLACK_ADDR = ZV_WAIT_BLACK_ADDR                ; bank 0, after zone variant region F
 WAIT_BLACK_CODE = WAIT_BLACK_ADDR / 64
-        .cerror DBL_CHAR_ADDR + (GRAPH_SWATCH_BASE + 6) * 128 > WAIT_BLACK_ADDR, "doubled chars run into the wait-screen black char"
+        .cerror WAIT_BLACK_ADDR + 64 > $10000 || TXS_PAPER_ADDR + THIN_SET_BYTES > WAIT_BLACK_ADDR, "the wait-screen black char must sit in bank 0 above the text sets"
 WAIT_ROW        = VIEW_ROWS / 2 - 2                ; window rows WAIT_ROW-1 .. WAIT_ROW+4
 WAIT_BOX_W      = 28
 WAIT_BOX_X      = (PHYS_COLS - WAIT_BOX_W) / 2
@@ -422,6 +424,36 @@ boot_expand_chars:
         sta exp_count+1
         jsr exp_run
 
+        ; Zone building variants (shared/zonevar_art.asm): the asset is in Attic
+        ; at ATTIC_ZONEVAR_PHYS, region after region; double each into place.
+        lda #<ATTIC_ZONEVAR_PHYS
+        sta EXP_SRC
+        lda #>ATTIC_ZONEVAR_PHYS
+        sta EXP_SRC+1
+        lda #`ATTIC_ZONEVAR_PHYS
+        sta EXP_SRC+2
+        lda #ATTIC_ZONEVAR_PHYS >> 24
+        sta EXP_SRC+3
+        ldx #0
+_bec_zv:
+        lda zvr_dst0,x                      ; exp_run leaves EXP_SRC on the next region
+        sta EXP_DST
+        lda zvr_dst1,x
+        sta EXP_DST+1
+        lda zvr_dst2,x
+        sta EXP_DST+2
+        lda #0
+        sta EXP_DST+3
+        sta exp_count+1
+        lda zvr_count,x
+        sta exp_count
+        phx
+        jsr exp_run
+        plx
+        inx
+        cpx #len(ZV_REGIONS)
+        bne _bec_zv
+
         jsr boot_build_text_sets
 
         ldx #7
@@ -493,6 +525,10 @@ _exr_px:
         bne exp_run
         rts
 
+zvr_count:      .byte ZV_REGIONS[:,0]
+zvr_dst0:       .byte <ZV_REGIONS[:,1]
+zvr_dst1:       .byte >ZV_REGIONS[:,1]
+zvr_dst2:       .byte `ZV_REGIONS[:,1]
 exp_zp_save:    .fill 8
 exp_count:      .word 0
 exp_pix:        .byte 0

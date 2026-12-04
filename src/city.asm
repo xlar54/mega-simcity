@@ -62,10 +62,14 @@ city_fill_ground:
         rts
 
 ; The initial map is just water + ground + trees -- no demo roads, zones or
-; structures. Generation lives in world_gen.asm so this file can stay focused
-; on cell I/O and tool dispatch.
+; structures. Generation lives in world_gen.asm, which is assembled into the
+; ovr-newcity overlay (it is only needed at boot and for New City) behind a
+; jump vector at WORLDGEN_VECTOR: ovr-newcity must be in the overlay window
+; when city_init runs (main loads it at boot; New City runs from inside it).
+WORLDGEN_VECTOR = OVR_WINDOW_ADDR + 3
 city_seed_terrain:
-        jmp world_gen_run
+        jmp WORLDGEN_VECTOR
+worldgen_rng:   .dword 0            ; world_gen's LFSR state (ovr-sim / ovr-sim2 seed from it)
 
 ; Write A into the 2x2 cell block whose top-left cell is MAP_PTR (in Attic).
 city_stamp_2x2:
