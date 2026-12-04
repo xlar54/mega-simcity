@@ -38,6 +38,8 @@
 ; BASIC text screen exactly so the error message is visible.
 ;=======================================================================================
 
+SPLASH_HOLD_FRAMES  = 150                               ; ~3 s (PAL) after the last load
+        .cerror SPLASH_HOLD_FRAMES > 255, "splash hold counts in X"
 SPLASH_STAGE        = $40000
 SPLASH_CHARS        = 1000
 SPLASH_PIX_BYTES    = SPLASH_CHARS * 64
@@ -281,6 +283,23 @@ _sc_loop:
 splash_off:
         lda spl_on
         beq spl_off_done
+        ; Hold the picture for SPLASH_HOLD_FRAMES after the last load (a fast SD
+        ; card loads everything in a blink); any key skips. A frame = $D011 bit 7
+        ; (raster bit 8) going high then low again, so PAL and NTSC both work.
+        ldx #SPLASH_HOLD_FRAMES
+_so_wait:
+-       bit $D011
+        bpl -
+-       bit $D011
+        bmi -
+        lda $D610                           ; hardware key queue
+        bne _so_skip
+        dex
+        bne _so_wait
+        bra _so_go
+_so_skip:
+        sta $D610                           ; dequeue it: the game must not see it
+_so_go:
         ; The picture's chars sit where main's SCREEN_RAM is: zero it, so main's
         ; first FCM frames (before render_init) show char 0, not picture bytes
         ; read as char codes. boot_expand_chars does not write there.
