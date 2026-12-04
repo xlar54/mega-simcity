@@ -26,7 +26,7 @@
 
 SPEED_ROW_TOP_LOCAL     = 2     ; popup-local row of the SLOW checkbox
 SPEED_CHECKBOX_COL_LOCAL = 2     ; popup-local col of the checkboxes (all 3 rows)
-SPEED_LABEL_COL_LOCAL   = 4     ; popup-local col where the label starts
+SPEED_LABEL_X_LOCAL     = SPEED_CHECKBOX_COL_LOCAL * 2 + 3   ; physical column (thin text)
 
 ;---------------------------------------------------------------------------------------
 ; speed_invoke
@@ -128,17 +128,16 @@ _sror_label_loop:
         cmp speed_label_remaining
         bcs _sror_done
         ldy speed_label_offset
-        lda (PTR2),y
-        pha
-        clc
         lda popup_l
-        adc #SPEED_LABEL_COL_LOCAL
+        asl
+        clc
+        adc #SPEED_LABEL_X_LOCAL
         clc
         adc speed_label_offset
         tax
+        lda (PTR2),y
         ldy speed_screen_row
-        pla
-        jsr set_fcm_char
+        jsr text_put
         inc speed_label_offset
         bra _sror_label_loop
 _sror_done:
@@ -205,21 +204,24 @@ _sbc_done:
 ;---------------------------------------------------------------------------------------
 ; Strings + per-row label table
 ;---------------------------------------------------------------------------------------
+        .include "shared/thin_enc.asm"
+        .enc "thin"
 str_speed_title:
-        .byte UI_TEXT_S, UI_TEXT_P, UI_TEXT_E, UI_TEXT_E, UI_TEXT_D
+        .text "Speed"
 STR_SPEED_TITLE_LEN = * - str_speed_title
 
 str_speed_slow:
-        .byte UI_TEXT_S, UI_TEXT_L, UI_TEXT_O, UI_TEXT_W
+        .text "Slow"
 STR_SPEED_SLOW_LEN = * - str_speed_slow
 
 str_speed_normal:
-        .byte UI_TEXT_N, UI_TEXT_O, UI_TEXT_R, UI_TEXT_M, UI_TEXT_A, UI_TEXT_L
+        .text "Normal"
 STR_SPEED_NORMAL_LEN = * - str_speed_normal
 
 str_speed_fast:
-        .byte UI_TEXT_F, UI_TEXT_A, UI_TEXT_S, UI_TEXT_T
+        .text "Fast"
 STR_SPEED_FAST_LEN = * - str_speed_fast
+        .enc "none"
 
 ; Parallel arrays indexed by sim_speed (0..2) -> pointer to the row label.
 speed_label_lo:  .byte <str_speed_slow, <str_speed_normal, <str_speed_fast

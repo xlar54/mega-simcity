@@ -22,7 +22,7 @@ DISASTER_ROW_COUNT      = 8         ; 7 disasters + the RANDOM toggle
 DISASTER_PICK_COUNT     = 7
 DISASTER_ROW_TOP_LOCAL  = 2
 DISASTER_CHECKBOX_COL_LOCAL = 2
-DISASTER_LABEL_COL_LOCAL = 4
+DISASTER_LABEL_X_LOCAL  = DISASTER_CHECKBOX_COL_LOCAL * 2 + 3   ; physical column (thin text)
 
 ovr_disaster_main:
         lda #DISASTER_POPUP_W
@@ -130,17 +130,16 @@ _dror_label_loop:
         cmp disaster_label_remaining
         bcs _dror_done
         ldy disaster_label_offset
-        lda (PTR2),y
-        pha
-        clc
         lda popup_l
-        adc #DISASTER_LABEL_COL_LOCAL
+        asl
+        clc
+        adc #DISASTER_LABEL_X_LOCAL
         clc
         adc disaster_label_offset
         tax
+        lda (PTR2),y
         ldy disaster_screen_row
-        pla
-        jsr set_fcm_char
+        jsr text_put
         inc disaster_label_offset
         bra _dror_label_loop
 _dror_done:
@@ -210,41 +209,53 @@ _dbc_done:
 ;---------------------------------------------------------------------------------------
 ; Strings + row label table
 ;---------------------------------------------------------------------------------------
+        .include "../shared/thin_enc.asm"
+        .enc "thin"
 str_disaster_title:
-        .byte UI_TEXT_D, UI_TEXT_I, UI_TEXT_S, UI_TEXT_A, UI_TEXT_S, UI_TEXT_T, UI_TEXT_E, UI_TEXT_R
+        .text "Disasters"
 STR_DISASTER_TITLE_LEN = * - str_disaster_title
 
 str_disaster_fire:
-        .byte UI_TEXT_F, UI_TEXT_I, UI_TEXT_R, UI_TEXT_E
+        .text "Fire"
 STR_DISASTER_FIRE_LEN = * - str_disaster_fire
+        .cerror DISASTER_LABEL_X_LOCAL + STR_DISASTER_FIRE_LEN > (DISASTER_POPUP_W - 1) * 2, "disaster label too wide"
 
 str_disaster_tornado:
-        .byte UI_TEXT_T, UI_TEXT_O, UI_TEXT_R, UI_TEXT_N, UI_TEXT_A, UI_TEXT_D, UI_TEXT_O
+        .text "Tornado"
 STR_DISASTER_TORNADO_LEN = * - str_disaster_tornado
+        .cerror DISASTER_LABEL_X_LOCAL + STR_DISASTER_TORNADO_LEN > (DISASTER_POPUP_W - 1) * 2, "disaster label too wide"
 
 str_disaster_earthquake:
-        .byte UI_TEXT_E, UI_TEXT_A, UI_TEXT_R, UI_TEXT_T, UI_TEXT_H, UI_TEXT_Q, UI_TEXT_U, UI_TEXT_A, UI_TEXT_K, UI_TEXT_E
+        .text "Earthquake"
 STR_DISASTER_EARTHQUAKE_LEN = * - str_disaster_earthquake
+        .cerror DISASTER_LABEL_X_LOCAL + STR_DISASTER_EARTHQUAKE_LEN > (DISASTER_POPUP_W - 1) * 2, "disaster label too wide"
 
 str_disaster_flood:
-        .byte UI_TEXT_F, UI_TEXT_L, UI_TEXT_O, UI_TEXT_O, UI_TEXT_D
+        .text "Flood"
 STR_DISASTER_FLOOD_LEN = * - str_disaster_flood
+        .cerror DISASTER_LABEL_X_LOCAL + STR_DISASTER_FLOOD_LEN > (DISASTER_POPUP_W - 1) * 2, "disaster label too wide"
 
 str_disaster_riot:
-        .byte UI_TEXT_R, UI_TEXT_I, UI_TEXT_O, UI_TEXT_T
+        .text "Riots"
 STR_DISASTER_RIOT_LEN = * - str_disaster_riot
+        .cerror DISASTER_LABEL_X_LOCAL + STR_DISASTER_RIOT_LEN > (DISASTER_POPUP_W - 1) * 2, "disaster label too wide"
 
 str_disaster_monster:
-        .byte UI_TEXT_M, UI_TEXT_O, UI_TEXT_N, UI_TEXT_S, UI_TEXT_T, UI_TEXT_E, UI_TEXT_R
+        .text "Monster attack"
 STR_DISASTER_MONSTER_LEN = * - str_disaster_monster
+        .cerror DISASTER_LABEL_X_LOCAL + STR_DISASTER_MONSTER_LEN > (DISASTER_POPUP_W - 1) * 2, "disaster label too wide"
 
 str_disaster_meltdown:
-        .byte UI_TEXT_M, UI_TEXT_E, UI_TEXT_L, UI_TEXT_T, UI_TEXT_D, UI_TEXT_O, UI_TEXT_W, UI_TEXT_N
+        .text "Nuclear meltdown"
 STR_DISASTER_MELTDOWN_LEN = * - str_disaster_meltdown
+        .cerror DISASTER_LABEL_X_LOCAL + STR_DISASTER_MELTDOWN_LEN > (DISASTER_POPUP_W - 1) * 2, "disaster label too wide"
 
 str_disaster_random:
-        .byte UI_TEXT_R, UI_TEXT_A, UI_TEXT_N, UI_TEXT_D, UI_TEXT_O, UI_TEXT_M
+        .text "Random disasters"
 STR_DISASTER_RANDOM_LEN = * - str_disaster_random
+        .cerror DISASTER_LABEL_X_LOCAL + STR_DISASTER_RANDOM_LEN > (DISASTER_POPUP_W - 1) * 2, "disaster label too wide"
+
+        .enc "none"
 
 disaster_label_lo:
         .byte <str_disaster_fire, <str_disaster_tornado, <str_disaster_earthquake
