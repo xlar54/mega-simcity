@@ -13,7 +13,7 @@
 ;                       footprint is a ROAD_CELL_* or a rail+road crossing.
 ;
 ; If all three pass, zone_pop[X] += POP_GROWTH_PER_MONTH (clamped at
-; ZONE_POP_MAX). The total `population` (the 24-bit chrome readout) is the
+; the zone's density cap, zone_growth.asm zone_grow_capped). The total `population` (the 24-bit chrome readout) is the
 ; sum of zone_pop[*], recomputed after each monthly tick / bulldoze.
 ;
 ; Bulldozing the origin cell of a residential zone removes it from the
@@ -32,7 +32,6 @@
 ZONE_POP_MAX_COUNT      = 255   ; max registered zones of each kind, R / C / I (8-bit index)
 SERVICE_MAX_COUNT       = 128   ; max police / fire stations
 POP_GROWTH_PER_MONTH    = 40    ; people added per residential zone per growing month
-ZONE_POP_MAX            = 1000  ; per-residential-zone ceiling
 
 ; --- Industrial growth ---
 ; Industrial zones grow a bit faster than residential (the user's design rule
@@ -40,7 +39,6 @@ ZONE_POP_MAX            = 1000  ; per-residential-zone ceiling
 ; system: corners develop first via low base thresholds + per-zone jitter +
 ; the same road-adjacency bonus.
 IND_GROWTH_PER_MONTH    = 40    ; dev added per industrial zone per growing month
-IND_DEV_MAX             = 1000  ; per-industrial-zone ceiling
 
 ; --- Commercial growth ---
 ; C zones grow slower than residential (supply trails demand: there have to
@@ -53,7 +51,6 @@ IND_DEV_MAX             = 1000  ; per-industrial-zone ceiling
 ;   * Closer to residential -> faster (people shop near home).
 ;   * Nearby police         -> faster (commercial likes feeling safe).
 COM_GROWTH_PER_MONTH    = 20    ; dev added per commercial zone per growing month
-COM_DEV_MAX             = 1000
 MIN_POP_FOR_COMMERCIAL  = 50    ; total city pop required before C zones grow
 
 ; --- Tax-rate growth pressure ---
@@ -107,7 +104,7 @@ IND_DECAY_PER_MONTH     = 30    ; dev lost per month for an over-trafficked I zo
 ; receive POLLUTION_PENALTY_STEP added per extra source -- so a few I zones
 ; nearby is fine ("light industrial neighborhood"), but a wall of them across
 ; the street pushes the high-threshold cells (edges / center) past
-; ZONE_POP_MAX, leaving the R zone permanently sparse.
+; the zone's density cap, leaving the R zone permanently sparse.
 POLLUTION_RADIUS         = 20
 POLLUTION_GRACE          = 1
 POLLUTION_PENALTY_STEP   = 50

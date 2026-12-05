@@ -49,7 +49,7 @@ _pmt_loop:
         bcc _pmt_noroad
         ; Distance to nearest workplace. Closer R zones develop faster (lower
         ; threshold contribution) AND more (high-threshold cells like the
-        ; center stay below ZONE_POP_MAX). Far zones effectively never grow
+        ; center stay below the density cap). Far zones effectively never grow
         ; their inner cells.
         jsr compute_zone_distance_to_workplace
         ; Count police+fire HQs within EMERGENCY_RADIUS; the per-cell apply
@@ -118,7 +118,7 @@ _imt_next:
 _imt_done:
         rts                             ; commercial is the next month-end step
 
-; Grow industrial zone X by IND_GROWTH_PER_MONTH (clamped at IND_DEV_MAX),
+; Grow industrial zone X by IND_GROWTH_PER_MONTH (held to the density cap),
 ; then apply the per-cell development pass against the new dev level.
 ; X must be preserved; zad_road_mask must already be set by the caller.
 ; Decays by IND_DECAY_PER_MONTH (clamped at 0) when zad_zone_traffic exceeds
@@ -132,23 +132,12 @@ industrial_grow_x:
         ldy #ZONE_KIND_IND
         jsr lv_growth_scale         ; crime / demand (landvalue.asm); industry pays no tax yet
         bcs _ig_decay
-        sta pop_tmp
-        clc
-        lda industrial_dev_lo_arr,x
-        adc pop_tmp
-        sta pop_tmp
-        lda industrial_dev_hi_arr,x
-        adc #0
-        sta pop_tmp+1
-        ; Cap at IND_DEV_MAX
-        lda pop_tmp+1
-        cmp #>IND_DEV_MAX
-        bcc _ig_store
-        bne _ig_cap
-        lda pop_tmp
-        cmp #<IND_DEV_MAX
-        bcc _ig_store
-        bra _ig_cap
+        ldy industrial_dev_lo_arr,x
+        sty zcc_old
+        ldy industrial_dev_hi_arr,x
+        sty zcc_old+1
+        jsr zone_grow_capped
+        bra _ig_store
 _ig_decay:
         sec
         lda industrial_dev_lo_arr,x
@@ -162,11 +151,6 @@ _ig_decay:
         sta pop_tmp
         sta pop_tmp+1
         bra _ig_store
-_ig_cap:
-        lda #<IND_DEV_MAX
-        sta pop_tmp
-        lda #>IND_DEV_MAX
-        sta pop_tmp+1
 _ig_store:
         lda pop_tmp
         sta industrial_dev_lo_arr,x
@@ -315,7 +299,7 @@ EMERGENCY_BONUS_SUB .macro lo_addr, hi_addr
 .endmacro
 
 ; Grow zone X by POP_GROWTH_PER_MONTH adjusted by the residential tax rate
-; (clamped at ZONE_POP_MAX), then run the per-cell development pass. X must be
+; (clamped at the density cap), then run the per-cell development pass. X must be
 ; preserved by caller. zad_road_mask is expected to be set (the monthly tick
 ; calls compute_road_side_mask first).
 ; Above TRAFFIC_DECAY_LEVEL the zone DECAYS instead -- POP_DECAY_PER_MONTH
@@ -332,23 +316,12 @@ zone_grow_x:
         ldy #ZONE_KIND_RES
         jsr lv_growth_scale         ; land value / crime / pollution / demand (landvalue.asm)
         bcs _zg_decay
-        sta pop_tax_growth_amount
-        clc
-        lda zone_pop_lo_arr,x
-        adc pop_tax_growth_amount
-        sta pop_tmp
-        lda zone_pop_hi_arr,x
-        adc #0
-        sta pop_tmp+1
-        ; Cap at ZONE_POP_MAX
-        lda pop_tmp+1
-        cmp #>ZONE_POP_MAX
-        bcc _zg_store
-        bne _zg_cap
-        lda pop_tmp
-        cmp #<ZONE_POP_MAX
-        bcc _zg_store
-        bra _zg_cap
+        ldy zone_pop_lo_arr,x
+        sty zcc_old
+        ldy zone_pop_hi_arr,x
+        sty zcc_old+1
+        jsr zone_grow_capped        ; + growth, held to the zone's density cap
+        bra _zg_store
 _zg_decay:
         ; Subtract POP_DECAY_PER_MONTH; clamp at 0 on borrow-out so a zone
         ; that's already empty doesn't wrap around into a huge value.
@@ -364,11 +337,6 @@ _zg_decay:
         sta pop_tmp
         sta pop_tmp+1
         bra _zg_store
-_zg_cap:
-        lda #<ZONE_POP_MAX
-        sta pop_tmp
-        lda #>ZONE_POP_MAX
-        sta pop_tmp+1
 _zg_store:
         lda pop_tmp
         sta zone_pop_lo_arr,x
@@ -452,7 +420,7 @@ zone_apply_development_state:
         ; Pre-compute distance bonus (zad_distance << 3) as 16-bit so we can
         ; add it to each cell's base threshold below. zad_distance is 0..255,
         ; so the bonus is 0..2040 -- enough to push far cells well past
-        ; ZONE_POP_MAX, naturally gating their development without a hard cap.
+        ; the density cap, naturally gating their development without a hard cap.
         lda #0
         sta zad_dist_hi
         lda zad_distance
@@ -506,7 +474,7 @@ _zad_loop:
         ;   - jitter (0..31): per-cell variation so two zones don't match
         ;   - distance bonus: closer-to-work zones develop earlier; far zones
         ;     can push their high-threshold cells (center, edges) past
-        ;     ZONE_POP_MAX so they never develop
+        ;     the density cap so they never develop
         clc
         lda thresh_house_lo,y
         adc zad_jitter
@@ -872,7 +840,7 @@ _cmt_done:
         rts
 
 ; Grow commercial zone X by COM_GROWTH_PER_MONTH adjusted by the commercial tax
-; rate (clamped at COM_DEV_MAX), then run the per-cell development pass. Decays by COM_DECAY_PER_MONTH
+; rate (held to the density cap), then run the per-cell development pass. Decays by COM_DECAY_PER_MONTH
 ; (clamped at 0) when zad_zone_traffic exceeds TRAFFIC_DECAY_LEVEL --
 ; shops shutter when their street gets too congested for foot traffic.
 commercial_grow_x:
@@ -885,22 +853,12 @@ commercial_grow_x:
         ldy #ZONE_KIND_COM
         jsr lv_growth_scale         ; land value / crime / demand (landvalue.asm)
         bcs _cg_decay
-        sta pop_tax_growth_amount
-        clc
-        lda commercial_dev_lo_arr,x
-        adc pop_tax_growth_amount
-        sta pop_tmp
-        lda commercial_dev_hi_arr,x
-        adc #0
-        sta pop_tmp+1
-        lda pop_tmp+1
-        cmp #>COM_DEV_MAX
-        bcc _cg_store
-        bne _cg_cap
-        lda pop_tmp
-        cmp #<COM_DEV_MAX
-        bcc _cg_store
-        bra _cg_cap
+        ldy commercial_dev_lo_arr,x
+        sty zcc_old
+        ldy commercial_dev_hi_arr,x
+        sty zcc_old+1
+        jsr zone_grow_capped
+        bra _cg_store
 _cg_decay:
         sec
         lda commercial_dev_lo_arr,x
@@ -914,11 +872,6 @@ _cg_decay:
         sta pop_tmp
         sta pop_tmp+1
         bra _cg_store
-_cg_cap:
-        lda #<COM_DEV_MAX
-        sta pop_tmp
-        lda #>COM_DEV_MAX
-        sta pop_tmp+1
 _cg_store:
         lda pop_tmp
         sta commercial_dev_lo_arr,x
@@ -1497,7 +1450,7 @@ _cad_render_done:
 ;                   NW   N    NE   W    C    E    SW   S    SE
 ; corners ~30, edges ~100, center ~250: a gap large enough that with the
 ; distance bonus (zad_distance << 3 added to every cell's threshold) far
-; zones push their edge and center thresholds past ZONE_POP_MAX while
+; zones push their edge and center thresholds past the density cap while
 ; corners can still develop.
 thresh_house_lo: .byte 30, 100, 30, 100, 250, 100, 30, 100, 30
 thresh_house_hi: .byte  0,   0,  0,   0,   0,   0,  0,   0,  0
@@ -1517,6 +1470,117 @@ side_mask_for_offset: .byte $09, $08, $0C, $01, $00, $04, $03, $02, $06
 ; values so the 9 perturbations don't collide.
 offset_jitter:        .byte $37, $5B, $19, $A3, $7D, $C1, $4F, $2D, $E9
 
+
+;---------------------------------------------------------------------------------------
+; Density tiers. A zone's capacity (residents for R, development for C / I)
+; depends on how dense its spot is, the same 0..3 band render.asm zv_char
+; uses to pick the building pictures: land value for industry; people density
+; + land value / 4 for residential and commercial (the dense core is where the
+; land value alone is pulled down by crime and pollution). Low density holds
+; houses and small shops, the core holds towers and five times the people.
+; A zone above its cap (its band fell) shrinks towards it by
+; DENSITY_SHRINK a month.
+;---------------------------------------------------------------------------------------
+DENSITY_SHRINK          = 40        ; per month, while above the cap
+
+; In: A = this month's (scaled) growth, X = zone index, zcc_old = its value
+; now; lvg_kind / lvg_lv / lvg_bx / lvg_by from lv_growth_scale.
+; Out: pop_tmp = the new value. Keeps X.
+zone_grow_capped:
+        clc
+        adc zcc_old
+        sta pop_tmp
+        lda zcc_old+1
+        adc #0
+        sta pop_tmp+1
+        jsr zone_band               ; Y = kind * 4 + band
+        lda pop_tmp
+        cmp zone_cap_lo,y
+        lda pop_tmp+1
+        sbc zone_cap_hi,y
+        bcc _zgc_done               ; below the cap
+        sec                         ; at / over: old - shrink, floored at the cap
+        lda zcc_old
+        sbc #DENSITY_SHRINK
+        sta pop_tmp
+        lda zcc_old+1
+        sbc #0
+        sta pop_tmp+1
+        bcc _zgc_cap
+        lda pop_tmp
+        cmp zone_cap_lo,y
+        lda pop_tmp+1
+        sbc zone_cap_hi,y
+        bcs _zgc_done
+_zgc_cap:
+        lda zone_cap_lo,y
+        sta pop_tmp
+        lda zone_cap_hi,y
+        sta pop_tmp+1
+_zgc_done:
+        rts
+
+; Out: Y = lvg_kind * 4 + density band (0..3) of the zone lv_growth_scale just
+; read. Keeps X. Uses LYR_P3, Z.
+zone_band:
+        lda lvg_lv
+        ldy lvg_kind
+        cpy #ZONE_KIND_IND
+        beq _zb_have
+        lsr                         ; R / C: people density + land value / 4
+        lsr
+        sta zcc_val
+        lda lvg_by
+        phx
+        ldx #LYR_DENS
+        ldy #LYR_SLOT3
+        jsr lyr_row_ptr
+        plx
+        ldz lvg_bx
+        lda [LYR_P3],z
+        clc
+        adc zcc_val
+        bcc _zb_have
+        lda #255
+_zb_have:
+        sta zcc_val
+        lda lvg_kind                ; Y = kind * 3 (thresholds), count the band
+        asl
+        adc lvg_kind
+        tay
+        lda #0
+        sta zcc_band
+-       lda zcc_val
+        cmp zone_band_thr,y
+        bcc +
+        iny
+        inc zcc_band
+        lda zcc_band
+        cmp #3
+        bcc -
++       lda lvg_kind
+        asl
+        asl
+        ora zcc_band
+        tay
+        rts
+
+; Band thresholds per kind (R, C, I), as render.asm zv_thr (apartments,
+; commercial, industrial), so a zone's capacity grows with its pictures.
+zone_band_thr:  .byte 40, 66, 92        ; residential: density + land value / 4
+                .byte 40, 66, 92        ; commercial: the same
+                .byte 64, 82, 98        ; industrial: land value
+; Capacity per kind and band 0..3 (the old fixed cap was 1000 for every zone).
+; Homes and shops: low density holds less than before, the core twice as much.
+; Industry sits on cheap, dirty land by nature, so its cheapest band keeps the
+; old 1000 and good land adds a little: factories do not need downtown.
+RC_CAPS = [400, 800, 1300, 2000]
+I_CAPS  = [1000, 1150, 1300, 1500]
+zone_cap_lo:    .byte <RC_CAPS, <RC_CAPS, <I_CAPS
+zone_cap_hi:    .byte >RC_CAPS, >RC_CAPS, >I_CAPS
+zcc_old:        .word 0
+zcc_val:        .byte 0
+zcc_band:       .byte 0
 
 ; ---- growth scale (from landvalue.asm) ----
 ; Scale a zone's monthly growth by land value, crime, pollution and demand.

@@ -1517,9 +1517,21 @@ _cpv_no:
         rts
 
 ; -- TILE_GROUND or a power line (zones overwrite power lines) -- so a zone may be
-; placed there; carry CLEAR if any cell is water/road/another zone. Clobbers
-; zone_dx/dy and city_ptr_* (re-set by city_stamp_zone on the way in).
+; placed there; carry CLEAR if any cell is water/road/another zone, or if the
+; registry of the selected kind is full (ZONE_POP_MAX_COUNT: such a zone could
+; never grow). Clobbers X, zone_dx/dy and city_ptr_* (re-set by
+; city_stamp_zone on the way in).
 city_zone_can_place:
+        ldx zone_org_count
+        lda selected_tile
+        cmp #TILE_RESIDENTIAL
+        beq +
+        ldx commercial_count
+        cmp #TILE_COMMERCIAL
+        beq +
+        ldx industrial_count
++       cpx #ZONE_POP_MAX_COUNT
+        bcs _czg_no
         lda #0
         sta zone_dy
 _czg_row:

@@ -203,9 +203,15 @@ when we cross either limit.
       A partly destroyed airport (tornado / monster) keeps its art, but a
       save of one whose origin was destroyed loads with plain grass in the
       remaining cells.
-- [ ] **More zone growth tiers.** C and I have one developed picture and R
-      two (houses, apartments); classic SimCity shows several densities.
-      Needs free cell values (see "Encoding ceilings").
+- [x] **Density tiers** (feature/density). A zone's capacity follows the
+      same 0..3 band the zone pictures use (zone_growth.asm zone_band): R / C
+      400 / 800 / 1300 / 2000 by people density + land value / 4, I
+      1000 / 1150 / 1300 / 1500 by land value; a zone whose band falls shrinks
+      40 a month towards its cap. The pictures were already per band (zone
+      variants), so the cell encoding is unchanged.
+- [x] **Zone registries 255 per kind** (was 128; save format 2). The month-end
+      zone passes moved into the ovr-zones overlay to pay for it. Placement is
+      refused (red cursor) once a kind's registry is full.
 - [ ] **TRAFFIC goal and the traffic model.** Traffic is "active zones within
       8 cells" (capped at 4), not trips over a network, so the cleanup goal
       is about thinning dense blocks rather than adding capacity; there is

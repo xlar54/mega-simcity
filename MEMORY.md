@@ -21,7 +21,7 @@ The MEGA65 has three memory areas this project uses:
 | Text screen | `$0800` | legacy C65 text screen (BASIC mode only) |
 | Low RAM segment | `$1700-$1EFF` | `lowram.asm` (`.dsection lowram`): overlay stubs, sim hooks, airport layout, news texts. The PRG loads from `$1700`; this range only held the loader's palette shadow before the game starts |
 | BASIC stub | `$2001` | `SYS 8210` one-liner that launches the game |
-| Main program | `$1700-$9FFF` | `mega-simcity.prg`: the lowram section, then resident code + data (ends about `$9EFC`; `.cerror` at `$A000`). DMA'd there from Attic by the `$1600` trampoline |
+| Main program | `$1700-$9FFF` | `mega-simcity.prg`: the lowram section, then resident code + data (ends about `$967F`; `.cerror` at `$A000`). DMA'd there from Attic by the `$1600` trampoline |
 | Overlay window | `$A000-$AFFF` | `OVR_WINDOW_ADDR`: one overlay at a time, DMA'd in from its Attic slot |
 | Text set TOP | `$0B000-$0C7FF` | `TXS_TOP_ADDR`: thin glyphs 0..95 cut for the upper half of a navy title bar / button (built by the loader's `boot_build_text_sets`) |
 | Text set BOT | `$0C800-$0DFFF` | `TXS_BOT_ADDR`: the lower half of the same bars |
@@ -94,7 +94,7 @@ layer / news pointers at `$D0-$E9`.
 | Region | Address | MB | Size | Contents |
 |---|---|---|---|---|
 | Tile/asset library | `$08000000` | `$80` | 2 MB reserved | `tileset` `$08000000` (1792 B), `uitiles` `$08001000` (7040 B), `zonevar` `$08010000` (`ATTIC_ZONEVAR_PHYS`, 151 chars x 64 B, boot only) |
-| Overlay slots | `$08100000` | `$81` | 4 KB each | budget `$08100000`, disaster `$08101000`, evaluation `$08102000` (`ATTIC_OVR_EVAL_*`), simulation `$08103000` (`ATTIC_OVR_SIM_*`, written back after every call), minimap data overlays `$08104000` (`ATTIC_OVR_MMAP_*`), sim2 `$08105000` (written back; graph history at `$08105600`), graphs `$08106000`, new city `$08107000`, scenario `$08108000`, load-city dialog `$08109000` (`ATTIC_OVR_LOADDLG_*`) |
+| Overlay slots | `$08100000` | `$81` | 4 KB each | budget `$08100000`, disaster `$08101000`, evaluation `$08102000` (`ATTIC_OVR_EVAL_*`), simulation `$08103000` (`ATTIC_OVR_SIM_*`, written back after every call), minimap data overlays `$08104000` (`ATTIC_OVR_MMAP_*`), sim2 `$08105000` (written back; graph history at `$08105600`), graphs `$08106000`, new city `$08107000`, scenario `$08108000`, load-city dialog `$08109000` (`ATTIC_OVR_LOADDLG_*`), zone passes `$0810A000` (`ATTIC_OVR_ZONES_*`) |
 | **World map** | `$08200000` | `$82` | 48,000 B | `ATTIC_MAP_PHYS` — 240x200 cell array, 1 byte/cell |
 | Power | `$08300000` | `$83` | 48,000 B | power-grid array, same 16-bit offsets as the map |
 | **Building plane** | `$08310000` | `$83` | 48,000 B | `ATTIC_BLDG_PHYS` — side plane of the building layer, same 16-bit offsets as the map (64K-aligned); not saved, rebuilt after every load / New City |
@@ -429,3 +429,30 @@ at `DEMAND_METER_CHAR_BASE` (`src/shared/ui_tile_layout.asm`).
   loads ovr-newcity before `city_init` at boot, and New City already runs from
   it. `worldgen_rng` stays resident (city.asm; ovr-sim / ovr-sim2 seed from it).
   `cell_to_char`'s tree .. debris checks are one table (`ctc_rng_*`).
+
+## Zone passes overlay, 255-zone registries, density tiers, save format 2
+
+- **ovr-zones** (slot `OVL_ZONES` 5, Attic `$0810A000`): `src/zone_growth.asm`,
+  the R / I / C month-end passes, the per-cell development passes, the
+  traffic recompute and `lv_growth_scale` (moved out of population.asm and
+  landvalue.asm; ~3.3 KB of resident RAM freed). Entered through
+  `zones_call` (population.asm; Y = `ZN_*` jump-table offset, A / X passed
+  through), no write-back: all its scratch is per call. The registries, the
+  gate helpers ovr-sim calls by address (`is_zone_powered_at_tmp`,
+  `compute_road_side_mask`), `traffic_ptr_into_map`, `traffic_init` (now a
+  DMA fill) and `offset_to_dx/dy` stay resident.
+- **After a load / New City** the lowram fix-up hook runs ovr-sim2's fix-up,
+  then `ZN_AFTER_LOAD`: traffic, then `landvalue_recompute` and
+  `demand_compute` (ovr-disk no longer rebuilds the layers: once only,
+  because land value feeds on last month's crime).
+- **Registries**: `ZONE_POP_MAX_COUNT` = 255 R, C and I (5 bytes a slot,
+  1,275 bytes per kind); police / fire `SERVICE_MAX_COUNT` = 128.
+  `city_zone_can_place` refuses a zone whose kind is full.
+- **Density tiers**: `zone_grow_capped` holds each zone to the capacity of
+  its band (`zone_band`: R / C people density + land value / 4 against
+  40 / 66 / 92, I land value against 64 / 82 / 98, as render.asm `zv_thr`);
+  R / C caps 400 / 800 / 1300 / 2000, I 1000 / 1150 / 1300 / 1500. Above the
+  cap a zone loses `DENSITY_SHRINK` (40) a month down to it.
+- **Save format 2** (`SAVE_VERSION` = 2): format 1 with the three zone
+  registries at 255 slots each (54,331 bytes). `tools/save_v1_to_v2.py`
+  converts; METROPOLIS and the scenario files are format 2.
