@@ -132,6 +132,20 @@ entries (so the mono sprites keep colours 0..15), except entries 65..79 and
 n*16 + pixel, so sprites 4 and 5 use 64..95. Runtime palette edits to the
 screen's bank do not reach the sprite bank.
 
+## Alternate palette bank (navy title bars)
+
+`boot_big_sprites` also fills bank `BTPALSEL` xor 2 and selects it as the
+VIC-IV alternate bank (`$D070` ABTPALSEL). It is a copy of the game palette
+except `topbar_pal_*` (assets.asm): 12 (panel grey) = navy, 0 = white (the old
+UI font's ink, which is pixel 0 = background), and 16 + ink for inks 0 / 1 /
+3 / 13, because bold reads a cell's ink as 16 + ink. A cell whose colour-RAM
+byte 1 has bold + reverse (`TOPBAR_ATTR` = $60; attributes are on, `$D031`
+bit 5) paints from this bank. Users: screen row 0 (render_ui sets the row's
+colour bytes; text_put adds the bits on row 0) and the map window's title row
+(`mm_title_attr`, cleared again in `minimap_restore_rect`). Any other cell
+must keep those bits clear: entries 16..23 are the ground browns. Every
+colour-RAM ink the game writes is 0..15, so attributes never fire by accident.
+
 ## UI palette entries
 
 Entries 240-247 (`PAL_NAVY` .. `PAL_INKRULE`, `platform.asm`) are the UI
