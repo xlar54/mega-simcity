@@ -199,6 +199,8 @@ minimap_close:
 
 ; Redraw only the map tiles that lie under the window's current rectangle.
 minimap_restore_rect:
+        lda #0                      ; the title row's cells become map again
+        jsr mm_title_attr
         lda mm_ty0
         sta mm_ry
 _mrr_row:
@@ -615,8 +617,42 @@ _mjp_done:
 ; Drawing.
 ;---------------------------------------------------------------------------------------
 
+; Colour-RAM attributes of the title-bar cells (window cols 1..W-2, row 1):
+; A = TOPBAR_ATTR (navy bar from the alternate palette bank, like the top bar)
+; or 0 (plain, before the map is drawn back there).
+mm_title_attr:
+        sta mm_tmp
+        lda mm_row
+        inc a
+        sta snc_row
+        lda mm_col
+        inc a
+        asl                         ; physical column
+        jsr fcm_scr_ptr
+        clc
+        lda PTR+1
+        adc #>COLRAM_DELTA
+        sta PTR+1
+        lda PTR+2
+        adc #`COLRAM_DELTA
+        sta PTR+2
+        lda #COLRAM_DELTA >> 24
+        sta PTR+3
+        ldz #1
+        lda mm_tmp
+-       sta [PTR],z
+        inz
+        inz
+        cpz #(MM_WIN_W - 2) * 4 + 1
+        bne -
+        ldz #0
+        stz PTR+3
+        rts
+
 ; Stamp every screen cell of the window (border, title bar, map-area chars).
 minimap_draw_frame:
+        lda #TOPBAR_ATTR
+        jsr mm_title_attr
         lda #0
         sta mm_dr
 _mdf_row:

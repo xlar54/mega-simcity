@@ -560,9 +560,15 @@ text_put_glyph:
         sta PTR+2
         lda #COLRAM_DELTA >> 24
         sta PTR+3
+        lda snc_row
+        beq +
         lda text_style
         and #$0F
-        sta [PTR],z                 ; byte 1: ink (attributes 0)
+        bra ++
++       lda text_style              ; row 0, the top bar: bold + reverse paint
+        and #$0F                    ; from the alternate palette bank (navy bar,
+        ora #TOPBAR_ATTR            ; light inks: assets.asm boot_big_sprites)
++       sta [PTR],z                 ; byte 1: ink (+ attributes on row 0)
         lda #0
         sta PTR+3
         plx

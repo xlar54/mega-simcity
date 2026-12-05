@@ -244,6 +244,7 @@ PAL_MARGIN              = 245       ; ledger margin (red)
 PAL_SHADE               = 246       ; panel frame shadow (mid grey)
 PAL_INKRULE             = 247       ; ledger total rules (dark blue-grey)
 PAL_PANEL               = $0C       ; the game's light grey
+TOPBAR_ATTR             = $60       ; colour-RAM bold + reverse: alternate palette bank (top bar)
 PAL_LIGHT               = $0F       ; white highlight
 PAL_OUTLINE             = $00       ; black (pixel 0 = the black background)
 COLRAM_DELTA            = $FF80000 - SCREEN_RAM         ; screen word -> colour-RAM word

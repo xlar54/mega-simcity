@@ -61,6 +61,25 @@ render_ui:
         ldx #0
         ldy #0
         jsr render_fill_rect
+        ; Row 0's colour bytes: bold + reverse, so the bar paints from the
+        ; alternate palette bank (navy, like the dialog title bars).
+        lda #<($FF80000 + 1)
+        sta PTR
+        lda #>($FF80000 + 1)
+        sta PTR+1
+        lda #`($FF80000 + 1)
+        sta PTR+2
+        lda #$0F
+        sta PTR+3
+        ldz #0
+        lda #TOPBAR_ATTR
+-       sta [PTR],z
+        inz
+        inz
+        cpz #PHYS_COLS * 2
+        bne -
+        ldz #0
+        stz PTR+3                   ; (Z = 0: clears the 28-bit pointer's top byte)
 
         lda #UI_TILE_STATUS_LIGHT
         ldx #0

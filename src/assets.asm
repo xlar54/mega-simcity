@@ -327,14 +327,22 @@ boot_big_sprites:
         asl
         sta bbs_rd                          ; ... as MAPEDPAL
         lda bbs_t
+        eor #$20                            ; the alternate bank (bits 5-4) ...
+        lsr
+        lsr
+        lsr
+        lsr
+        sta bbs_alt                         ; ... as ABTPALSEL (bits 1-0)
+        lda bbs_t
         eor #$10                            ; the sprite bank (bits 5-4)
         lsr
         lsr
         sta bbs_t                           ; ... as SPRPALSEL (bits 3-2)
         lda $D070
-        and #$33
+        and #$30
         ora bbs_t
-        sta bbs_fin                         ; final: SPRPALSEL = sprite bank
+        ora bbs_alt
+        sta bbs_fin                         ; final: SPRPALSEL / ABTPALSEL set
         lda bbs_t
         asl
         asl
@@ -345,6 +353,49 @@ boot_big_sprites:
         lda bbs_fin
         ora bbs_rd
         sta bbs_rd                          ; MAPEDPAL = shown bank
+        jsr bbs_copy
+        ldx #14
+-       lda big_sprite_pal,x
+        sta $D100 + 4 * 16 + 1,x
+        sta $D100 + 5 * 16 + 1,x
+        lda big_sprite_pal + 15,x
+        sta $D200 + 4 * 16 + 1,x
+        sta $D200 + 5 * 16 + 1,x
+        lda big_sprite_pal + 30,x
+        sta $D300 + 4 * 16 + 1,x
+        sta $D300 + 5 * 16 + 1,x
+        dex
+        bpl -
+        ; The alternate bank: a copy too, with the top bar's colours. Cells in
+        ; row 0 carry bold + reverse (render.asm render_ui / fcm_core text_put),
+        ; which paints them from this bank, and bold reads the ink as 16 + ink:
+        ; panel grey 12 -> the dialog title-bar navy, inks -> light colours.
+        lda bbs_alt
+        asl
+        asl
+        asl
+        asl
+        asl
+        asl
+        ora bbs_fin
+        sta bbs_wr                          ; MAPEDPAL = alternate bank
+        jsr bbs_copy
+        ldx #TOPBAR_PAL_N - 1
+-       ldy topbar_pal_idx,x
+        lda topbar_pal_r,x
+        sta $D100,y
+        lda topbar_pal_g,x
+        sta $D200,y
+        lda topbar_pal_b,x
+        sta $D300,y
+        dex
+        bpl -
+        lda bbs_rd                          ; MAPEDPAL back to the shown bank
+        sta $D070
+        ldz #0
+        rts
+; Copy all 256 entries of the shown bank (bbs_rd) to bank bbs_wr.
+bbs_copy:
         ldx #0
 -       lda bbs_rd
         sta $D070
@@ -361,22 +412,17 @@ boot_big_sprites:
         stz $D300,x                         ; (stores Z: the blue byte)
         inx
         bne -
-        ldx #14
--       lda big_sprite_pal,x
-        sta $D100 + 4 * 16 + 1,x
-        sta $D100 + 5 * 16 + 1,x
-        lda big_sprite_pal + 15,x
-        sta $D200 + 4 * 16 + 1,x
-        sta $D200 + 5 * 16 + 1,x
-        lda big_sprite_pal + 30,x
-        sta $D300 + 4 * 16 + 1,x
-        sta $D300 + 5 * 16 + 1,x
-        dex
-        bpl -
-        lda bbs_rd                          ; MAPEDPAL back to the shown bank
-        sta $D070
-        ldz #0
         rts
+BNS .function v
+        .endf ((v & $0F) << 4) | (v >> 4)
+;               bar navy  black ink  navy ink   green ink  red ink    background (0: the
+;                                                                      old UI font's ink, map window title)
+topbar_pal_idx: .byte PAL_PANEL, 16 + INK_BLACK, 16 + INK_NAVY, 16 + INK_GREEN, 16 + INK_RED, 0
+topbar_pal_r:   .byte BNS(30),  BNS(246), BNS(255), BNS(150), BNS(255), BNS(246)
+topbar_pal_g:   .byte BNS(58),  BNS(246), BNS(214), BNS(236), BNS(150), BNS(246)
+topbar_pal_b:   .byte BNS(122), BNS(240), BNS(110), BNS(130), BNS(140), BNS(240)
+TOPBAR_PAL_N = 6
+bbs_alt: .byte 0
 bbs_t:  .byte 0
 bbs_rd: .byte 0
 bbs_wr: .byte 0
