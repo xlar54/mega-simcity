@@ -886,6 +886,8 @@ ATTIC_OVR_SCEN_MB        = $81          ; scenario picker / result popup (stage 
 ATTIC_OVR_SCEN_ADDR      = $8000
 ATTIC_OVR_LOADDLG_MB     = $81          ; Load City dialog (ovr-loaddlg.asm)
 ATTIC_OVR_LOADDLG_ADDR   = $9000
+ATTIC_OVR_ZONES_MB       = $81          ; month-end zone passes (ovr-zones.asm)
+ATTIC_OVR_ZONES_ADDR     = $A000
 ; Graph history: kept inside ovr-sim2's own (written-back) window at
 ; SIM2_HIST_ADDR: count, head, then HIST_SERIES rings of HIST_LEN 16-bit
 ; samples (one per game month). ovr-graph DMAs it out of the ovr-sim2 slot.

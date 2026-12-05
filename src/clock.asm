@@ -135,7 +135,8 @@ ct_ph_traffic4:
         lda #CT_TRAFFIC_BAND * 3
 ct_ph_tband:
         ldx #CT_TRAFFIC_BAND
-        jmp traffic_recompute_rows
+        ldy #ZN_TRAFFIC
+        jmp zones_call
 ct_ph_lv2:
         lda #LYR_POLL_RAW
         ldx #LYR_POLL
@@ -154,7 +155,14 @@ ct_ph_lv4:
         jmp lv_city_averages
 ct_ph_res:
         jsr demand_compute
-        jmp population_res_tick
+        ldy #ZN_RES
+        jmp zones_call
+ct_ph_ind:
+        ldy #ZN_IND
+        jmp zones_call
+ct_ph_com:
+        ldy #ZN_COM
+        jmp zones_call
 ct_ph_yearend:
         lda ct_year_end
         beq +
@@ -174,8 +182,8 @@ ct_phase_tab:
         .word ct_ph_lv3-1
         .word ct_ph_lv4-1
         .word ct_ph_res-1               ; demand valves + residential pass
-        .word industrial_monthly_tick-1
-        .word commercial_monthly_tick-1
+        .word ct_ph_ind-1               ; (the zone passes run in ovr-zones)
+        .word ct_ph_com-1
         .word finance_monthly_tick-1
         .word sim_monthly_all-1         ; ovr-sim, news bar, ovr-sim2
         .word ct_ph_yearend-1

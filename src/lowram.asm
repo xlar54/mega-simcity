@@ -20,6 +20,14 @@ OVL_GRAPH               = 1
 OVL_NEWCITY             = 2
 OVL_SCEN                = 3
 OVL_LOADDLG             = 4         ; Load City dialog (ovr-loaddlg)
+OVL_ZONES               = 5         ; month-end zone passes (ovr-zones; via zones_call)
+
+; ovr-zones entry points: offsets of its jump table (zones_call Y).
+ZN_RES                  = 0         ; residential pass
+ZN_IND                  = 3         ; industrial pass
+ZN_COM                  = 6         ; commercial pass
+ZN_TRAFFIC              = 9         ; traffic, A = first row, X = rows
+ZN_AFTER_LOAD           = 12        ; traffic for the whole map, then land value + demand
 
 SAVE_VERSION            = 1         ; the save format (ovr-disk.asm header comment);
                                     ; ovr-disk loads only this version
@@ -90,8 +98,8 @@ DIFF_HARD               = 2
 
         .section lowram
 
-ovl_mb:         .byte ATTIC_OVR_SIM2_MB, ATTIC_OVR_GRAPH_MB, ATTIC_OVR_NEWCITY_MB, ATTIC_OVR_SCEN_MB, ATTIC_OVR_LOADDLG_MB
-ovl_hi:         .byte >ATTIC_OVR_SIM2_ADDR, >ATTIC_OVR_GRAPH_ADDR, >ATTIC_OVR_NEWCITY_ADDR, >ATTIC_OVR_SCEN_ADDR, >ATTIC_OVR_LOADDLG_ADDR
+ovl_mb:         .byte ATTIC_OVR_SIM2_MB, ATTIC_OVR_GRAPH_MB, ATTIC_OVR_NEWCITY_MB, ATTIC_OVR_SCEN_MB, ATTIC_OVR_LOADDLG_MB, ATTIC_OVR_ZONES_MB
+ovl_hi:         .byte >ATTIC_OVR_SIM2_ADDR, >ATTIC_OVR_GRAPH_ADDR, >ATTIC_OVR_NEWCITY_ADDR, >ATTIC_OVR_SCEN_ADDR, >ATTIC_OVR_LOADDLG_ADDR, >ATTIC_OVR_ZONES_ADDR
 
 ; X = slot: copy the overlay from its Attic slot into the $A000 window.
 ovl_load:
@@ -185,7 +193,9 @@ _sth_dis:
         beq +
         ldx #OVL_SIM2
         lda #SIM2_FN_FIXUP
-        jmp ovl_call
+        jsr ovl_call
+        ldy #ZN_AFTER_LOAD          ; traffic for the new registries (it feeds the
+        jmp zones_call              ; pollution layer), then the layers again
 +       lda clock_frames
         and #SIM_TICK_MASK
         bne +

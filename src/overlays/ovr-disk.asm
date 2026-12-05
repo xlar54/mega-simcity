@@ -1067,22 +1067,20 @@ _odv_load_ok_close:
         sta pop_display_dirty
         ; The traffic-level array in Attic still contains the previous
         ; session's data. Zero it so road animation paints plain roads on
-        ; the first frame, then recompute against the freshly-loaded zone
-        ; registries so the next render shows the correct density.
+        ; the first frame; the fix-up pass (load_fixup, lowram) recomputes it
+        ; from the loaded registries through ovr-zones on the next frame.
         jsr traffic_init
-        jsr traffic_recompute
         ; Mark display caches dirty so the gameplay screen repaints.
         lda #1
         sta funds_dirty
         sta clock_dirty
         jsr power_mark_dirty
         jsr render_mark_view_dirty
-        ; Rebuild power, the land-value / crime / pollution layers and the
-        ; R/C/I meter now, instead of showing the previous city's demand
-        ; until the next month tick.
+        ; Rebuild power now. The land-value / crime / pollution layers and
+        ; the R/C/I meter are rebuilt on the next frame by the fix-up hook
+        ; (ovr-zones ZN_AFTER_LOAD), after the traffic they depend on; one
+        ; pass only, since land value feeds on last month's crime.
         jsr power_flush_if_dirty
-        jsr landvalue_recompute
-        jsr demand_compute
         lda #0                            ; success
         rts
 _odv_load_err_close:

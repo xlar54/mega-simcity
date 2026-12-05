@@ -26,6 +26,7 @@ del target\ovr-graph 2>nul
 del target\ovr-newcity 2>nul
 del target\ovr-scenario 2>nul
 del target\ovr-loaddlg 2>nul
+del target\ovr-zones 2>nul
 del target\bldgart 2>nul
 del target\airport 2>nul
 del target\zonevar 2>nul
@@ -86,6 +87,8 @@ if errorlevel 1 exit /b 1
 if errorlevel 1 exit /b 1
 .\64tass.exe --cbm-prg -a src\overlays\ovr-loaddlg.asm -L target\ovr-loaddlg.lst -o target\ovr-loaddlg
 if errorlevel 1 exit /b 1
+.\64tass.exe --cbm-prg -a src\overlays\ovr-zones.asm -L target\ovr-zones.lst -o target\ovr-zones
+if errorlevel 1 exit /b 1
 
 REM Boot splash: src\assets\splash.iff (IFF ILBM, 640x200, 16 colours; replace it
 REM with your own picture) -> the loader's "splash" asset. tools\art\gen_splash.py
@@ -142,6 +145,8 @@ if errorlevel 1 exit /b 1
 ..\c1541.exe -attach mega-simcity.d81 -write ovr-scenario ovr-scenario
 if errorlevel 1 exit /b 1
 ..\c1541.exe -attach mega-simcity.d81 -write ovr-loaddlg ovr-loaddlg
+if errorlevel 1 exit /b 1
+..\c1541.exe -attach mega-simcity.d81 -write ovr-zones ovr-zones
 if errorlevel 1 exit /b 1
 ..\c1541.exe -attach mega-simcity.d81 -write tileset tileset
 if errorlevel 1 exit /b 1
