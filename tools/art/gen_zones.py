@@ -59,6 +59,10 @@ PAL = [
     ('sign_y', (246, 198, 44)), ('orange', (232, 132, 44)), ('purple', (142, 92, 172)),
     ('sand', (212, 194, 148)), ('sand_sh', (166, 150, 112)), ('white', (250, 250, 244)),
     ('blk_hi', (110, 114, 124)), ('blk', (72, 74, 84)), ('blk_sh', (44, 46, 54)),
+    # forest canopy (tools/art/gen_trees.py)
+    ('fol_ol', (10, 50, 18)), ('fol_dk', (18, 82, 26)), ('fol_sh', (28, 112, 34)),
+    ('fol', (42, 146, 40)), ('fol_lt', (86, 186, 50)), ('fol_hi', (150, 220, 82)),
+    ('fol_gnd', (76, 54, 34)),
 ]
 NAMES = [n for n, _ in PAL]
 C = {n: ZP_BASE + i for i, n in enumerate(NAMES)}

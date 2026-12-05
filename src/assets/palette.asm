@@ -87,7 +87,7 @@ palette_body:
         #PB 255 ; 46 light yellow (highlight)
         #PB 176 ; 47 dark yellow (shade)
         #PB 216 ; 48 tan (wood highlight)
-        ; >>> gen_zones: zone art colours 64..144 (tools/art/gen_zones.py)
+        ; >>> gen_zones: zone art colours 64..151 (tools/art/gen_zones.py)
         ; 64: lawn_hi
         ; 65: lawn
         ; 66: lawn_sh
@@ -169,6 +169,13 @@ palette_body:
         ; 142: blk_hi
         ; 143: blk
         ; 144: blk_sh
+        ; 145: fol_ol
+        ; 146: fol_dk
+        ; 147: fol_sh
+        ; 148: fol
+        ; 149: fol_lt
+        ; 150: fol_hi
+        ; 151: fol_gnd
         .fill 64 - 49, 0
         #PB 118
         #PB 88
@@ -251,7 +258,14 @@ palette_body:
         #PB 110
         #PB 72
         #PB 44
-        .fill 256 - 145, 0
+        #PB 10
+        #PB 18
+        #PB 28
+        #PB 42
+        #PB 86
+        #PB 150
+        #PB 76
+        .fill 256 - 152, 0
         ; <<< gen_zones
 
 ;---------------------------------------------------------------------------------------
@@ -306,7 +320,7 @@ palette_body:
         #PB 240
         #PB 144
         #PB 168
-        ; >>> gen_zones: zone art colours 64..144 (tools/art/gen_zones.py)
+        ; >>> gen_zones: zone art colours 64..151 (tools/art/gen_zones.py)
         .fill 64 - 49, 0
         #PB 170
         #PB 144
@@ -389,7 +403,14 @@ palette_body:
         #PB 114
         #PB 74
         #PB 46
-        .fill 256 - 145, 0
+        #PB 50
+        #PB 82
+        #PB 112
+        #PB 146
+        #PB 186
+        #PB 220
+        #PB 54
+        .fill 256 - 152, 0
         ; <<< gen_zones
 
 ;---------------------------------------------------------------------------------------
@@ -444,7 +465,7 @@ palette_body:
         #PB 120
         #PB 0
         #PB 104
-        ; >>> gen_zones: zone art colours 64..144 (tools/art/gen_zones.py)
+        ; >>> gen_zones: zone art colours 64..151 (tools/art/gen_zones.py)
         .fill 64 - 49, 0
         #PB 72
         #PB 58
@@ -527,7 +548,14 @@ palette_body:
         #PB 124
         #PB 84
         #PB 54
-        .fill 256 - 145, 0
+        #PB 18
+        #PB 26
+        #PB 34
+        #PB 40
+        #PB 50
+        #PB 82
+        #PB 34
+        .fill 256 - 152, 0
         ; <<< gen_zones
 
 palette_body_end:
