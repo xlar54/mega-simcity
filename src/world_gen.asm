@@ -184,6 +184,15 @@ world_gen_run:
         lda #WG_BUF_D
         ldx #WG_BUF_A
         jsr wg_ca               ; tree mask in A
+        ; Fray the forest edges (A->D->A): the majority rule leaves long straight
+        ; borders; re-rolling every border cell makes notches, lumps, inlets and
+        ; stray trees, so treelines come out in all kinds of shapes.
+        lda #WG_BUF_A
+        ldx #WG_BUF_D
+        jsr wg_fray
+        lda #WG_BUF_D
+        ldx #WG_BUF_A
+        jsr wg_fray
 
         lda #WG_BUF_A           ; no trees in the starting viewport
         ldx #14                 ; rows 14..41
@@ -396,6 +405,78 @@ _ca_store:
         cmp wg_ca_rows
         bne _ca_row
         rts
+
+;---------------------------------------------------------------------------------------
+; Fray a full-size (CELL_COLS x CELL_ROWS) mask. A = source bank, X = destination
+; bank. Cells whose 3x3 block is all set or all clear are copied; every other
+; (border) cell is set with probability (count of set cells in its 3x3) * 28 / 256,
+; so a border cell deep in a forest usually stays and one poking into the open
+; usually goes, with the odd lump, notch or lone tree either way.
+;---------------------------------------------------------------------------------------
+wg_fray:
+        sta wg_srcbank
+        stx wg_dstbank
+        lda #0
+        sta wg_y
+_fr_row:
+        lda wg_srcbank
+        ldy #0
+        ldx wg_y
+        jsr wg_set_src
+        lda wg_y
+        clc
+        adc #1
+        tax
+        lda wg_dstbank
+        ldy #1
+        jsr wg_set_dst
+        ldz #0
+_fr_col:
+        lda [WG_SRC],z          ; 3x3 sum, as wg_ca
+        inz
+        clc
+        adc [WG_SRC],z
+        inz
+        adc [WG_SRC],z
+        inc WG_SRC+1
+        adc [WG_SRC],z
+        dez
+        adc [WG_SRC],z
+        dez
+        adc [WG_SRC],z
+        inc WG_SRC+1
+        adc [WG_SRC],z
+        inz
+        adc [WG_SRC],z
+        inz
+        adc [WG_SRC],z
+        dec WG_SRC+1
+        dec WG_SRC+1
+        dez
+        dez
+        cmp #9
+        beq _fr_set             ; solid inside
+        tax
+        beq _fr_store           ; open ground (A = 0)
+        lda wg_fray_p - 1,x     ; border: chance by neighbour count 1..8
+        sta wg_sub
+        jsr worldgen_next
+        cmp wg_sub
+        lda #0
+        bcs _fr_store
+_fr_set:
+        lda #1
+_fr_store:
+        sta [WG_DST],z
+        inz
+        cpz #CELL_COLS
+        bne _fr_col
+        inc wg_y
+        lda wg_y
+        cmp #CELL_ROWS
+        bne _fr_row
+        rts
+wg_fray_p:      .byte 28, 56, 84, 112, 140, 168, 196, 224
 
 ;---------------------------------------------------------------------------------------
 ; Blow a 60x50 mask up 4x into a 240x200 mask. A = source bank, X = destination bank.

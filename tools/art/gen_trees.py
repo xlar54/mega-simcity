@@ -85,25 +85,28 @@ GROUND = ground_chars()[0]
 # Scallop depth (px in from the border) along an open side, per position 0..7.
 # Each side has its own so a lone bush is not symmetric.
 SCALLOP = {
-    N: [1, 0, 0, 0, 1, 0, 0, 1],
-    S: [1, 0, 0, 1, 0, 0, 0, 1],
-    W: [1, 0, 0, 1, 0, 0, 0, 1],
-    E: [1, 0, 1, 0, 0, 1, 0, 1],
+    N: [1, 0, 0, 1, 2, 2, 1, 0],
+    S: [0, 1, 2, 2, 1, 0, 0, 1],
+    W: [0, 0, 1, 2, 2, 1, 0, 0],
+    E: [1, 2, 1, 0, 0, 1, 2, 1],
 }
 
 
 def coverage(mask):
     """8x8 bool canopy mask for one neighbour mask: every open side is a
-    scalloped edge 0-1 px in from the border, open corners are rounded, and
+    wavy edge 0-2 px in from the border, open corners are rounded, and
     connected sides run solid to the border."""
     n, s, e, w = mask & N, mask & S, mask & E, mask & W
+    # lone trees and one-cell strands keep shallow edges so they stay chunky
+    cap = 1 if bin(mask).count('1') <= 1 or mask in (N | S, E | W) else 2
+    dep = {k: [min(d, cap) for d in v] for k, v in SCALLOP.items()}
     cov = [[True] * 8 for _ in range(8)]
     for y in range(8):
         for x in range(8):
-            if not n and y < SCALLOP[N][x]: cov[y][x] = False
-            if not s and 7 - y < SCALLOP[S][x]: cov[y][x] = False
-            if not w and x < SCALLOP[W][y]: cov[y][x] = False
-            if not e and 7 - x < SCALLOP[E][y]: cov[y][x] = False
+            if not n and y < dep[N][x]: cov[y][x] = False
+            if not s and 7 - y < dep[S][x]: cov[y][x] = False
+            if not w and x < dep[W][y]: cov[y][x] = False
+            if not e and 7 - x < dep[E][y]: cov[y][x] = False
             # round the corners where both sides are open
             if not n and not w and x + y < 3: cov[y][x] = False
             if not n and not e and (7 - x) + y < 3: cov[y][x] = False
