@@ -1715,34 +1715,31 @@ dir_dy: .byte $FF, $FF, $FF, 0, 1, 1, 1, 0
 ; city_ptr = centre cell of a random R / C / I zone, else the map centre.
 pick_zone_cell:
         lda zone_org_count
-        clc
-        adc commercial_count
-        adc industrial_count
+        ora commercial_count
+        ora industrial_count
         beq _pzc_centre
-        sta g_i
-        jsr rnd
--       cmp g_i                     ; A mod total
-        bcc +
-        sbc g_i
+        jsr rnd                     ; A mod (R + C + I), without the 8-bit sum
+-       cmp zone_org_count          ; (the counts go up to 255 each)
+        bcc _pzc_r
+        sbc zone_org_count
+        cmp commercial_count
+        bcc _pzc_c
+        sbc commercial_count
+        cmp industrial_count
+        bcc _pzc_i
+        sbc industrial_count
         bra -
-+       tax
-        cpx zone_org_count
-        bcs +
+_pzc_r:
+        tax
         lda zone_org_x_arr,x
         ldy zone_org_y_arr,x
         bra _pzc_set
-+       txa
-        sec
-        sbc zone_org_count
+_pzc_c:
         tax
-        cpx commercial_count
-        bcs +
         lda commercial_org_x_arr,x
         ldy commercial_org_y_arr,x
         bra _pzc_set
-+       txa
-        sec
-        sbc commercial_count
+_pzc_i:
         tax
         lda industrial_org_x_arr,x
         ldy industrial_org_y_arr,x

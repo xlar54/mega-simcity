@@ -1,4 +1,4 @@
-"""Generate the seed of the shipped showcase city "METROPOLIS" (save format 1).
+"""Generate the seed of the shipped showcase city "METROPOLIS" (save format 2).
 
 The city is a metro area of five districts (downtown, the port, Westside,
 Southside, Northgate) separated by green belts and joined by highways, on a
@@ -6,8 +6,9 @@ river that runs into the sea on the east coast. Each district is a grid of
 long blocks, 6 cells wide (two 3x3 zones) and 12 tall (four zones), with a
 one-cell road between blocks, so every zone fronts a road with as little road
 as possible (road upkeep is $12 a cell a year, finance.asm). The zone
-registries hold at most 128 R, 128 C and 128 I zones (population.asm
-ZONE_POP_MAX_COUNT); the plan uses nearly all of them.
+registries held at most 128 R, 128 C and 128 I zones when the plan was made
+(format 1); format 2 has room for 255 of each (population.asm
+ZONE_POP_MAX_COUNT), the plan still uses about 128.
 
 Every map value uses the game's own encodings (src/platform.asm): roads, rails
 and power lines are auto-tiled the way src/networks/linear_net.asm /
@@ -56,8 +57,8 @@ N, S, E, Wb = 1, 2, 4, 8
 NE, NW, SE, SW = 0x10, 0x20, 0x40, 0x80
 
 # Save format 1 (src/overlays/ovr-disk.asm header)
-SAVE_VERSION = 1
-ZMAX, PLANT_MAX = 128, 32
+SAVE_VERSION = 2
+ZMAX, SMAX, PLANT_MAX = 255, 128, 32     # zone / police+fire registry slots
 SCN_STATE_BYTES = 9
 HIST_BYTES = 2 + 112 * 6 * 2
 SIM_STATE_ADDR, SIM_STATE_LEN, OVR_ADDR = 0xAE40, 0x1C0, 0xA000
@@ -544,7 +545,7 @@ def main():
     est_out = transport * 12 + parks * 300 + (len(police) + len(fire)) * 1200
     print(f'transport cells {transport}, parks {parks}: upkeep ${est_out}/year; '
           f'income when developed about ${est_in}/year')
-    assert all(n <= ZMAX for n in nz.values()) and len(police) <= ZMAX and len(fire) <= ZMAX
+    assert all(n <= ZMAX for n in nz.values()) and len(police) <= SMAX and len(fire) <= SMAX
     assert sum(nz.values()) <= cap, f'power capacity {cap} < {sum(nz.values())} zones'
     assert len(plants) <= PLANT_MAX
 
@@ -573,11 +574,11 @@ def main():
 
     body += reg(zones['R'], rpop) + reg(zones['C'], cdev) + reg(zones['I'], idev)
     for lst in (police, fire):
-        pad = [0] * (ZMAX - len(lst))
+        pad = [0] * (SMAX - len(lst))
         body += bytes([len(lst)]) + bytes([p[0] for p in lst] + pad) \
             + bytes([p[1] for p in lst] + pad)
     body += bytes([TAX_R, TAX_C]) + bytes(24)
-    assert len(body) == 2600, len(body)
+    assert len(body) == 2600 + 3 * 5 * (ZMAX - 128), len(body)
 
     header = bytearray(b'MEGASIM\0') + bytes([SAVE_VERSION, TAX_I, 100, 100, 100, 1, 0, 0])
     mp = bytes(flat)

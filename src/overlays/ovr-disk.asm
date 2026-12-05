@@ -28,7 +28,7 @@
 ; to the typed / listed NAME (max ODV_FILENAME_MAX = 12, so 16 with the
 ; suffix, the CBM limit). Scenario loads (DAL_SCENARIO) use the exact name.
 ;
-; Save / load file format, version 1 (SAVE_VERSION, lowram.asm). Only this
+; Save / load file format, version 2 (SAVE_VERSION, lowram.asm). Only this
 ; version loads; any other version byte is a Load Error:
 ;   16  header (magic "MEGASIM\0" + version + industrial tax rate +
 ;       road / police / fire funding % + difficulty + random
@@ -41,9 +41,9 @@
 ;   32  plant_origin_struct[32]
 ;   32  plant_origin_years_left[32]
 ;    1  sim_speed
-;    1+128*5  residential registry (count + org_x/y, pop_lo/hi, rand)
-;    1+128*5  commercial registry  (count + org_x/y, dev_lo/hi, rand)
-;    1+128*5  industrial registry  (count + org_x/y, dev_lo/hi, rand)
+;    1+255*5  residential registry (count + org_x/y, pop_lo/hi, rand)
+;    1+255*5  commercial registry  (count + org_x/y, dev_lo/hi, rand)
+;    1+255*5  industrial registry  (count + org_x/y, dev_lo/hi, rand)
 ;    1+128*2  police registry      (count + org_x/y)
 ;    1+128*2  firestation registry (count + org_x/y)
 ;    2  finance tax rates          (residential, commercial)
@@ -1587,11 +1587,11 @@ odv_io_tab:
         #IO industrial_dev_hi_arr, ZONE_POP_MAX_COUNT
         #IO industrial_rand_arr, ZONE_POP_MAX_COUNT
         #IO police_count, 1
-        #IO police_org_x_arr, ZONE_POP_MAX_COUNT
-        #IO police_org_y_arr, ZONE_POP_MAX_COUNT
+        #IO police_org_x_arr, SERVICE_MAX_COUNT
+        #IO police_org_y_arr, SERVICE_MAX_COUNT
         #IO firestation_count, 1
-        #IO firestation_org_x_arr, ZONE_POP_MAX_COUNT
-        #IO firestation_org_y_arr, ZONE_POP_MAX_COUNT
+        #IO firestation_org_x_arr, SERVICE_MAX_COUNT
+        #IO firestation_org_y_arr, SERVICE_MAX_COUNT
         #IO finance_res_tax_rate, 1
         #IO finance_com_tax_rate, 1
         #IO finance_ytd_res_base, 4

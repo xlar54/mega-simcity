@@ -29,7 +29,7 @@ ZN_COM                  = 6         ; commercial pass
 ZN_TRAFFIC              = 9         ; traffic, A = first row, X = rows
 ZN_AFTER_LOAD           = 12        ; traffic for the whole map, then land value + demand
 
-SAVE_VERSION            = 1         ; the save format (ovr-disk.asm header comment);
+SAVE_VERSION            = 2         ; the save format (ovr-disk.asm header comment);
                                     ; ovr-disk loads only this version
 ; ovr-sim keeps its persistent state (fire / flood lists, tornado, rng) in one
 ; block at a fixed window address so ovr-disk can save and restore it straight

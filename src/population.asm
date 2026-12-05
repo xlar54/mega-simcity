@@ -24,12 +24,13 @@
 ; flooding after any zone-cell demo, which already happens via the existing
 ; power_mark_dirty path on bulldoze.
 ;
-; All resident: zone registry caps at ZONE_POP_MAX_COUNT slots (640 bytes of
-; bank-0 RAM at ZONE_POP_MAX_COUNT = 128). Sized to comfortably exceed any
-; expected city size; trip the .cerror guard if not.
+; All resident: each zone registry has ZONE_POP_MAX_COUNT = 255 slots (5 bytes
+; each: 1,275 bytes per kind), the most an 8-bit index reaches; police and fire
+; have SERVICE_MAX_COUNT. Placing a zone past the cap leaves it unregistered.
 ;=======================================================================================
 
-ZONE_POP_MAX_COUNT      = 128   ; max registered residential zones (also caps C and I)
+ZONE_POP_MAX_COUNT      = 255   ; max registered zones of each kind, R / C / I (8-bit index)
+SERVICE_MAX_COUNT       = 128   ; max police / fire stations
 POP_GROWTH_PER_MONTH    = 40    ; people added per residential zone per growing month
 ZONE_POP_MAX            = 1000  ; per-residential-zone ceiling
 
@@ -280,7 +281,7 @@ _puc_next:
 ; and structure_demolish_at_cell (origin compute), so both read from there.
 population_register_police:
         ldx police_count
-        cpx #ZONE_POP_MAX_COUNT
+        cpx #SERVICE_MAX_COUNT
         bcs _prp_full
         lda zone_org_x
         sta police_org_x_arr,x
@@ -324,7 +325,7 @@ _pup_next:
 ; read from there.
 population_register_firestation:
         ldx firestation_count
-        cpx #ZONE_POP_MAX_COUNT
+        cpx #SERVICE_MAX_COUNT
         bcs _prf_full
         lda zone_org_x
         sta firestation_org_x_arr,x
@@ -752,7 +753,7 @@ population:                     ; 24-bit running total
 pop_display_dirty:              ; nonzero -> redraw next frame
         .byte 0
 
-; Zone registry: parallel arrays. Sized to ZONE_POP_MAX_COUNT (128).
+; Zone registry: parallel arrays. Sized to ZONE_POP_MAX_COUNT (255).
 zone_org_count:                 ; 0..ZONE_POP_MAX_COUNT
         .byte 0
 zone_org_x_arr:
@@ -772,7 +773,7 @@ industrial_count:               ; # placed industrial zones, for has-jobs check
         .byte 0
 
 ; Commercial / industrial origin positions, parallel to commercial_count and
-; industrial_count. Each capped at ZONE_POP_MAX_COUNT (128 entries).
+; industrial_count. Each capped at ZONE_POP_MAX_COUNT (255 entries).
 commercial_org_x_arr:
         .fill ZONE_POP_MAX_COUNT, 0
 commercial_org_y_arr:
@@ -801,18 +802,18 @@ commercial_rand_arr:            ; per-zone random seed (jitter source)
 police_count:
         .byte 0
 police_org_x_arr:
-        .fill ZONE_POP_MAX_COUNT, 0
+        .fill SERVICE_MAX_COUNT, 0
 police_org_y_arr:
-        .fill ZONE_POP_MAX_COUNT, 0
+        .fill SERVICE_MAX_COUNT, 0
 
 ; Fire-department HQ registry: identical shape to police, maintained via the
 ; STRUCT_FLAG_IS_FIRESTATION flag. count_nearby_emergency_at_tmp scans both.
 firestation_count:
         .byte 0
 firestation_org_x_arr:
-        .fill ZONE_POP_MAX_COUNT, 0
+        .fill SERVICE_MAX_COUNT, 0
 firestation_org_y_arr:
-        .fill ZONE_POP_MAX_COUNT, 0
+        .fill SERVICE_MAX_COUNT, 0
 
 ; --- scratch ---
 pop_tmp:                        ; 16-bit clamp scratch (zone_grow_x)
