@@ -74,6 +74,10 @@ shake_frame:
         lda VIC4_TEXTYPOS
         sta shake_y0
         dec shake_live              ; $FF: captured
+        phx
+        ldx #0                      ; the rumble starts with the shake
+        jsr rumble_regs
+        plx
 +       dex
         stx shake_n
         txa
@@ -93,11 +97,69 @@ shake_frame:
         clc
         adc shake_y0
         sta VIC4_TEXTYPOS
+        jsr rumble_frame
         cpx #0
         bne _sk_rts
         stx shake_live              ; done: the original position is back
+        ldx #RUMBLE_STOP            ; and the rumble stops
+        jmp rumble_regs
 _sk_rts:
         rts
+
+; The quake rumble, on SID 1 (left) and SID 4 (right) so it is centred: voice 1
+; low noise and voice 2 a ~50 Hz sawtooth, both through a low-pass filter. Its
+; volume follows the shake: full for the first frames, then fading with it, and
+; the noise pitch wanders every frame. X = frames left; keeps X.
+rumble_frame:
+        txa
+        lsr
+        lsr
+        cmp #15
+        bcc +
+        lda #15
++       ora #SID_MODE_LP
+        ldy #SID_MODE_VOL
+        jsr rumble_put
+        txa
+        and #3
+        clc
+        adc #3
+        ldy #SID_VOICE1 + SID_FREQ_HI
+rumble_put:
+        sta SID1_BASE,y
+        sta SID4_BASE,y
+        rts
+
+; X = offset into rumble_tab: write its (register, value) pairs up to $FF.
+rumble_regs:
+-       ldy rumble_tab,x
+        bmi _rr_rts
+        lda rumble_tab+1,x
+        jsr rumble_put
+        inx
+        inx
+        bra -
+_rr_rts:
+        rts
+
+rumble_tab:
+        .byte SID_VOICE1 + SID_FREQ_LO, $00
+        .byte SID_VOICE1 + SID_AD, $00, SID_VOICE1 + SID_SR, $F0
+        .byte SID_VOICE2 + SID_FREQ_LO, $40, SID_VOICE2 + SID_FREQ_HI, $03
+        .byte SID_VOICE2 + SID_AD, $00, SID_VOICE2 + SID_SR, $F0
+        .byte SID_FC_LO, $00, SID_FC_HI, $10
+        .byte SID_RES_FILT, $A0 | SID_FILT_VOICE1 | SID_FILT_VOICE2
+        .byte SID_VOICE1 + SID_CTRL, SID_CTRL_NOISE        ; gate off, then on:
+        .byte SID_VOICE2 + SID_CTRL, SID_CTRL_SAWTOOTH     ; the attack restarts
+        .byte SID_VOICE1 + SID_CTRL, SID_CTRL_NOISE | SID_CTRL_GATE
+        .byte SID_VOICE2 + SID_CTRL, SID_CTRL_SAWTOOTH | SID_CTRL_GATE
+        .byte $FF
+RUMBLE_STOP = * - rumble_tab
+        .byte SID_VOICE1 + SID_CTRL, SID_CTRL_NOISE
+        .byte SID_VOICE2 + SID_CTRL, SID_CTRL_SAWTOOTH
+        .byte SID_RES_FILT, $00     ; SID 1's effects play unfiltered again
+        .byte SID_MODE_VOL, $0F
+        .byte $FF
 shake_n:            .byte 0
 shake_live:         .byte 0
 shake_x0:           .byte 0
