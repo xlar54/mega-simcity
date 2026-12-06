@@ -4,7 +4,7 @@
 ; Single overlay behind one folder button. The overlay drives its own modal loop, walking
 ; the player through a small state machine:
 ;
-;   STATE_MENU            -- "Disk Options" panel: Load / Save / New City /
+;   STATE_MENU            -- "Disk Options" panel: New City / Load / Save /
 ;                            Cancel (Load and New City close and ask the main
 ;                            loop for ovr-loaddlg / ovr-newcity via ui_request)
 ;   STATE_SAVE_FILENAME   -- "Save City" panel, filename input (prefilled from
@@ -121,7 +121,7 @@ RESULT_KIND_LOAD = 0
 RESULT_KIND_SAVE = 1
 
 ; Menu: four navy buttons (ui_bar), two rows each, stacked from popup-local
-; row ODV_MENU_ROW0: Load City, Save City, New City, Cancel.
+; row ODV_MENU_ROW0: Start A New City, Load City, Save City, Cancel.
 ODV_MENU_ROW0     = 3
 ODV_MENU_COL      = 3        ; logical cells
 ODV_MENU_W        = 14
@@ -196,7 +196,7 @@ odv_enter_state:
         jmp odv_result_enter
 
 ;---------------------------------------------------------------------------------------
-; MENU state: four buttons (Load City / Save City / New City / Cancel).
+; MENU state: four buttons (Start A New City / Load City / Save City / Cancel).
 ;---------------------------------------------------------------------------------------
 odv_menu_enter:
         jsr odv_set_uniform_geometry
@@ -331,9 +331,9 @@ odv_res_lo:     .byte <odv_msg_saved, <odv_msg_loaded, <odv_msg_load_err, <odv_m
 odv_res_hi:     .byte >odv_msg_saved, >odv_msg_loaded, >odv_msg_load_err, >odv_msg_save_err
 odv_res_len:    .byte odv_msg_saved_len, odv_msg_loaded_len, odv_msg_load_err_len, odv_msg_save_err_len
         .cerror RESULT_SAVED != 0 || RESULT_LOADED != 1 || RESULT_LOAD_ERROR != 2 || RESULT_SAVE_ERROR != 3, "odv_res_* order"
-odv_menu_lo:    .byte <odv_label_load_city, <odv_label_save_city, <odv_label_new_city, <odv_label_cancel
-odv_menu_hi:    .byte >odv_label_load_city, >odv_label_save_city, >odv_label_new_city, >odv_label_cancel
-odv_menu_len:   .byte odv_label_load_city_len, odv_label_save_city_len, odv_label_new_city_len, odv_label_cancel_len
+odv_menu_lo:    .byte <odv_label_new_city, <odv_label_load_city, <odv_label_save_city, <odv_label_cancel
+odv_menu_hi:    .byte >odv_label_new_city, >odv_label_load_city, >odv_label_save_city, >odv_label_cancel
+odv_menu_len:   .byte odv_label_new_city_len, odv_label_load_city_len, odv_label_save_city_len, odv_label_cancel_len
 
 ;=======================================================================================
 ; State input dispatch
@@ -350,7 +350,7 @@ odv_dispatch_input:
         jmp odv_result_input
 
 ;---------------------------------------------------------------------------------------
-; MENU input: click row 2 -> LOAD_FN, row 4 -> SAVE_FN, row 6 -> cancel/exit.
+; MENU input: the four buttons, top to bottom: New City, Load, Save, Cancel.
 ;---------------------------------------------------------------------------------------
 odv_menu_input:
         lda mouse_left_click
@@ -358,7 +358,7 @@ odv_menu_input:
         ; Convert mouse coords to popup-local cell coords.
         jsr odv_mouse_to_popup_cell      ; out: odv_click_col, odv_click_row, carry
         bcc _odv_mi_done
-        ; Button = (row - ODV_MENU_ROW0) / 2: 0 Load, 1 Save, 2 New City, 3 Cancel.
+        ; Button = (row - ODV_MENU_ROW0) / 2: 0 New City, 1 Load, 2 Save, 3 Cancel.
         lda odv_click_col
         sec
         sbc #ODV_MENU_COL
@@ -368,18 +368,19 @@ odv_menu_input:
         sec
         sbc #ODV_MENU_ROW0
         lsr
-        beq _odv_mi_load
+        beq _odv_mi_new
         cmp #1
+        beq _odv_mi_load
+        cmp #2
         beq _odv_mi_save
         cmp #3
         beq _odv_mi_cancel
-        bcs _odv_mi_done
-        ; 2: New City
+_odv_mi_done:
+        rts
+_odv_mi_new:
         lda #UI_REQ_NEWCITY               ; lowram sim_tick_hook opens it
         sta ui_request
         bra _odv_mi_cancel
-_odv_mi_done:
-        rts
 _odv_mi_load:
         lda #UI_REQ_LOADDLG               ; lowram sim_tick_hook opens the list
         sta ui_request
@@ -1519,7 +1520,7 @@ odv_label_load_city:    .text "Load City"
 odv_label_load_city_len = * - odv_label_load_city
 odv_label_save_city:    .text "Save City"
 odv_label_save_city_len = * - odv_label_save_city
-odv_label_new_city:     .text "New City"
+odv_label_new_city:     .text "Start A New City"
 odv_label_new_city_len = * - odv_label_new_city
 odv_label_cancel:       .text "Cancel"
 odv_label_cancel_len = * - odv_label_cancel

@@ -35,6 +35,7 @@ main_entry:
         jsr kio_capture_boot        ; boot $01 / $D030 for in-game KERNAL I/O (lowram.asm);
                                     ; must run before enable_40mhz touches $00
         jsr app_init
+        jsr ovr_disk_invoke         ; open on the disk menu: new city / load / save
 
 app_loop:
         jsr wait_frame
