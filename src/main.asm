@@ -55,6 +55,7 @@ app_loop:
         jsr render_frame
         jsr sprites_refresh
         jsr actors_frame            ; fire truck / plane / ship sprites (actors.asm)
+        jsr siren_tick              ; the fire siren, while it plays (audio.asm)
         jsr big_frame               ; tornado / monster sprites (actors.asm)
         jsr power_update            ; recompute zone power if the network changed
         jsr blink_update            ; flash a bolt on unpowered zones / buildings (render.asm)

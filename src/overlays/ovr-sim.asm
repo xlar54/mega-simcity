@@ -163,8 +163,7 @@ sim_update_active:
         ldx tor_kind
         beq +
         eor #DIS_ACTIVE_TORNADO | DIS_ACTIVE_MONSTER
-+       sta disaster_active
-        rts
++       jmp set_disaster_active     ; (audio.asm: a new fire sounds the siren)
 
 ; A = NEWS_* -> show it now.
 sim_news:

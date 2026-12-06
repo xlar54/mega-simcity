@@ -412,6 +412,12 @@ act_draw:
         bra ++
 +       lda act_bit,x
         trb SPRITE_X_MSB
++       lda act_bit,x               ; mono, unless it is the truck
+        trb SPRITE_16COLOUR
+        ldy actor_kind,x
+        cpy #ACT_TRUCK
+        bne +
+        jmp act_draw_truck
 +       ; shape: per kind, the plane faces the way it flies
         ldy actor_kind,x
         lda act_kind_shape-1,y
@@ -454,6 +460,92 @@ act_view16:                         ; A = view tile -> act_lo/hi = A * 16 + 8
         ora #8
         sta act_lo
         rts
+
+; The fire truck (slot 1, sprite 7): a 16-colour sprite facing the way it last
+; moved (ovr-sim moves it a cell at a time), its light bar flashing red / blue
+; by swapping sprite 7's palette entries 14 and 15 every 8 frames.
+act_draw_truck:
+        lda actor_cx+1              ; the way it went: E, W (x), N, S (y)
+        cmp truck_lx
+        beq _adt_y
+        ldy #0
+        bcs +
+        iny
++       sty truck_dir
+        bra _adt_keep
+_adt_y:
+        lda actor_cy+1
+        cmp truck_ly
+        beq _adt_keep
+        ldy #3
+        bcs +
+        dey
++       sty truck_dir
+_adt_keep:
+        lda actor_cx+1
+        sta truck_lx
+        lda actor_cy+1
+        sta truck_ly
+        lda truck_dir               ; frame = dir * 3 pointers (192 bytes)
+        sta act_lo
+        asl
+        adc act_lo
+        clc
+        adc #<TRUCK_SPR_PTR
+        sta mouse_sprite_ptrs + 14
+        lda #>TRUCK_SPR_PTR
+        adc #0
+        sta mouse_sprite_ptrs + 15
+        lda #0                      ; nibble 0 is the see-through one
+        sta SPRITE0_COLOR + 7
+        lda #$80
+        tsb SPRITE_16COLOUR
+        tsb SPRITE_ENABLE
+        lda act_frame               ; the lights: every 8 frames
+        and #7
+        bne _adt_done
+        lda $D070                   ; edit the sprite palette bank (bits 3-2 ->
+        pha                         ; MAPEDPAL, bits 7-6)
+        and #$0C
+        asl
+        asl
+        asl
+        asl
+        sta act_lo
+        pla
+        pha
+        and #$3F
+        ora act_lo
+        sta $D070
+        lda act_frame
+        and #8
+        beq +
+        lda #6
++       tay                         ; Y = 0 / 6: this phase's 6 bytes
+        ldx #0
+-       lda truck_flash,y
+        sta $D100 + 7 * 16 + 14,x
+        lda truck_flash + 2,y
+        sta $D200 + 7 * 16 + 14,x
+        lda truck_flash + 4,y
+        sta $D300 + 7 * 16 + 14,x
+        iny
+        inx
+        cpx #2
+        bne -
+        pla
+        sta $D070
+        ldx #1                      ; (the caller's slot)
+_adt_done:
+        rts
+TFN .function v
+        .endf ((v & $0F) << 4) | (v >> 4)
+; per phase: R (left, right), G (left, right), B (left, right), nibble-swapped
+truck_flash:    .byte TFN(255), TFN(24), TFN(40), TFN(32), TFN(40), TFN(110)
+                .byte TFN(110), TFN(40), TFN(18), TFN(70), TFN(18), TFN(255)
+truck_dir:      .byte 2
+truck_lx:       .byte 0
+truck_ly:       .byte 0
 
 act_bit:        .byte $40, $80
 act_kind_shape: .byte ACT_SHAPE_TRUCK, ACT_SHAPE_PLANE_R, ACT_SHAPE_SHIP

@@ -317,7 +317,7 @@ boot_big_sprites:
         .byte $81, $00
         .byte $00
         .byte $00
-        .word BIG_FRAME_COUNT * BIG_FRAME_BYTES
+        .word big_sprites_end - big_sprites     ; + the truck's frames
         .word big_sprites
         .byte $00
         .word <>BIG_SPR_ADDR
@@ -368,6 +368,12 @@ boot_big_sprites:
         lda big_sprite_pal + 30,x
         sta $D300 + 4 * 16 + 1,x
         sta $D300 + 5 * 16 + 1,x
+        lda truck_sprite_pal,x              ; sprite 7: the fire truck
+        sta $D100 + 7 * 16 + 1,x
+        lda truck_sprite_pal + 15,x
+        sta $D200 + 7 * 16 + 1,x
+        lda truck_sprite_pal + 30,x
+        sta $D300 + 7 * 16 + 1,x
         dex
         bpl -
         ; The alternate bank: a copy too, with the top bar's colours. Cells in

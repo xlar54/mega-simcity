@@ -298,6 +298,14 @@ BIG_FR_FIRE_L           = 13
 BIG_FRAME_COUNT         = 14
         .cerror BIG_SPR_ADDR < DBL_AP_ADDR + AIRPORT_ART_CHARS * 128, "big actor sprites overlap the doubled airport chars"
         .cerror BIG_SPR_ADDR + BIG_FRAME_COUNT * BIG_FRAME_BYTES > DBL_AP_ADDR_END, "big actor sprites run into the colour-RAM mirror"
+; The fire truck (actors.asm act_draw_truck): a 16-colour sprite 7, four facings
+; (east, west, north, south) of 192 bytes straight after the big frames, in the
+; same DMA (assets/big_sprites.asm truck_sprites). Its palette is sprite 7's
+; entries of the sprite bank (truck_sprite_pal); 14 / 15 flash.
+TRUCK_SPR_ADDR          = BIG_SPR_ADDR + BIG_FRAME_COUNT * BIG_FRAME_BYTES
+TRUCK_SPR_PTR           = TRUCK_SPR_ADDR / 64
+TRUCK_FRAMES            = 4
+        .cerror TRUCK_SPR_ADDR + TRUCK_FRAMES * 192 > DBL_AP_ADDR_END, "truck sprites run into the colour-RAM mirror"
         .cerror (<BIG_SPR_PTR) + BIG_FRAME_COUNT * 6 > 256, "big actor sprite pointers must not carry into the high byte"
 BOLT_CHAR_ID            = (ACTOR_SPR_ADDR + BOLT_SHAPE * 64 - DBL_CHAR_ADDR) / 128
         .cerror ((ACTOR_SPR_ADDR + BOLT_SHAPE * 64 - DBL_CHAR_ADDR) & 127) != 0, "the bolt char must be 128-byte aligned in the doubled char layout"

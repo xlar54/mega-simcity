@@ -224,3 +224,164 @@ audio_construct:
         lda #(SID_CTRL_PULSE | SID_CTRL_GATE)
         sta SID1_BASE + SID_VOICE3 + SID_CTRL
         rts
+
+;=======================================================================================
+; Fire truck siren: two low air-horn blasts, then a siren wailing up and down.
+; Started on the frame a city goes from no fire to fire (set_disaster_active,
+; called by ovr-sim), played by siren_tick once a frame from app_loop. Played on
+; SID 3 (left) and SID 2 (right) together, so it is centred and never cuts off
+; the SID 1 effects. Frame f counts up from 1 while it plays (0 = silent):
+;   1..14    horn blast 1     (voices 1 + 2, sawtooth, a low third apart)
+;   20..34   horn blast 2
+;   36..     the wail (voice 3, pulse): rises for SIREN_HALF frames, falls for
+;            SIREN_HALF, SIREN_CYCLES times, then releases
+; Frequencies are SID values (Hz * ~17 on a 1 MHz SID).
+;=======================================================================================
+SIREN_HORN1     = $0C00         ; ~180 Hz
+SIREN_HORN2     = $0F00         ; ~225 Hz
+SIREN_LOW       = $2800         ; ~600 Hz
+SIREN_STEP      = $0130         ; per frame: ~600 -> ~1300 Hz over SIREN_HALF frames
+SIREN_HALF      = 36
+SIREN_CYCLES    = 3
+SIREN_WAIL      = 36            ; the frame the wail starts
+SIREN_END       = SIREN_WAIL + SIREN_HALF * 2 * SIREN_CYCLES
+
+; A = the new disaster_active (ovr-sim sim_update_active). Fire breaking out
+; (the fire bit going 0 -> 1) starts the siren.
+set_disaster_active:
+        tax
+        and #DIS_ACTIVE_FIRE
+        beq +
+        lda disaster_active
+        and #DIS_ACTIVE_FIRE
+        bne +
+        jsr siren_start
++       stx disaster_active
+        rts
+
+siren_start:
+        lda #1
+        sta siren_f
+        lda #$0F
+        ldy #SID_MODE_VOL
+        jsr siren_put
+        lda #$09                    ; horns: quick attack, full sustain
+        ldy #SID_VOICE1 + SID_AD
+        jsr siren_put
+        ldy #SID_VOICE2 + SID_AD
+        jsr siren_put
+        lda #$F4
+        ldy #SID_VOICE1 + SID_SR
+        jsr siren_put
+        ldy #SID_VOICE2 + SID_SR
+        jsr siren_put
+        lda #<SIREN_HORN1
+        ldy #SID_VOICE1 + SID_FREQ_LO
+        jsr siren_put
+        lda #>SIREN_HORN1
+        ldy #SID_VOICE1 + SID_FREQ_HI
+        jsr siren_put
+        lda #<SIREN_HORN2
+        ldy #SID_VOICE2 + SID_FREQ_LO
+        jsr siren_put
+        lda #>SIREN_HORN2
+        ldy #SID_VOICE2 + SID_FREQ_HI
+        jsr siren_put
+        lda #$08                    ; wail: a 50% pulse, soft attack
+        ldy #SID_VOICE3 + SID_PW_HI
+        jsr siren_put
+        lda #$40
+        ldy #SID_VOICE3 + SID_AD
+        jsr siren_put
+        lda #$C8
+        ldy #SID_VOICE3 + SID_SR
+        jsr siren_put
+        rts
+
+; Once a frame.
+siren_tick:
+        lda siren_f
+        beq _sk_done
+        inc siren_f
+        cmp #1
+        beq _sk_horn_on
+        cmp #20
+        beq _sk_horn_on
+        cmp #14
+        beq _sk_horn_off
+        cmp #34
+        beq _sk_horn_off
+        cmp #SIREN_WAIL
+        bcc _sk_done
+        bne _sk_wail
+        lda #<SIREN_LOW             ; the wail starts low, rising
+        sta siren_freq
+        lda #>SIREN_LOW
+        sta siren_freq+1
+        lda #SIREN_HALF
+        sta siren_n
+        lda #0
+        sta siren_down
+        lda #SID_CTRL_PULSE | SID_CTRL_GATE
+        ldy #SID_VOICE3 + SID_CTRL
+        jsr siren_put
+_sk_wail:
+        cmp #SIREN_END
+        bcc +
+        lda #0                      ; done: release the wail
+        sta siren_f
+        lda #SID_CTRL_PULSE
+        ldy #SID_VOICE3 + SID_CTRL
+        jmp siren_put
++       lda siren_down
+        bne +
+        clc                         ; rising
+        lda siren_freq
+        adc #<SIREN_STEP
+        sta siren_freq
+        lda siren_freq+1
+        adc #>SIREN_STEP
+        sta siren_freq+1
+        bra ++
++       sec                         ; falling
+        lda siren_freq
+        sbc #<SIREN_STEP
+        sta siren_freq
+        lda siren_freq+1
+        sbc #>SIREN_STEP
+        sta siren_freq+1
++       dec siren_n
+        bne +
+        lda #SIREN_HALF
+        sta siren_n
+        lda siren_down
+        eor #1
+        sta siren_down
++       lda siren_freq
+        ldy #SID_VOICE3 + SID_FREQ_LO
+        jsr siren_put
+        lda siren_freq+1
+        ldy #SID_VOICE3 + SID_FREQ_HI
+        jmp siren_put
+_sk_horn_on:
+        lda #SID_CTRL_SAWTOOTH | SID_CTRL_GATE
+        bra +
+_sk_horn_off:
+        lda #SID_CTRL_SAWTOOTH
++       ldy #SID_VOICE1 + SID_CTRL
+        jsr siren_put
+        ldy #SID_VOICE2 + SID_CTRL
+        jmp siren_put
+_sk_done:
+        rts
+
+; A -> register Y of SID 2 and SID 3. Keeps A.
+siren_put:
+        sta SID2_BASE,y
+        sta SID3_BASE,y
+        rts
+
+siren_f:        .byte 0
+siren_n:        .byte 0
+siren_down:     .byte 0
+siren_freq:     .word 0

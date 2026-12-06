@@ -310,6 +310,85 @@ def tornado(f):
 
 N_DARK = 7          # dark grey doubles as the dark debris colour
 
+# --- fire truck: a 16-colour sprite 7 (16x16 of 16x21, 1:1), four facings --------------
+# Top-down, light from the top left, a drop shadow to the bottom right so it sits
+# above the map. Its own palette: sprite 7's entries 7*16+1.. of the sprite bank.
+# Colours 14 / 15 are the light bar's two halves: actors.asm swaps their palette
+# entries a few times a second (red / blue flashing), so the frames never change.
+TRUCK_PAL = [
+    (0, 0, 0),          # 0  transparent
+    (24, 14, 14),       # 1  outline
+    (118, 14, 12),      # 2  red shade
+    (204, 32, 24),      # 3  red
+    (250, 96, 72),      # 4  red highlight
+    (28, 44, 72),       # 5  glass dark
+    (128, 176, 216),    # 6  glass light
+    (226, 226, 230),    # 7  chrome / ladder rail
+    (150, 150, 162),    # 8  ladder rung
+    (78, 78, 90),       # 9  shadow under the ladder
+    (22, 22, 24),       # 10 tyre
+    (246, 204, 40),     # 11 yellow stripe
+    (255, 255, 255),    # 12 white roof number
+    (40, 34, 30),       # 13 drop shadow
+    (255, 40, 40),      # 14 light bar left  (palette-flashed)
+    (40, 60, 255),      # 15 light bar right (palette-flashed)
+]
+# Facing north (front at the top), 12 wide: tyres stick out at the sides.
+# hex digits = colours above, '.' = transparent.
+TRUCK_N = [
+    "..11111111..",
+    ".1777777771.",
+    "A1433333321A",
+    "A1566666651A",
+    ".1556666551.",
+    ".1EEEEFFFF1.",
+    ".14CCCCCC21.",
+    ".1BBBBBBBB1.",
+    ".1478888721.",
+    ".1479999721.",
+    "A1478888721A",
+    "A1479999721A",
+    "A1478888721A",
+    ".1479999721.",
+    ".1433333321.",
+    "..11111111..",
+]
+
+
+def truck_frames():
+    base = [[0 if c == "." else int(c, 16) for c in row] for row in TRUCK_N]
+    h, w = len(base), len(base[0])
+    rot_cw = lambda p: [[p[len(p) - 1 - x][y] for x in range(len(p))] for y in range(len(p[0]))]
+    north = base
+    east = rot_cw(north)
+    south = rot_cw(east)
+    west = rot_cw(south)
+    out = []
+    for name, art in (("east", east), ("west", west), ("north", north), ("south", south)):
+        pix = [[0] * 16 for _ in range(H)]
+        ah, aw = len(art), len(art[0])
+        oy, ox = (16 - ah) // 2, (16 - aw) // 2
+        for y in range(ah):
+            for x in range(aw):
+                pix[oy + y][ox + x] = art[y][x]
+        # light from the top left, whichever way it faces: red next to the
+        # outline above / left -> highlight, below / right -> shade
+        for y in range(1, H - 1):
+            for x in range(1, 15):
+                if pix[y][x] in (2, 3, 4):
+                    if pix[y - 1][x] == 1 or pix[y][x - 1] == 1:
+                        pix[y][x] = 4
+                    elif pix[y + 1][x] == 1 or pix[y][x + 1] == 1:
+                        pix[y][x] = 2
+                    else:
+                        pix[y][x] = 3
+        for y in range(H - 1, 0, -1):    # drop shadow: 1 px down-right of the body
+            for x in range(15, 0, -1):
+                if pix[y][x] == 0 and pix[y - 1][x - 1] not in (0, 13):
+                    pix[y][x] = 13
+        out.append(("truck " + name, pix))
+    return out
+
 
 def mirror(pix):
     return [list(reversed(r)) for r in pix]
@@ -396,20 +475,45 @@ def main():
     for label, pix in fr:
         emit(lines, label + " (left)", spr16_bytes(pix, 0))
         emit(lines, label + " (right)", spr16_bytes(pix, 16))
+    lines.append("        .cerror * - big_sprites != BIG_FRAME_COUNT * 384, \"big sprite block size\"")
+    tr = truck_frames()
+    lines.append("truck_sprites:                  ; TRUCK_SPR_ADDR: east, west, north, south")
+    for label, pix in tr:
+        emit(lines, label, spr16_bytes(pix, 0))
     lines.append("big_sprites_end:")
-    lines.append("        .cerror big_sprites_end - big_sprites != BIG_FRAME_COUNT * 384, \"big sprite block size\"")
+    lines.append("        .cerror big_sprites_end - truck_sprites != TRUCK_FRAMES * 192, \"truck sprite block size\"")
 
     def nsw(v):
         return ((v & 0x0F) << 4) | (v >> 4)
     lines.append("big_sprite_pal:")
     for ch in range(3):
         lines.append("        .byte " + ",".join("$%02X" % nsw(c[ch]) for c in BIG_PAL[1:]))
+    lines.append("truck_sprite_pal:")
+    for ch in range(3):
+        lines.append("        .byte " + ",".join("$%02X" % nsw(c[ch]) for c in TRUCK_PAL[1:]))
     lines.append("")
     with open(OUT_BIG, "w", newline="\n") as fh:
         fh.write("\n".join(lines))
     print("wrote %d big frames (%d bytes)" % (len(fr), len(fr) * 384))
     if len(sys.argv) > 1:
         preview(sys.argv[1], fr)
+        truck_preview(sys.argv[1].replace(".png", "-truck.png"), tr)
+
+
+def truck_preview(path, tr):
+    from PIL import Image
+    S = 8
+    img = Image.new("RGB", (len(tr) * (16 * S + 8), 18 * S + 8), (112, 84, 52))
+    px = img.load()
+    for i, (_, pix) in enumerate(tr):
+        for y in range(18):
+            for x in range(16):
+                if pix[y][x]:
+                    for dy in range(S):
+                        for dx in range(S):
+                            px[i * (16 * S + 8) + 4 + x * S + dx, 4 + y * S + dy] = TRUCK_PAL[pix[y][x]]
+    img.save(path)
+    print("preview", path)
 
 
 def preview(path, fr):
