@@ -1018,8 +1018,16 @@ _ms_hnext:
 ;---------------------------------------------------------------------------------------
 ; MONTHLY
 ;---------------------------------------------------------------------------------------
+; A month-end step, sliced (clock.asm): the setup runs on the first slice,
+; then the map is walked a row at a time until the frame is used up; the row
+; to carry on from goes back through ct_slice_again (wr_thr / wr_fire0 /
+; wr_flood0 persist: this overlay is written back after every call).
 sim_monthly:
-        jsr sim_seed
+        lda ct_resume
+        beq +
+        sta wr_y
+        bra _sm_row
++       jsr sim_seed
         jsr firecov_build
         ; wear threshold = (100 - road funding) * WEAR_PER_PCT (0 = no wear)
         lda #FINANCE_FUND_FULL
@@ -1027,20 +1035,16 @@ sim_monthly:
         sbc finance_fund_road
         bcs +
         lda #0
-+       sta MULTINA
-        lda #WEAR_PER_PCT
-        sta MULTINB
++       sta wr_thr                  ; * WEAR_PER_PCT (8): three shifts
         lda #0
-        sta MULTINA+1
-        sta MULTINA+2
-        sta MULTINA+3
-        sta MULTINB+1
-        sta MULTINB+2
-        sta MULTINB+3
-        lda MULTOUT
-        sta wr_thr
-        lda MULTOUT+1
         sta wr_thr+1
+        asl wr_thr
+        rol wr_thr+1
+        asl wr_thr
+        rol wr_thr+1
+        asl wr_thr
+        rol wr_thr+1
+        .cerror WEAR_PER_PCT != 8, "sim_monthly shifts the wear threshold by 3"
         lda fire_n                  ; adopt stray disaster cells only when idle
         sta wr_fire0
         lda flood_n
@@ -1071,8 +1075,11 @@ _sm_next:
         inc wr_y
         lda wr_y
         cmp #CELL_ROWS
-        bne _sm_row
-        jmp sim_update_active
+        beq +
+        jsr ct_keep_going           ; A = the next row
+        bcs _sm_row
+        rts                         ; the rest next frame
++       jmp sim_update_active       ; (sim_monthly_all clears ct_resume)
 
 _sm_wear:
         lda wr_thr

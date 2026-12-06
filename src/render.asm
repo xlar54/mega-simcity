@@ -232,7 +232,7 @@ render_draw_tile:
         lda [MAP_PTR],z
         ldx #0
         jsr cell_to_char
-        jsr _rdt_stamp_char         ; common 16-bit write with snc_char_hi
+        jsr rdt_stamp_char         ; common 16-bit write with snc_char_hi
         ldx render_screen_col
         ldy render_screen_row
         jsr set_fcm_char16
@@ -241,7 +241,7 @@ render_draw_tile:
         lda [MAP_PTR],z
         ldx #1
         jsr cell_to_char
-        jsr _rdt_stamp_char
+        jsr rdt_stamp_char
         ldx render_screen_col
         inx
         ldy render_screen_row
@@ -251,7 +251,7 @@ render_draw_tile:
         lda [MAP_PTR],z
         ldx #2
         jsr cell_to_char
-        jsr _rdt_stamp_char
+        jsr rdt_stamp_char
         ldx render_screen_col
         ldy render_screen_row
         iny
@@ -261,7 +261,7 @@ render_draw_tile:
         lda [MAP_PTR],z
         ldx #3
         jsr cell_to_char
-        jsr _rdt_stamp_char
+        jsr rdt_stamp_char
         ldx render_screen_col
         inx
         ldy render_screen_row
@@ -269,10 +269,122 @@ render_draw_tile:
         jsr set_fcm_char16
         rts
 
+; Traffic animation step (game_tick, every 8 frames): redraw only the visible
+; animated road cells (ROAD_CELL_H / ROAD_CELL_V) instead of the whole view.
+; Every other cell's char does not depend on traffic_anim_step, so it stays.
+; The map starts on a 64 KB boundary, so a tile's MAP_PTR (lo/hi) is just its
+; cell offset city_ptr_lo/hi; walking a row is +2 per tile.
+render_traffic_step:
+        lda render_view_dirty
+        bne _rts_done               ; a full redraw is coming this frame anyway
+        lda #FIRST_VISIBLE_TILE_ROW
+        sta render_tile_y
+_rts_row:
+        lda #0
+        sta render_tile_x
+        lda view_x
+        asl
+        sta city_ptr_x
+        clc
+        lda view_y
+        adc render_tile_y
+        asl
+        sta city_ptr_y
+        jsr city_cell_ptr           ; MAP_PTR+2/3 = the map; lo/hi = row start
+_rts_col:
+        lda mm_open                 ; tiles under the minimap window are its own
+        beq _rts_draw
+        lda render_tile_x
+        sec
+        sbc mm_tx0
+        cmp #MM_TILES_W
+        bcs _rts_draw
+        lda render_tile_y
+        sec
+        sbc mm_ty0
+        cmp #MM_TILES_H
+        bcc _rts_next
+_rts_draw:
+        lda city_ptr_lo
+        sta MAP_PTR
+        lda city_ptr_hi
+        sta MAP_PTR+1
+        ldz #0
+        ldx #0
+        jsr _rts_quad
+        ldz #1
+        ldx #1
+        jsr _rts_quad
+        ldz #CELL_COLS
+        ldx #2
+        jsr _rts_quad
+        ldz #CELL_COLS+1
+        ldx #3
+        jsr _rts_quad
+_rts_next:
+        clc                         ; next tile: two cells right
+        lda city_ptr_lo
+        adc #2
+        sta city_ptr_lo
+        bcc +
+        inc city_ptr_hi
++       inc city_ptr_x
+        inc city_ptr_x
+        inc render_tile_x
+        lda render_tile_x
+        cmp #MAIN_TILE_COLS
+        bne _rts_col
+        inc render_tile_y
+        lda render_tile_y
+        cmp #MAIN_TILE_ROWS
+        bne _rts_row
+_rts_done:
+        rts
+        .cerror (ATTIC_MAP_PHYS & $FFFF) != 0, "render_traffic_step: MAP_PTR lo/hi = the cell offset"
+
+; One quadrant: Z = its offset from the tile's TL cell, X = parity (0..3).
+_rts_quad:
+        lda [MAP_PTR],z
+        cmp #ROAD_CELL_H
+        beq +
+        cmp #ROAD_CELL_V
+        beq +
+        rts
++       stx rts_par
+        jsr cell_to_char            ; traffic path: reads the traffic array at Z
+        sta rts_char
+        lda ctc_char_hi
+        sta snc_char_hi
+        lda render_tile_x           ; screen col = MAIN_COL + tile_x*2 + (parity & 1)
+        asl
+        clc
+        adc #MAIN_COL
+        sta rts_col
+        lda rts_par
+        and #1
+        clc
+        adc rts_col
+        tax
+        lda render_tile_y           ; screen row = MAIN_ROW + tile_y*2 + (parity >> 1)
+        asl
+        clc
+        adc #MAIN_ROW
+        sta rts_col
+        lda rts_par
+        lsr
+        clc
+        adc rts_col
+        tay
+        lda rts_char
+        jmp set_fcm_char16
+rts_par:        .byte 0
+rts_char:       .byte 0
+rts_col:        .byte 0
+
 ; Helper: cell_to_char's outputs are A = char low and ctc_char_hi = char high;
 ; set_fcm_char16 takes A as its low byte too, but reads its high byte from
 ; snc_char_hi. Copy the high byte across and leave A untouched.
-_rdt_stamp_char:
+rdt_stamp_char:
         pha
         lda ctc_char_hi
         sta snc_char_hi
@@ -761,7 +873,10 @@ BLINK_MARGIN            = 7         ; scan this many cells left of / above the v
         .cerror BLINK_MARGIN < AIRPORT_COLS / 2 - 1, "blink_update: BLINK_MARGIN must reach the airport's middle cell"
 
 blink_update:
-        lda overlay_active
+        lda pwr_busy                ; power array half built: wait for the flood
+        beq +
+        rts
++       lda overlay_active
         beq +
         lda #0
         sta blink_phase
@@ -807,6 +922,11 @@ _blu_row:
         ldz #0
 _blu_col:
         lda [MAP_PTR],z
+        tax
+        lda power_cell_class,x      ; one lookup rejects all but blink origins
+        and #PCC_BLINK              ; (table built by every power recompute)
+        beq _blu_next
+        txa
         jsr blink_middle            ; carry set: an origin, X = middle offset
         bcc _blu_next
         stx bl_mid

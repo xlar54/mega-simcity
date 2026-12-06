@@ -97,7 +97,12 @@ finance_reset_year:
 
 ; Called after population_monthly_tick. Adds the current month to the
 ; year-to-date tax bases and maintenance buckets.
+; A month-end step, sliced (clock.asm): the tax bases are added on the first
+; slice, the map scan runs a page at a time until the frame is used up, and
+; the services are added once the scan is done.
 finance_monthly_tick:
+        lda ct_resume
+        bne _fmt_scan
         clc
         lda finance_ytd_res_base
         adc population
@@ -115,8 +120,12 @@ finance_monthly_tick:
         jsr finance_sum_commercial_month
         FIN_ADD_32 finance_ytd_com_base, finance_month_com_base
 
+_fmt_scan:
         jsr finance_scan_map_monthly_costs
+        lda ct_again
+        bne +                           ; scan not done: more next frame
         jmp finance_add_monthly_services
++       rts
 
 ; DMA the annual budget overlay from its Attic slot into the shared $A000
 ; window, then tail-jump into it. The overlay returns after opening the modal
@@ -261,18 +270,25 @@ _fams_fire_loop:
 _fams_done:
         rts
 
+; Starts at page ct_resume (0 = the top); stops at the frame deadline with
+; the pages done in ct_resume via ct_slice_again.
 finance_scan_map_monthly_costs:
         lda #<ATTIC_MAP_PHYS
         sta MAP_PTR
+        clc
         lda #>ATTIC_MAP_PHYS
+        adc ct_resume
         sta MAP_PTR+1
         lda #`ATTIC_MAP_PHYS
         sta MAP_PTR+2
         lda #(ATTIC_MAP_PHYS >> 24)
         sta MAP_PTR+3
-        lda #FIN_SCAN_FULL_PAGES
-        sta fin_scan_pages
+        lda ct_resume
+        sta fin_scan_pages              ; pages done
 _fsmc_page:
+        lda fin_scan_pages
+        cmp #FIN_SCAN_FULL_PAGES
+        bcs _fsmc_last
         ldz #0
 _fsmc_byte:
         lda [MAP_PTR],z
@@ -280,8 +296,14 @@ _fsmc_byte:
         inz
         bne _fsmc_byte
         inc MAP_PTR+1
-        dec fin_scan_pages
-        bne _fsmc_page
+        inc fin_scan_pages
+        jsr frame_time_left
+        bcs _fsmc_page
+        lda fin_scan_pages
+        jmp ct_slice_again
+_fsmc_last:
+        lda #0
+        sta ct_resume
 
         ldz #0
 _fsmc_rem:

@@ -163,7 +163,7 @@ _gt_check_traffic:
         and #$07
         bne _gt_done
         inc traffic_anim_step
-        jsr render_mark_view_dirty
+        jsr render_traffic_step     ; only the visible animated road cells
 _gt_done:
         rts
 

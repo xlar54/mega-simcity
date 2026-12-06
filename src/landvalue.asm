@@ -188,9 +188,17 @@ lyr_row_ptr:
         rts
 
 ; Pass 1: sample 4 cells per block into the three raw layers.
+; lv_sample_pass_sliced: the month-end form, by block row like lv_blur_sliced.
+lv_sample_pass_sliced:
+        ldy #1
+        bra +
 lv_sample_pass:
-        lda #0
-        sta lv_by
+        ldy #0
++       sty lv_blur_slice
+        tya
+        beq +                       ; unsliced: from row 0
+        lda ct_resume
++       sta lv_by
 _lsp_row:
         ; MAP_PTR -> cell (0, 4*by); LYR_P3 -> cell (0, 4*by + 2)
         lda #0
@@ -313,8 +321,17 @@ _lsp_col:
         inc lv_by
         lda lv_by
         cmp #LAYER_ROWS
-        bne _lsp_row
-        rts
+        beq +
+        ldy lv_blur_slice
+        beq _lsp_row
+        jsr ct_keep_going           ; A = the next row
+        bcs _lsp_row
+        rts                         ; the rest next frame
++       lda lv_blur_slice
+        beq +
+        lda #0
+        sta ct_resume
++       rts
 
 ; Add one sampled cell value (A) to the block accumulators. Preserves Z.
 lv_sample_add:
@@ -339,11 +356,21 @@ _lsa_done:
 
 ; Pass 2: dst = min(255, (1-2-1 x 1-2-1 kernel over src) >> LV_BLUR_SHIFT).
 ; In: A = source layer id, X = destination layer id.
+; lv_blur_sliced is the month-end form (clock.asm): it starts at row
+; ct_resume and, once frame_time_left says the frame is used up, hands the
+; next row back through ct_slice_again. lv_blur runs every row in one go.
+lv_blur_sliced:
+        ldy #1
+        bra +
 lv_blur:
+        ldy #0
++       sty lv_blur_slice
         sta lv_blur_src
         stx lv_blur_dst
-        lda #0
-        sta lv_by
+        tya
+        beq +                       ; unsliced: from row 0
+        lda ct_resume
++       sta lv_by
 _lbl_row:
         jsr mouse_latch
         ; LYR_P0 -> source padded row by (the row ABOVE the centre); the centre
@@ -458,8 +485,20 @@ _lbl_store:
         inc lv_by
         lda lv_by
         cmp #LAYER_ROWS
-        bne _lbl_row
-        rts
+        beq _lbl_done
+        lda lv_blur_slice
+        beq _lbl_row
+        jsr frame_time_left
+        bcs _lbl_row
+        lda lv_by
+        jmp ct_slice_again          ; the rest next frame
+_lbl_done:
+        lda lv_blur_slice
+        beq +
+        lda #0
+        sta ct_resume
++       rts
+lv_blur_slice:  .byte 0             ; 1 = month-end sliced run
 
 ; lv_sum += A (16-bit). Preserves Z.
 lv_sum_add:

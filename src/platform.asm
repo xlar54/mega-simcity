@@ -846,6 +846,13 @@ ATTIC_TRAFFIC_MB         = $86
 ATTIC_TRAFFIC_BANK       = $00
 ATTIC_TRAFFIC_ADDR       = $0000
 ATTIC_TRAFFIC_PHYS       = $8600000
+; Scratch for the month-end traffic build (traffic_step): counts are
+; scattered here, then DMA'd over the live array in one go. Same 16-bit
+; offsets as the map (64K-aligned).
+ATTIC_TRAFFIC_NEW_MB     = $86
+ATTIC_TRAFFIC_NEW_BANK   = $01
+ATTIC_TRAFFIC_NEW_ADDR   = $0000
+ATTIC_TRAFFIC_NEW_PHYS   = $8610000
 ATTIC_OVR_INSPECTOR_MB   = $87
 ATTIC_OVR_INSPECTOR_BANK = $00
 ATTIC_OVR_INSPECTOR_ADDR = $0000

@@ -89,22 +89,26 @@ clock_tick:
         lda #1
         sta month_phase                 ; month-end work runs over the next frames
         sta clock_dirty
+        lda #0
+        sta ct_resume                   ; every sliced step starts from the top
 _ct_done:
 _ct_paused:
         rts
 
 ; Month-end work, one step per frame (month_phase 1..CT_PHASES) so the
-; monthly pass no longer freezes the game for ~33 frames in one go. Order is
-; the same as the old single-frame pass. Runs from clock_tick (only while no
-; popup is open), so a popup opened mid-way simply pauses it.
+; monthly pass no longer freezes the game in one go. Order is the same as the
+; old single-frame pass. Runs from clock_tick (only while no popup is open), so
+; a popup opened mid-way simply pauses it.
+;
+; A long step can be sliced: it does work until frame_time_left says the frame
+; is used up (always at least one unit, so it makes progress), keeps its place
+; in ct_resume, and sets ct_again; the same step then runs again next frame.
+; When it finishes it leaves ct_resume at 0 for the next sliced step.
 _ct_phase:
-        jmp ct_phase_step
-
-        .section lowram
-ct_phase_step:
         lda #2
         sta mouse_slow                  ; let the next polls accept a short press
         lda month_phase
+        sta ct_cur
         inc month_phase
         cmp #CT_PHASES
         bcc +
@@ -112,13 +116,59 @@ ct_phase_step:
         stx month_phase
 +       asl
         tax
+        jsr _ct_go
+        lda ct_again
+        beq +
+        lda #0
+        sta ct_again
+        lda ct_cur                      ; not finished: same step next frame
+        sta month_phase
++       rts
+_ct_go:
         lda ct_phase_tab-1,x            ; hi byte of entry n-1
         pha
         lda ct_phase_tab-2,x
         pha
-        rts                             ; -> step (its rts returns to clock_tick)
+        rts                             ; -> step (its rts returns to _ct_phase)
 
-CT_TRAFFIC_BAND = CELL_ROWS / 4
+; Carry set while this frame still has room for month-end work. The frame's
+; work starts right after wait_frame (raster ~256, just past the bottom of the
+; display); stop once the beam reaches CT_DEADLINE_LINE on its next pass, which
+; leaves the rest of the frame for rendering, sprites and the readouts.
+CT_DEADLINE_LINE = 160
+frame_time_left:
+        lda $D011                       ; raster bit 8: lines 256+ = still early
+        bmi +
+        lda VIC_RASTER
+        cmp #CT_DEADLINE_LINE
+        bcs ++
++       sec
+        rts
++       clc
+        rts
+
+; A = where a sliced step would resume. Carry set: the frame has room, carry
+; on. Carry clear: out of time, the step is marked to run again from A.
+ct_keep_going:
+        pha
+        jsr frame_time_left
+        pla
+        bcs +
+        jsr ct_slice_again
+        clc
++       rts
+
+; A sliced step calls this when it stops early with A = where to resume.
+ct_slice_again:
+        sta ct_resume
+        lda #1
+        sta ct_again
+        rts
+
+        .section lowram
+
+; Traffic over four steps (zone_growth.asm traffic_step): clear + R, C, I,
+; then the commit that swaps the new counts in.
 ct_ph_traffic:
         lda commercial_count            ; "any jobs?" for the R pass
         ora industrial_count
@@ -126,36 +176,37 @@ ct_ph_traffic:
         lda #0
         bra ct_ph_tband
 ct_ph_traffic2:
-        lda #CT_TRAFFIC_BAND
+        lda #1
         bra ct_ph_tband
 ct_ph_traffic3:
-        lda #CT_TRAFFIC_BAND * 2
+        lda #2
         bra ct_ph_tband
 ct_ph_traffic4:
-        lda #CT_TRAFFIC_BAND * 3
+        lda #3
 ct_ph_tband:
-        ldx #CT_TRAFFIC_BAND
         ldy #ZN_TRAFFIC
         jmp zones_call
-ct_ph_lv2:
+ct_ph_lv2:                              ; the three blurs are sliced by row
         lda #LYR_POLL_RAW
         ldx #LYR_POLL
-        jsr lv_blur
+        jmp lv_blur_sliced
+ct_ph_lv2b:
         lda #LYR_TERR_RAW
         ldx #LYR_TERR
-        jmp lv_blur
+        jmp lv_blur_sliced
 ct_ph_lv3:
         lda #LYR_DENS_RAW
         ldx #LYR_DENS
-        jsr lv_blur
-        jmp lv_police_pass
+        jmp lv_blur_sliced
 ct_ph_lv4:
         jsr lv_find_downtown
         jsr lv_value_crime_pass
         jmp lv_city_averages
 ct_ph_res:
+        lda ct_resume                   ; the R pass is sliced: valves on its
+        bne +                           ; first slice only
         jsr demand_compute
-        ldy #ZN_RES
++       ldy #ZN_RES
         jmp zones_call
 ct_ph_ind:
         ldy #ZN_IND
@@ -173,13 +224,15 @@ ct_ph_yearend:
 
 ct_phase_tab:
         .word power_flush_if_dirty-1    ; growth should see the latest grid
-        .word ct_ph_traffic-1           ; traffic in four 50-row bands
+        .word ct_ph_traffic-1           ; traffic: clear + R, C, I, commit
         .word ct_ph_traffic2-1
         .word ct_ph_traffic3-1
         .word ct_ph_traffic4-1
-        .word lv_sample_pass-1          ; land value in four steps
+        .word lv_sample_pass_sliced-1   ; land value, sliced by block row
         .word ct_ph_lv2-1               ; (same order as landvalue_recompute)
+        .word ct_ph_lv2b-1
         .word ct_ph_lv3-1
+        .word lv_police_pass-1
         .word ct_ph_lv4-1
         .word ct_ph_res-1               ; demand valves + residential pass
         .word ct_ph_ind-1               ; (the zone passes run in ovr-zones)
@@ -201,6 +254,9 @@ mouse_latch:
         plx
         rts
 month_phase:    .byte 0                 ; 0 = idle, else next step (1-based)
+ct_cur:         .byte 0                 ; step being run (for a repeat)
+ct_again:       .byte 0                 ; set by a sliced step that is not done
+ct_resume:      .byte 0                 ; a sliced step's place (0 = start)
 ct_year_end:    .byte 0                 ; 12 = this month end closes the year
         .send
 

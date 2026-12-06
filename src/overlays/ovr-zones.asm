@@ -18,7 +18,7 @@
         .cerror * != OVR_WINDOW_ADDR + ZN_COM
         jmp commercial_monthly_tick
         .cerror * != OVR_WINDOW_ADDR + ZN_TRAFFIC
-        jmp traffic_recompute_rows      ; A = first row, X = rows
+        jmp traffic_step                ; A = step 0..3
         .cerror * != OVR_WINDOW_ADDR + ZN_AFTER_LOAD
         jmp zones_after_load
 

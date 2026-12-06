@@ -307,67 +307,24 @@ _dvs_keep:
         lda dv_val
         rts
 
-; Count powered stadium / seaport / airport origins on the whole map into
-; demand_have (saturating at 255 is not needed: < 256 fit in the map). The
-; power marker for a cell sits at the same offset in ATTIC_POWER_PHYS, which
-; differs from ATTIC_MAP_PHYS only in its third byte, so MAP_PTR+2 is swapped
-; for the one read.
+; Powered stadium / seaport / airport origins into demand_have, and the map
+; offset of the last one in raster order into dv_special_pos (actors.asm).
+; The power flood already visits every powered cell, so power_try_cell counts
+; them as it goes (pwr_special_*); this used to be a whole-map scan (~4
+; frames). Flushing a pending recompute first keeps the counts current.
 demand_count_special:
-        lda #0
-        sta demand_have
-        sta demand_have+1
-        sta demand_have+2
-        lda #<ATTIC_MAP_PHYS
-        sta MAP_PTR
-        lda #>ATTIC_MAP_PHYS
-        sta MAP_PTR+1
-        lda #`ATTIC_MAP_PHYS
-        sta MAP_PTR+2
-        lda #(ATTIC_MAP_PHYS >> 24)
-        sta MAP_PTR+3
-        lda #FIN_SCAN_FULL_PAGES+1  ; pages left, the partial last one included
-        sta dm_tmp                  ; (same page split as finance_scan_map_monthly_costs)
-_dcs_page:
-        ldz #0
-_dcs_cell:
-        lda [MAP_PTR],z
+        jsr power_flush_if_dirty
         ldx #2
--       cmp dv_special_origin,x
-        beq _dcs_hit
-        dex
-        bpl -
-_dcs_next:
-        inz
-        beq _dcs_page_done
-        lda dm_tmp
-        cmp #1
-        bne _dcs_cell
-        cpz #FIN_SCAN_REMAINDER     ; last, partial page
-        bcc _dcs_cell
-        rts
-_dcs_page_done:
-        inc MAP_PTR+1
-        dec dm_tmp
-        bra _dcs_page
-_dcs_hit:
-        lda #`ATTIC_POWER_PHYS
-        sta MAP_PTR+2
-        lda [MAP_PTR],z
-        tay
-        lda #`ATTIC_MAP_PHYS
-        sta MAP_PTR+2
-        tya
-        beq _dcs_next               ; unpowered building does not count
-        inc demand_have,x
-        tza                         ; remember where (map offset) for actors.asm
+-       lda pwr_special_have,x
+        sta demand_have,x
+        beq +                       ; none: dv_special_pos is not read
+        lda pwr_special_pos_lo,x
         sta dv_special_pos_lo,x
-        lda MAP_PTR+1
+        lda pwr_special_pos_hi,x
         sta dv_special_pos_hi,x
-        bra _dcs_next
-        .cerror (ATTIC_MAP_PHYS & $FFFF) != 0, "dv_special_pos assumes the map starts on a bank boundary"
-        .cerror (ATTIC_POWER_PHYS ^ ATTIC_MAP_PHYS) & $FF00FFFF != 0, "power / map arrays must differ only in byte 2"
-        .cerror FIN_SCAN_FULL_PAGES * 256 + FIN_SCAN_REMAINDER != CELL_COLS * CELL_ROWS, "special-building scan must cover the map exactly"
-        .cerror FIN_SCAN_REMAINDER == 0, "special-building scan expects a partial last page"
++       dex
+        bpl -
+        rts
 
 ; A = signed valve -64..64 from dv_target / dv_actual (16-bit unsigned).
 dv_valve:
@@ -516,6 +473,20 @@ demand_meter_draw:
         bcs +
         lda #(-METER_BAR_MAX) & $FF
 +       sta dm_bar_h,x
+        dex
+        bpl -
+        ; The meter only changes when a bar does: rebuilding its pixels costs
+        ; most of a frame, so skip it when the bars match the last drawing.
+        ldx #2
+-       lda dm_bar_h,x
+        cmp dm_drawn_h,x
+        bne +
+        dex
+        bpl -
+        rts
++       ldx #2
+-       lda dm_bar_h,x
+        sta dm_drawn_h,x
         dex
         bpl -
 
@@ -724,6 +695,7 @@ dv_special_pos_hi: .byte 0, 0, 0   ; per SPECIAL_* (valid while demand_have > 0)
 dv_special_size:   .byte DEMAND_STADIUM_POP / 16, DEMAND_SEAPORT_DEV / 16, DEMAND_AIRPORT_DEV / 16
 dv_special_origin: .byte STADIUM_CELL_FIRST, SEAPORT_CELL_FIRST, AIRPORT_CELL_FIRST
 dm_bar_h:       .byte 0, 0, 0
+dm_drawn_h:     .byte $80, $80, $80 ; bars last drawn ($80: never, out of range)
 dm_r:           .word 0
 dm_c:           .word 0
 dm_i:           .word 0

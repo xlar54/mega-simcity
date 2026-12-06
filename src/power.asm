@@ -264,6 +264,10 @@ _psd_done:
 ; MAP_PTR+2, so a neighbour is reached by putting its cell offset in MAP_PTR
 ; (lo/hi) and flipping byte 2 between the two arrays. No multiply per cell, and
 ; the power-node test is one lookup in power_cell_class.
+; With pf_budget set (power_update), it checks the frame deadline every
+; PF_POPS_PER_CHECK pops and returns carry clear when out of time, the stack keeping its
+; place; carry set = the flood is done.
+PF_POPS_PER_CHECK = 16
 power_flood:
         lda #(ATTIC_MAP_PHYS >> 24)
         sta MAP_PTR+3
@@ -271,6 +275,16 @@ _pf_loop:
         lda pstack_count
         ora pstack_count+1
         beq _pf_done
+        lda pf_budget
+        beq _pf_pop
+        dec pf_tick
+        bne _pf_pop
+        lda #PF_POPS_PER_CHECK
+        sta pf_tick
+        jsr frame_time_left
+        bcs _pf_pop
+        rts                         ; carry clear: more next frame
+_pf_pop:
         jsr power_pop
         lda flood_cy                ; N
         beq _pf_s
@@ -333,6 +347,7 @@ _pf_w:
         jsr power_try_cell
         jmp _pf_loop
 _pf_done:
+        sec
         rts
         .cerror CELL_COLS > 255, "power_flood steps a row with an 8-bit add"
         .cerror (ATTIC_MAP_PHYS & $FFFF) != 0 || (ATTIC_POWER_PHYS & $FFFF) != 0, "map / power arrays must start on a 64 KB boundary"
@@ -361,15 +376,40 @@ power_try_cell:
         bne _ptc_no                 ; already powered
         lda #1
         sta [MAP_PTR],z
+        lda power_cell_class,x      ; X = the cell value still
+        and #PCC_SPECIAL
+        bne _ptc_special
         jmp power_push              ; push the cell and its offset; tail call
 _ptc_no:
         rts
+; A powered stadium / seaport / airport origin: count it, and keep the highest
+; offset per kind -- the cell a raster scan of the map would have seen last.
+; demand_count_special reads these instead of scanning the map.
+_ptc_special:
+        lsr
+        lsr
+        lsr
+        tax
+        dex                         ; SPECIAL_* index 0..2
+        inc pwr_special_have,x
+        lda city_ptr_lo             ; offset >= stored -> store
+        cmp pwr_special_pos_lo,x
+        lda city_ptr_hi
+        sbc pwr_special_pos_hi,x
+        bcc +
+        lda city_ptr_lo
+        sta pwr_special_pos_lo,x
+        lda city_ptr_hi
+        sta pwr_special_pos_hi,x
++       jmp power_push
 
 ; Fill power_cell_class from the predicates, one entry per cell value. The
 ; structure table is fixed, so this could run once, but it is only ~256 short
 ; calls: rebuilding it per recompute keeps it free of any init ordering.
 PCC_NODE   = $01                    ; is_power_node
 PCC_ORIGIN = $02                    ; is_zone_origin_value (a zone's TL cell)
+PCC_BLINK  = $04                    ; blink_middle (an origin that shows the no-power bolt)
+PCC_SPECIAL = $18                   ; (SPECIAL_* + 1) << 3: stadium / seaport / airport origin
 power_build_class:
         ldx #0
 _pbc_loop:
@@ -384,7 +424,31 @@ _pbc_loop:
         lda pbc_bits
         bcc +
         ora #PCC_ORIGIN
-+       ldx pbc_val
+        sta pbc_bits
++       lda pbc_val
+        jsr blink_middle            ; (clobbers X)
+        lda pbc_bits
+        bcc +
+        ora #PCC_BLINK
++       sta pbc_bits
+        ldy #2                      ; special origins (dv_special_origin)
+        lda pbc_val
+_pbc_sp:
+        cmp dv_special_origin,y
+        beq _pbc_sp_hit
+        dey
+        bpl _pbc_sp
+        lda pbc_bits
+        bra _pbc_store
+_pbc_sp_hit:
+        iny                         ; (SPECIAL_* + 1) << 3
+        tya
+        asl
+        asl
+        asl
+        ora pbc_bits
+_pbc_store:
+        ldx pbc_val
         sta power_cell_class,x
         inx
         bne _pbc_loop
@@ -394,7 +458,24 @@ _pbc_loop:
 ; the powered set to the pooled output capacity so each plant's zone limit (e.g.
 ; coal=40, nuclear=120) is enforced.
 power_recompute:
+        jsr power_begin
+        lda #0
+        sta pf_budget               ; all of it, now
+        sta pwr_busy
+        jsr power_flood
+        jmp power_apply_capacity
+
+; Everything before the flood: class table, cleared array, empty stack, the
+; plant seeds and the pooled capacity.
+power_begin:
         jsr power_build_class
+        ldx #2
+        lda #0
+-       sta pwr_special_have,x
+        sta pwr_special_pos_lo,x
+        sta pwr_special_pos_hi,x
+        dex
+        bpl -
         jsr power_clear
         lda #<ATTIC_PSTACK_PHYS
         sta POWER_STACK_PTR
@@ -408,9 +489,7 @@ power_recompute:
         sta pstack_count
         sta pstack_count+1
         jsr power_seed
-        jsr power_sum_capacity
-        jsr power_flood
-        jmp power_apply_capacity
+        jmp power_sum_capacity
 
 ; Sum every (post-prune) registered plant's struct_output into total_power_capacity.
 ; All plants on the connected network share one pooled cap; the apply pass below
@@ -577,7 +656,15 @@ _pac_drop_col:
 ; Each edit calls power_mark_dirty, which resets the settle countdown, so a
 ; multi-cell drag (power line / bulldoze) triggers exactly one recompute on
 ; release instead of one per frame.
+; The flood itself is spread over frames: it runs until the frame deadline
+; (frame_time_left), its Attic stack keeping its place, and the capacity pass
+; follows once it is done. While pwr_busy the power array is half built, so
+; blink_update waits and power_flush_if_dirty starts over and finishes at once.
+; POWER_STACK_PTR is zero page the KERNAL and world_gen also use, so it is
+; parked in pwr_sp_save between frames.
 power_update:
+        lda pwr_busy
+        bne _pu_more
         lda power_dirty
         beq _pu_done
         lda mouse_buttons           ; mid-drag: hold off until the button is up,
@@ -592,7 +679,33 @@ power_update:
 _pu_go:
         lda #0
         sta power_dirty
-        jmp power_recompute
+        jsr power_begin
+        lda #1
+        sta pwr_busy
+        bra _pu_flood
+_pu_more:
+        ldx #3
+-       lda pwr_sp_save,x
+        sta POWER_STACK_PTR,x
+        dex
+        bpl -
+_pu_flood:
+        lda #1
+        sta pf_budget
+        lda #PF_POPS_PER_CHECK
+        sta pf_tick
+        jsr power_flood
+        bcc _pu_pause
+        lda #0
+        sta pwr_busy
+        sta pf_budget
+        jmp power_apply_capacity
+_pu_pause:
+        ldx #3
+-       lda POWER_STACK_PTR,x
+        sta pwr_sp_save,x
+        dex
+        bpl -
 _pu_done:
         rts
 
@@ -601,6 +714,7 @@ _pu_done:
 ; against stale connectivity for a whole month.
 power_flush_if_dirty:
         lda power_dirty
+        ora pwr_busy                ; a flood in progress: start over, finish now
         beq _pfid_done
         lda #0
         sta power_dirty
@@ -690,6 +804,21 @@ pac_row_lo:                     ; power_apply_capacity: row start saved over a d
         .byte 0
 pac_row_hi:
         .byte 0
+pwr_busy:                       ; 1 = a flood is spread over frames (power_update)
+        .byte 0
+pf_budget:                      ; 1 = power_flood stops at the frame deadline
+        .byte 0
+pf_tick:                        ; pops until the next deadline check
+        .byte 0
+pwr_sp_save:                    ; POWER_STACK_PTR parked between frames
+        .byte 0, 0, 0, 0
+pwr_special_have:               ; powered stadium / seaport / airport origins
+        .byte 0, 0, 0           ; found by the last flood (SPECIAL_* index)
+pwr_special_pos_lo:             ; highest such origin offset per kind
+        .byte 0, 0, 0
+pwr_special_pos_hi:
+        .byte 0, 0, 0
+        .cerror (PCC_NODE | PCC_ORIGIN | PCC_BLINK) & PCC_SPECIAL != 0, "PCC bits overlap"
 power_cell_class:               ; PCC_* bits per cell value (power_build_class)
         .fill 256, 0
 ps_idx:                         ; power_seed: plant_origin index

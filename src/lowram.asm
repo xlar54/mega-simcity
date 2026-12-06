@@ -26,7 +26,7 @@ OVL_ZONES               = 5         ; month-end zone passes (ovr-zones; via zone
 ZN_RES                  = 0         ; residential pass
 ZN_IND                  = 3         ; industrial pass
 ZN_COM                  = 6         ; commercial pass
-ZN_TRAFFIC              = 9         ; traffic, A = first row, X = rows
+ZN_TRAFFIC              = 9         ; traffic, A = step 0..3 (zone_growth.asm)
 ZN_AFTER_LOAD           = 12        ; traffic for the whole map, then land value + demand
 
 SAVE_VERSION            = 2         ; the save format (ovr-disk.asm header comment);
@@ -211,6 +211,9 @@ _sth_dis:
 sim_monthly_all:
         lda #SIM_FN_MONTHLY
         jsr sim_ovr_call
+        lda ct_again                ; map walk not finished: the rest waits
+        bne +
+        sta ct_resume               ; (A = 0) finished: the next step starts fresh
         jsr news_monthly            ; before sim2, so a plant-failure message
                                     ; it posts stays up for the month
         lda overlay_active          ; sim goto opened the budget window: skip

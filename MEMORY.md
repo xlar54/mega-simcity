@@ -98,6 +98,7 @@ layer / news pointers at `$D0-$E9`.
 | **World map** | `$08200000` | `$82` | 48,000 B | `ATTIC_MAP_PHYS` — 240x200 cell array, 1 byte/cell |
 | Power | `$08300000` | `$83` | 48,000 B | power-grid array, same 16-bit offsets as the map |
 | **Building plane** | `$08310000` | `$83` | 48,000 B | `ATTIC_BLDG_PHYS` — side plane of the building layer, same 16-bit offsets as the map (64K-aligned); not saved, rebuilt after every load / New City |
+| Traffic | `$08600000` | `$86` | 48,000 B | `ATTIC_TRAFFIC_PHYS` — traffic level per cell (0..4), same offsets as the map; scratch copy for the month-end build at `$08610000` (`ATTIC_TRAFFIC_NEW_PHYS`) |
 
 | World-gen scratch | `$08210000` | `$82` | 256 KB | boot-time only (`world_gen.asm`) |
 | **Sim layers** | `$08250000` | `$82` | 10 x 4 KB | `landvalue.asm`: layer L at `$08250000 + L*$1000`; 62x52 padded block grid, stride 64. Slot `$90` (`$08259000`) = fire coverage (`overlays/firecov.asm`) |
@@ -244,16 +245,13 @@ at `DEMAND_METER_CHAR_BASE` (`src/shared/ui_tile_layout.asm`).
 
 ## Stage 5: phased month end, scenarios, save v8
 
-- **Month end** (`clock.asm`, lowram): the date roll-over only sets
+- **Month end** (`clock.asm`): the date roll-over only sets
   `month_phase` = 1 (and `ct_year_end` in December); each later
   `clock_tick` runs one `ct_phase_tab` step (RTS dispatch) until
-  `CT_PHASES`: power flush, traffic rows in 4 bands
-  (`traffic_recompute_rows`, A = first row, X = rows), land value in 4 steps,
-  demand + residential (`population_res_tick`), industrial, commercial,
-  finance, `sim_monthly_all`, year end. A load / New City clears
-  `month_phase`. `traffic_recompute` walks `MAP_PTR` linearly (`inw`) and
-  writes the traffic byte by flipping `MAP_PTR+2` to the traffic bank (the
-  traffic array mirrors the map's 16-bit offsets; cerror-checked).
+  `CT_PHASES`. Order: power flush, traffic (4 steps, see "Frame budget"
+  below), land value (sample, three blurs, police, value/crime), demand +
+  residential, industrial, commercial, finance, `sim_monthly_all`, year end.
+  A load / New City clears `month_phase`.
 - **Click latch** (`mouse.asm`): `mouse_latch` (called once per row / zone
   in the long loops) sets `mouse_latched` when the button is down;
   `mouse_slow` (set to 2 by each phase step) lets a 1-frame press count.
@@ -456,3 +454,39 @@ at `DEMAND_METER_CHAR_BASE` (`src/shared/ui_tile_layout.asm`).
 - **Save format 2** (`SAVE_VERSION` = 2): format 1 with the three zone
   registries at 255 slots each (54,331 bytes). `tools/save_v1_to_v2.py`
   converts; METROPOLIS and the scenario files are format 2.
+
+## Frame budget: sliced month end, spread power flood, partial redraws
+
+Real HW reads Attic (HyperRAM) slower than the emulator, so long single-frame
+jobs showed as stutter (`DEBUG_RASTER` = 1 in platform.asm paints the border
+red while the main loop works; a fully red border is an overrun).
+
+- **Sliced steps** (`clock.asm`): a step works until `frame_time_left`
+  (9-bit raster past `CT_DEADLINE_LINE` = 160; the frame's work starts at
+  ~256) says stop, always doing at least one unit; it hands its place back
+  with `ct_slice_again` / `ct_keep_going` (A = resume point -> `ct_resume`,
+  sets `ct_again`) and `_ct_phase` runs the same step next frame. A finished
+  step leaves `ct_resume` = 0; the roll-over clears it too. Sliced: traffic
+  steps 0-2 (origins left), `lv_sample_pass_sliced` / `lv_blur_sliced`
+  (block row), R / I / C passes (registry index), finance map scan (page),
+  ovr-sim `sim_monthly` map walk (row; `sim_monthly_all` holds the news and
+  sim2 until it is done). The one-shot forms (`traffic_recompute`,
+  `lv_blur`, `lv_sample_pass`, after a load) run to the end.
+- **Traffic** (`zone_growth.asm traffic_step`): scattered, not gathered --
+  each active origin adds 1 (to `TRAFFIC_LEVEL_MAX`) to the road cells in its
+  radius-8 diamond, into the scratch array `ATTIC_TRAFFIC_NEW_PHYS`
+  (`$08610000`), DMA'd over the live array by step 3. Same values as the old
+  per-road-cell count (checked against it); ~50x cheaper on METROPOLIS.
+- **Power** (`power.asm`): `power_cell_class` (256 bytes, rebuilt per
+  recompute): `PCC_NODE`, `PCC_ORIGIN`, `PCC_BLINK`, `PCC_SPECIAL`. The
+  flood stack holds the cell offset (4 bytes an entry). `power_update`
+  spreads the flood over frames (`pwr_busy`; POWER_STACK_PTR parked in
+  `pwr_sp_save`), waits while the mouse button is down, and
+  `power_flush_if_dirty` restarts and finishes a flood in progress. The
+  capacity pass is skipped when R + C + I registries <= capacity. The flood
+  counts powered stadium / seaport / airport origins (`pwr_special_*`);
+  `demand_count_special` copies them instead of scanning the map.
+- **Redraws**: the 8-frame traffic animation redraws only the visible
+  `ROAD_CELL_H` / `ROAD_CELL_V` cells (`render_traffic_step`), not the whole
+  view; the blink scan tests `PCC_BLINK`; the R/C/I meter is rebuilt only
+  when a bar height changes (`dm_drawn_h`).

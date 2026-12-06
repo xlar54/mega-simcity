@@ -26,8 +26,12 @@ NEWS_GATE_COUNT .macro counter
 ; Re-sum the total at the end and mark display dirty.
 ; Residential pass of the month end (clock.asm runs traffic, land value and
 ; demand as earlier steps; pop_has_jobs_cache is set with the traffic step).
+; The three passes are sliced (clock.asm): each starts at ct_resume, and once
+; frame_time_left says the frame is used up it hands the next index back
+; through ct_slice_again and carries on next frame. A finished pass leaves
+; ct_resume at 0 for the next one.
 population_res_tick:
-        ldx #0
+        ldx ct_resume
 _pmt_loop:
         jsr mouse_latch
         cpx zone_org_count
@@ -73,8 +77,15 @@ _pmt_noroad:
 _pmt_next:
         ldx pop_tmp_idx
         inx
-        bra _pmt_loop
+        cpx zone_org_count
+        bcs _pmt_sum
+        jsr frame_time_left
+        bcs _pmt_loop
+        txa
+        jmp ct_slice_again          ; more next frame
 _pmt_sum:
+        lda #0
+        sta ct_resume
         jsr population_recompute_total
         lda #1
         sta pop_display_dirty
@@ -83,7 +94,7 @@ _pmt_sum:
         rts
 
 industrial_monthly_tick:
-        ldx #0
+        ldx ct_resume
 _imt_loop:
         jsr mouse_latch
         cpx industrial_count
@@ -114,8 +125,15 @@ _imt_noroad:
 _imt_next:
         ldx pop_tmp_idx
         inx
-        bra _imt_loop
+        cpx industrial_count
+        bcs _imt_done
+        jsr frame_time_left
+        bcs _imt_loop
+        txa
+        jmp ct_slice_again          ; more next frame
 _imt_done:
+        lda #0
+        sta ct_resume
         rts                             ; commercial is the next month-end step
 
 ; Grow industrial zone X by IND_GROWTH_PER_MONTH (held to the density cap),
@@ -806,7 +824,7 @@ commercial_monthly_tick:
         cmp #MIN_POP_FOR_COMMERCIAL
         bcc _cmt_done
 _cmt_pop_ok:
-        ldx #0
+        ldx ct_resume
 _cmt_loop:
         jsr mouse_latch
         cpx commercial_count
@@ -835,8 +853,15 @@ _cmt_noroad:
 _cmt_next:
         ldx pop_tmp_idx
         inx
-        bra _cmt_loop
+        cpx commercial_count
+        bcs _cmt_done
+        jsr frame_time_left
+        bcs _cmt_loop
+        txa
+        jmp ct_slice_again          ; more next frame
 _cmt_done:
+        lda #0
+        sta ct_resume
         rts
 
 ; Grow commercial zone X by COM_GROWTH_PER_MONTH adjusted by the commercial tax
@@ -968,160 +993,228 @@ _cne_done:
 ;                  Same role as count_nearby_emergency_at_tmp.
 ;---------------------------------------------------------------------------------------
 
-; Recompute traffic_level for every cell. Non-road cells write 0; road cells
-; (ROAD_CELL_FIRST..LAST inclusive) write the clamped count of R + C + I
-; origins within TRAFFIC_RADIUS. Called once per monthly tick before the
-; per-zone passes run, so zad_zone_traffic reads a fresh snapshot.
+; traffic_level for every road cell = the number of active R / C / I origins
+; within TRAFFIC_RADIUS Manhattan cells, clamped at TRAFFIC_LEVEL_MAX; every
+; other cell is 0. Built by scattering instead of gathering: each active origin
+; adds 1 to the road cells in its radius diamond (about 145 cells), so the cost
+; is zones x 145 rather than road cells x zones (which was ~6M instructions a
+; month on METROPOLIS). The counts go into a scratch copy and replace the live
+; array in one DMA at the end, so the renderer never sees a half-built month.
+; Same values as the gather: a count clamped at the cap equals increments that
+; stop at the cap.
+;
+; Month-end steps (clock.asm, ZN_TRAFFIC with A = step):
+;   0 clear the scratch + residential, 1 commercial, 2 industrial, 3 commit.
+; Activity gates as before: residents > 0 for R, development > 0 for C / I.
+; traffic_recompute runs all four steps to the end (after a load); the
+; month end runs them sliced (clock.asm): steps 0..2 stop at the frame
+; deadline with the number of origins left in ct_resume.
 traffic_recompute:
         lda #0
-        ldx #CELL_ROWS
-; A = first row, X = number of rows. Walks MAP_PTR linearly through the
-; band (the traffic array has the same layout 4 MB higher, so the write just
-; flips MAP_PTR's bank byte); only road cells pay for the origin scoring.
-traffic_recompute_rows:
-        stx ctr_rows
-        sta ctr_y
-        sta city_ptr_y
+        sta ct_resume
+        sta tsc_step
+-       lda tsc_step
+        jsr traffic_step
+        lda ct_again
+        beq +
         lda #0
-        sta ctr_x
-        sta city_ptr_x
-        jsr city_cell_ptr            ; MAP_PTR -> first cell of the band
-_trr_cell:
-        lda ctr_x
-        bne +
-        jsr mouse_latch             ; once per row
-+       ldz #0
+        sta ct_again
+        bra -                       ; not finished: carry on
++       inc tsc_step
+        lda tsc_step
+        cmp #4
+        bne -
+        rts
+
+traffic_step:
+        cmp #1
+        beq _tst_com
+        cmp #2
+        beq _tst_ind
+        cmp #3
+        beq _tst_commit
+        ; step 0: clear the scratch (first slice only), then residential
+        lda ct_resume
+        bne _tst_res
+        lda #$00
+        sta $D707
+        .byte $80, $00              ; src MB (unused by fill)
+        .byte $81, ATTIC_TRAFFIC_NEW_MB
+        .byte $00                   ; end of option list
+        .byte $03                   ; FILL
+        .word CELL_MAP_SIZE
+        .byte $00, $00              ; fill byte 0
+        .byte $00
+        .word ATTIC_TRAFFIC_NEW_ADDR
+        .byte ATTIC_TRAFFIC_NEW_BANK
+        .byte $00
+        .word $0000
+_tst_res:
+        ldy ct_resume               ; origins left from the last slice
+        bne _tsr_loop
+        ldy zone_org_count
+        beq _tst_done
+_tsr_loop:
+        dey
+        lda zone_pop_lo_arr,y       ; activity gate: residents
+        ora zone_pop_hi_arr,y
+        beq _tsr_next
+        lda zone_org_x_arr,y
+        ldx zone_org_y_arr,y
+        jsr traffic_scatter
+_tsr_next:
+        cpy #0
+        beq _tst_done
+        jsr frame_time_left
+        bcs _tsr_loop
+        tya
+        jmp ct_slice_again          ; Y origins left, next frame
+_tst_done:
+        lda #0
+        sta ct_resume
+        rts
+_tst_com:
+        ldy ct_resume
+        bne _tsc_loop
+        ldy commercial_count
+        beq _tst_done
+_tsc_loop:
+        dey
+        lda commercial_dev_lo_arr,y ; activity gate: the shop has opened
+        ora commercial_dev_hi_arr,y
+        beq _tsc_next
+        lda commercial_org_x_arr,y
+        ldx commercial_org_y_arr,y
+        jsr traffic_scatter
+_tsc_next:
+        cpy #0
+        beq _tst_done
+        jsr frame_time_left
+        bcs _tsc_loop
+        tya
+        jmp ct_slice_again
+_tst_ind:
+        ldy ct_resume
+        bne _tsi_loop
+        ldy industrial_count
+        beq _tst_done
+_tsi_loop:
+        dey
+        lda industrial_dev_lo_arr,y ; activity gate: the factory has workers
+        ora industrial_dev_hi_arr,y
+        beq _tsi_next
+        lda industrial_org_x_arr,y
+        ldx industrial_org_y_arr,y
+        jsr traffic_scatter
+_tsi_next:
+        cpy #0
+        beq _tst_done
+        jsr frame_time_left
+        bcs _tsi_loop
+        tya
+        jmp ct_slice_again
+_tst_commit:                        ; scratch -> live traffic array
+        lda #$00
+        sta $D707
+        .byte $80, ATTIC_TRAFFIC_NEW_MB
+        .byte $81, ATTIC_TRAFFIC_MB
+        .byte $00                   ; end of option list
+        .byte $00                   ; COPY
+        .word CELL_MAP_SIZE
+        .word ATTIC_TRAFFIC_NEW_ADDR
+        .byte ATTIC_TRAFFIC_NEW_BANK
+        .word ATTIC_TRAFFIC_ADDR
+        .byte ATTIC_TRAFFIC_BANK
+        .byte $00
+        .word $0000
+        rts
+
+; A = origin x, X = origin y: add 1 (up to TRAFFIC_LEVEL_MAX) to every road
+; cell within TRAFFIC_RADIUS Manhattan cells, in the scratch array. Rows are
+; oy-R..oy+R clipped to the map; row y covers ox-w..ox+w with w = R - |y-oy|.
+; The map and the scratch share 16-bit offsets and differ only in MAP_PTR+2.
+; Preserves Y.
+traffic_scatter:
+        sta tsc_ox
+        stx tsc_oy
+        sty tsc_ysave
+        jsr mouse_latch             ; a press during the step still counts
+        lda tsc_oy
+        sec
+        sbc #TRAFFIC_RADIUS
+        bcs +
+        lda #0
++       sta tsc_y
+        lda tsc_oy
+        clc
+        adc #TRAFFIC_RADIUS
+        cmp #CELL_ROWS
+        bcc +
+        lda #CELL_ROWS - 1
++       sta tsc_yend
+_tsc_row:
+        lda tsc_y                   ; w = R - |y - oy|
+        sec
+        sbc tsc_oy
+        bcs +
+        eor #$FF                    ; (carry clear here: +1 below negates)
+        adc #1
++       sta tsc_w
+        lda #TRAFFIC_RADIUS
+        sec
+        sbc tsc_w
+        sta tsc_w
+        lda tsc_ox                  ; x0 = max(ox - w, 0)
+        sec
+        sbc tsc_w
+        bcs +
+        lda #0
++       sta city_ptr_x
+        lda tsc_ox                  ; x1 = min(ox + w, CELL_COLS - 1)
+        clc
+        adc tsc_w
+        cmp #CELL_COLS
+        bcc +
+        lda #CELL_COLS - 1
++       sec
+        sbc city_ptr_x
+        sta tsc_zlast               ; Z runs 0 .. x1 - x0
+        lda tsc_y
+        sta city_ptr_y
+        jsr city_cell_ptr           ; MAP_PTR -> the map at (x0, y)
+        ldz #0
+_tsc_cell:
         lda [MAP_PTR],z
         cmp #ROAD_CELL_FIRST
-        bcc _trr_no_road
+        bcc _tsc_skip
         cmp #ROAD_CELL_LAST+1
-        bcs _trr_no_road
-        ; Score this road cell against R, C, I origins. Each origin within
-        ; TRAFFIC_RADIUS Manhattan cells contributes +1; clamp at
-        ; TRAFFIC_LEVEL_MAX so the renderer's 4-position threshold works.
-        ldx #3
--       lda MAP_PTR,x
-        sta ctr_ptr_save,x
-        dex
-        bpl -
-        lda ctr_x
-        sta pop_tmp_cx              ; cdw_distance_only reads pop_tmp_c*
-        lda ctr_y
-        sta pop_tmp_cy
-        lda #0
-        sta ctr_level
-        jsr ctr_score_residential
-        jsr ctr_score_commercial
-        jsr ctr_score_industrial
-        ldx #3
--       lda ctr_ptr_save,x
-        sta MAP_PTR,x
-        dex
-        bpl -
-        lda ctr_level
-        cmp #TRAFFIC_LEVEL_MAX+1
-        bcc _trr_write
-        lda #TRAFFIC_LEVEL_MAX
-        bra _trr_write
-_trr_no_road:
-        lda #0
-_trr_write:
-        ldz #0
-        ldx #`ATTIC_TRAFFIC_PHYS
-        stx MAP_PTR+2
+        bcs _tsc_skip
+        lda #`ATTIC_TRAFFIC_NEW_PHYS
+        sta MAP_PTR+2
+        lda [MAP_PTR],z
+        cmp #TRAFFIC_LEVEL_MAX
+        bcs +
+        inc a
         sta [MAP_PTR],z
-        ldx #`ATTIC_MAP_PHYS
-        stx MAP_PTR+2
-        .cerror (ATTIC_MAP_PHYS & $FFFF) + CELL_COLS * CELL_ROWS > $10000, "map must not cross a 64 KB bank (traffic walk)"
-        .cerror (ATTIC_MAP_PHYS & $FFFF) != (ATTIC_TRAFFIC_PHYS & $FFFF), "traffic array must mirror the map offsets"
-        inw MAP_PTR
-        inc ctr_x
-        lda ctr_x
-        cmp #CELL_COLS
-        bne _trr_cell
-        lda #0
-        sta ctr_x
-        inc ctr_y
-        dec ctr_rows
-        bne _trr_cell
++       lda #`ATTIC_MAP_PHYS
+        sta MAP_PTR+2
+_tsc_skip:
+        cpz tsc_zlast
+        beq _tsc_row_done
+        inz
+        bra _tsc_cell
+_tsc_row_done:
+        lda tsc_y
+        cmp tsc_yend
+        beq _tsc_done
+        inc tsc_y
+        bra _tsc_row
+_tsc_done:
+        ldy tsc_ysave
         rts
-
-; Each ctr_score_* routine adds +1 to ctr_level for every origin of its zone
-; type within TRAFFIC_RADIUS of (pop_tmp_cx, pop_tmp_cy). Cap is applied at
-; the call site after all three run.
-; Traffic-scoring activity gate: a zone only generates traffic if it has
-; someone there to move. Residential checks zone_pop > 0 (at least one
-; resident), commercial/industrial check their development counter > 0.
-; Without this, freshly-placed zones produced traffic before anyone moved
-; in, so the user saw cars on the roads at pop=0 in month 1.
-ctr_score_residential:
-        ldy zone_org_count
-        beq _ctrr_done
-_ctrr_loop:
-        dey
-        lda zone_pop_lo_arr,y       ; activity gate: skip if no residents yet
-        ora zone_pop_hi_arr,y
-        beq _ctrr_far
-        lda zone_org_x_arr,y
-        sta cdw_dx
-        lda zone_org_y_arr,y
-        sta cdw_dy
-        jsr cdw_distance_only
-        lda cdw_d
-        cmp #TRAFFIC_RADIUS+1
-        bcs _ctrr_far
-        inc ctr_level
-_ctrr_far:
-        cpy #0
-        bne _ctrr_loop
-_ctrr_done:
-        rts
-
-ctr_score_commercial:
-        ldy commercial_count
-        beq _ctrc_done
-_ctrc_loop:
-        dey
-        lda commercial_dev_lo_arr,y ; activity gate: skip if shop hasn't opened
-        ora commercial_dev_hi_arr,y
-        beq _ctrc_far
-        lda commercial_org_x_arr,y
-        sta cdw_dx
-        lda commercial_org_y_arr,y
-        sta cdw_dy
-        jsr cdw_distance_only
-        lda cdw_d
-        cmp #TRAFFIC_RADIUS+1
-        bcs _ctrc_far
-        inc ctr_level
-_ctrc_far:
-        cpy #0
-        bne _ctrc_loop
-_ctrc_done:
-        rts
-
-ctr_score_industrial:
-        ldy industrial_count
-        beq _ctri_done
-_ctri_loop:
-        dey
-        lda industrial_dev_lo_arr,y ; activity gate: skip if factory is empty
-        ora industrial_dev_hi_arr,y
-        beq _ctri_far
-        lda industrial_org_x_arr,y
-        sta cdw_dx
-        lda industrial_org_y_arr,y
-        sta cdw_dy
-        jsr cdw_distance_only
-        lda cdw_d
-        cmp #TRAFFIC_RADIUS+1
-        bcs _ctri_far
-        inc ctr_level
-_ctri_far:
-        cpy #0
-        bne _ctri_loop
-_ctri_done:
-        rts
+        .cerror (ATTIC_TRAFFIC_NEW_PHYS ^ ATTIC_MAP_PHYS) & $FF00FFFF != 0, "traffic scratch / map must differ only in byte 2"
+        .cerror ATTIC_TRAFFIC_NEW_PHYS != (ATTIC_TRAFFIC_NEW_MB << 20) + (ATTIC_TRAFFIC_NEW_BANK << 16) + ATTIC_TRAFFIC_NEW_ADDR, "traffic scratch address fields disagree"
+        .cerror TRAFFIC_RADIUS * 2 + 1 > 255, "traffic_scatter: a row must fit in Z"
 
 ; For the zone at (pop_tmp_cx, pop_tmp_cy), scan the cells immediately
 ; surrounding the 3x3 footprint (an outer 5x5 ring minus the zone itself).
@@ -1887,14 +1980,14 @@ zad_traffic_penalty_lo:         ; zad_zone_traffic * TRAFFIC_PENALTY_STEP,
         .byte 0                 ; precomputed once per zone for cheap per-cell
 zad_traffic_penalty_hi:         ; adds to eff_h / eff_a thresholds.
         .byte 0
-ctr_x:                          ; traffic_recompute scratch -- inner loop cursor
-        .byte 0
-ctr_y:
-        .byte 0
-ctr_rows:       .byte 0         ; rows left in the traffic band
-ctr_ptr_save:   .byte 0, 0, 0, 0
-ctr_level:                      ; running traffic level for the cell being scored
-        .byte 0
+tsc_ox:         .byte 0         ; traffic_scatter: origin
+tsc_oy:         .byte 0
+tsc_y:          .byte 0         ; row being scattered
+tsc_yend:       .byte 0
+tsc_w:          .byte 0         ; half-width of the diamond on this row
+tsc_zlast:      .byte 0         ; last Z on this row
+tsc_ysave:      .byte 0
+tsc_step:       .byte 0         ; traffic_recompute: step 0..3
 czt_dx:                         ; count_zone_traffic_at_tmp cell-offset scratch
         .byte 0
 czt_dy:
