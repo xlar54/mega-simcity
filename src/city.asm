@@ -1797,6 +1797,8 @@ current_city_filename_len:
         .byte 0
 current_city_filename:
         .fill CITY_FILENAME_MAX, 0
+city_title_buf:                     ; render.asm: the top bar's title, thin text
+        .fill CITY_FILENAME_MAX + 1, 0
 
 view_limit:
         .byte 0

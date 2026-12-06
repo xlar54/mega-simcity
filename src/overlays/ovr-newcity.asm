@@ -38,12 +38,16 @@ NC_ROW0                 = 3         ; popup-local row of EASY (then +2, +4; +6 S
 NC_BTN_COL              = 2         ; the choice buttons: popup-local logical column,
 NC_BTN_W                = 12        ; width in logical cells (2 rows tall)
 NN_W                    = 20        ; the name popup
-NN_H                    = 10
+NN_H                    = 14
 NN_L                    = (VIEW_COLS - NN_W) / 2
 NN_T                    = (VIEW_ROWS - NN_H) / 2
 NN_MSG_ROW              = 3         ; popup-local row of the question
 NN_FIELD_ROW            = 5         ; ... and of the name field
-NN_FIELD_COL            = (NN_W * 2 - (MAYOR_NAME_MAX + 2)) / 2  ; physical, popup-local
+NN_CITY_MSG_ROW         = 7         ; the city's name: question, field
+NN_CITY_ROW             = 9
+NN_MAX                  = MAYOR_NAME_MAX    ; both fields
+NN_FIELD_COL            = (NN_W * 2 - (NN_MAX + 2)) / 2  ; physical, popup-local
+        .cerror CITY_FILENAME_MAX != NN_MAX, "the city field is the save filename"
 
         .include "../shared/thin_enc.asm"
         .enc "thin"
@@ -143,7 +147,10 @@ _nbc_scen:
         jsr audio_click
         jmp overlay_close
 
-; The name popup: its own modal loop (like ovr-disk's), then the welcome text.
+; The name popup: the mayor's name and the city's, its own modal loop (like
+; ovr-disk's). Field 0 = mayor (letters, digits, space, - . '; a word's first
+; letter upper case), field 1 = city (the save filename's rules: A-Z, 0-9, -).
+; Return / Tab or a click picks the field; Return on the city field or OK ends.
 nc_ask_name:
         jsr render_frame            ; repaint the map where the choice popup was
         lda #NN_W
@@ -158,7 +165,7 @@ nc_ask_name:
         ldx #>str_title
         ldy #STR_TITLE_LEN
         jsr overlay_open
-        ldx #0                      ; the question, centred
+        ldx #0                      ; the two questions, centred
 -       stx nc_i
         lda str_ask,x
         pha
@@ -173,9 +180,34 @@ nc_ask_name:
         inx
         cpx #STR_ASK_LEN
         bne -
-        jsr nn_draw_field
-        lda #0
+        ldx #0
+-       stx nc_i
+        lda str_ask_city,x
+        pha
+        txa
+        clc
+        adc #NN_L * 2 + (NN_W * 2 - STR_ASK_CITY_LEN) / 2
+        tax
+        ldy #NN_T + NN_CITY_MSG_ROW
+        pla
+        jsr text_put
+        ldx nc_i
+        inx
+        cpx #STR_ASK_CITY_LEN
+        bne -
+        ldx mayor_name_len          ; field 0 starts with the last name
+        stx nn_len
+        dex
+        bmi +
+-       lda mayor_name,x
+        sta nn_buf,x
+        dex
+        bpl -
++       lda #0
+        sta nn_len+1                ; a new city: no name yet
+        sta nn_f
         sta MEGA_KEYQUEUE
+        jsr nn_draw_fields
 _nn_loop:
         jsr wait_frame
         jsr mouse_poll
@@ -184,32 +216,65 @@ _nn_loop:
         beq _nn_mouse
         ldx #0
         stx MEGA_KEYQUEUE
-        cmp #$0D                    ; Return: done
-        beq _nn_done
-        cmp #$14                    ; DEL
+        cmp #$09                    ; Tab: the other field
+        beq _nn_tab
+        cmp #$0D                    ; Return: the city field next, then done
+        bne +
+        lda nn_f
+        bne _nn_done
+_nn_tab:
+        lda nn_f
+        eor #1
+_nn_focus:
+        sta nn_f
+        jsr nn_draw_fields
+        bra _nn_loop
++       cmp #$14                    ; DEL
         beq _nn_bs
         cmp #$08                    ; BS
         beq _nn_bs
-        jsr nn_to_thin              ; C set: not a name character
+        jsr nn_to_thin              ; C set: not allowed in this field
         bcs _nn_mouse
-        ldx mayor_name_len
-        cpx #MAYOR_NAME_MAX
+        ldx nn_f
+        ldy nn_len,x
+        cpy #NN_MAX
         bcs _nn_mouse
-        sta mayor_name,x
-        inc mayor_name_len
-        jsr nn_draw_field
-        bra _nn_mouse
+        pha
+        tya
+        clc
+        adc nn_base,x
+        tay
+        pla
+        sta nn_buf,y                ; base + old length
+        inc nn_len,x
+        bra _nn_redraw
 _nn_bs:
-        lda mayor_name_len
+        ldx nn_f
+        lda nn_len,x
         beq _nn_mouse
-        dec mayor_name_len
-        jsr nn_draw_field
+        dec nn_len,x
+_nn_redraw:
+        jsr nn_draw_fields
 _nn_mouse:
         lda mouse_left_click
         beq _nn_loop
         lda mouse_x+1
         bne _nn_loop
-        lda mouse_x
+        lda mouse_y                 ; a field's row: focus it
+        lsr
+        lsr
+        lsr
+        sec
+        sbc #NN_T
+        cmp #NN_FIELD_ROW
+        bne +
+        lda #0
+        bra _nn_focus
++       cmp #NN_CITY_ROW
+        bne +
+        lda #1
+        bra _nn_focus
++       lda mouse_x
         cmp popup_ok_x_pixel
         bcc _nn_loop
         cmp popup_ok_x_pixel_end
@@ -222,7 +287,15 @@ _nn_mouse:
 _nn_done:
         jsr audio_click
         jsr overlay_close
-        ldx #0                      ; news_welcome_buf = "Hello, Mayor " + name + "!"
+        ldx nn_len                  ; field 0 -> mayor_name
+        stx mayor_name_len
+        dex
+        bmi +
+-       lda nn_buf,x
+        sta mayor_name,x
+        dex
+        bpl -
++       ldx #0                      ; news_welcome_buf = "Hello, Mayor " + name + "!"
 -       lda str_hello,x
         sta news_welcome_buf,x
         inx
@@ -242,18 +315,28 @@ _nn_done:
         sta news_welcome_buf+1,x
         rts
 
-; ASCII key in A -> thin byte in A, carry clear; carry set if the key is not a
-; name character. Lower case +$20 ($61 -> $81), the rest | $80 (A-Z $C1..,
-; digits / space / - . ' are their own screen codes). A word's first letter is
-; made upper case.
+; ASCII key in A -> thin byte in A, carry clear; carry set if the key is not
+; allowed in field nn_f. Lower case +$20 ($61 -> $81), the rest | $80 (A-Z
+; $C1.., digits / space / - . ' are their own screen codes).
 nn_to_thin:
-        cmp #$61
+        ldx nn_f
+        beq _ntt_mayor
+        cmp #$61                    ; the city: upper case A-Z, 0-9, -
         bcc +
         cmp #$7B
         bcs _ntt_no
-        ldx mayor_name_len
+        and #$DF
++       cmp #$2D
+        beq _ntt_yes
+        bra _ntt_az09
+_ntt_mayor:
+        cmp #$61
+        bcc _ntt_other
+        cmp #$7B
+        bcs _ntt_no
+        ldx nn_len
         beq _ntt_cap                ; first letter of the name
-        ldy mayor_name-1,x
+        ldy nn_buf-1,x
         cpy #$A0
         beq _ntt_cap                ; first letter after a space
         clc
@@ -261,16 +344,9 @@ nn_to_thin:
         rts
 _ntt_cap:
         and #$DF                    ; a-z -> A-Z
-+       cmp #$41
-        bcc +
-        cmp #$5B
-        bcs _ntt_no
         bra _ntt_yes
-+       cmp #$30
-        bcc +
-        cmp #$3A
-        bcc _ntt_yes
-+       cmp #$20
+_ntt_other:
+        cmp #$20
         beq _ntt_yes
         cmp #$2D
         beq _ntt_yes
@@ -278,6 +354,16 @@ _ntt_cap:
         beq _ntt_yes
         cmp #$27
         beq _ntt_yes
+_ntt_az09:
+        cmp #$41
+        bcc +
+        cmp #$5B
+        bcc _ntt_yes
+        bra _ntt_no
++       cmp #$30
+        bcc _ntt_no
+        cmp #$3A
+        bcc _ntt_yes
 _ntt_no:
         sec
         rts
@@ -286,38 +372,64 @@ _ntt_yes:
         clc
         rts
 
-; The field: a lead-in blank, the name, the caret (a dark underline), blanks.
-nn_draw_field:
+; Both fields: a lead-in blank, the text, the caret (a dark underline, the
+; focused field only), blanks.
+nn_draw_fields:
         lda #ST_PAPER
         sta text_style
-        ldx #$FF
+        ldx #1
+_ndf_field:
+        stx nn_df
+        lda nn_row,x
+        sta nn_dr
+        ldy #$FF
 _ndf_loop:
-        stx nc_i
-        lda #$A0                    ; blank
-        cpx #$FF
-        beq _ndf_put
-        cpx mayor_name_len
+        sty nc_i
+        cpy #$FF                    ; the lead-in
+        beq _ndf_blank
+        tya
+        cmp nn_len,x
         bcc +
-        bne _ndf_put
+        bne _ndf_blank
+        cpx nn_f
+        bne _ndf_blank
         lda #$80 | TG_RULE1         ; the caret
         bra _ndf_put
-+       lda mayor_name,x
+_ndf_blank:
+        lda #$A0
+        bra _ndf_put
++       tya
+        clc
+        adc nn_base,x
+        tay
+        lda nn_buf,y
 _ndf_put:
         pha
-        txa
+        lda nc_i
         clc
         adc #NN_L * 2 + NN_FIELD_COL + 1
         tax
-        ldy #NN_T + NN_FIELD_ROW
+        ldy nn_dr
         pla
         jsr text_put
-        ldx nc_i
-        inx
-        cpx #MAYOR_NAME_MAX + 1
+        ldx nn_df
+        ldy nc_i
+        iny
+        cpy #NN_MAX + 1
         bne _ndf_loop
+        dex
+        bpl _ndf_field
         lda #ST_PANEL
         sta text_style
         rts
+
+nn_f:           .byte 0             ; the focused field
+nn_len:         .byte 0, 0
+nn_base:        .byte 0, NN_MAX
+nn_row:         .byte NN_T + NN_FIELD_ROW, NN_T + NN_CITY_ROW
+nn_buf:         .fill NN_MAX * 2
+nn_df:          .byte 0
+nn_dr:          .byte 0
 
 ; Throw the city away and generate a new one (same order as boot + a load).
 newcity_build:
@@ -334,6 +446,16 @@ newcity_build:
         jsr landvalue_init
         jsr demand_init
         jsr news_init
+        ldx nn_len+1                ; the city's name: the save filename (ASCII)
+        stx current_city_filename_len   ; (city_init emptied it), shown in the
+        dex                         ; top bar
+        bmi +
+-       lda nn_buf + NN_MAX,x
+        and #$7F
+        sta current_city_filename,x
+        dex
+        bpl -
++       jsr render_mark_ui_dirty
         ldx game_difficulty
         lda nc_funds_lo,x
         sta funds
@@ -380,6 +502,8 @@ str_ask:        .text "Welcome Mayor, what is your name?"
 STR_ASK_LEN = * - str_ask
 str_hello:      .text "Hello, Mayor "
 STR_HELLO_LEN = * - str_hello
+str_ask_city:   .text "What will you call your city?"
+STR_ASK_CITY_LEN = * - str_ask_city
         .cerror STR_ASK_LEN > NN_W * 2 - 2, "name question too wide"
         .cerror len("Easy       $40,000") > NC_BTN_W * 2 - 2, "new-city label too wide"
         .cerror NC_BTN_COL + NC_BTN_W > NC_W - 1, "new-city buttons do not fit"

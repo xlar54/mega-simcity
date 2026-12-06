@@ -91,11 +91,27 @@ render_ui:
         ldy #2
         jsr render_fill_rect
 
-        ; Title at the top-left of the menu bar, in thin text.
+        ; Title at the top-left of the menu bar, in thin text: the city's name
+        ; (its save filename, ASCII upper case -> thin = | $80) or the game's.
         lda #<str_game_title
         sta text_src
         lda #>str_game_title
         sta text_src+1
+        ldx current_city_filename_len
+        beq ++
+        lda #0
+        sta city_title_buf,x
+-       dex
+        bmi +
+        lda current_city_filename,x
+        ora #$80
+        sta city_title_buf,x
+        bra -
++       lda #<city_title_buf
+        sta text_src
+        lda #>city_title_buf
+        sta text_src+1
++
         lda #ST_PANEL_NAVY
         sta text_style
         ldx #2
