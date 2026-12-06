@@ -145,7 +145,7 @@ sprites_refresh:
         cmp #TILE_STADIUM
         beq _sr_park                ; stadium: 4x4 like the park
         cmp #TILE_SEAPORT
-        beq _sr_park                ; seaport: 4x4 like the park
+        beq _sr_seaport             ; seaport: 8x8, 64x64 px
         cmp #TILE_AIRPORT
         bne +
         jmp sr_airport              ; airport: 8x8 cursor (lowram.asm)
@@ -162,6 +162,23 @@ _sr_coalpp:
         jsr sprite3_use_coalpp_shape
         jsr mouse_position_road_cursor
         bra _sr_color_sprite3
+
+; The seaport: the airport's 64x64 outline sprite, not expanded (8x8 cells).
+_sr_seaport:
+        jsr mouse_hide_block_sprite
+        lda #<(AIRPORT_CURSOR_ADDR / 64)
+        sta mouse_sprite_ptrs+6
+        lda #>(AIRPORT_CURSOR_ADDR / 64)
+        sta mouse_sprite_ptrs+7
+        lda #%00001000
+        trb SPRITE_Y_EXPAND
+        trb SPRITE_X_EXPAND
+        tsb $D055
+        tsb $D057
+        lda #64
+        sta $D056
+        jsr mouse_position_road_cursor
+        jmp sr_color_sprite3_h
 
 _sr_park:
         jsr mouse_hide_block_sprite

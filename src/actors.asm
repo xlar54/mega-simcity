@@ -230,9 +230,7 @@ _as_try:
         sta city_ptr_y
         cmp #CELL_ROWS
         bcs _as_next
-        phy
-        jsr act_is_water
-        ply
+        jsr act_is_water            ; keeps Y (a ply here replaced its Z with Y's)
         beq _as_spawn
 _as_next:
         dey
@@ -550,8 +548,8 @@ truck_ly:       .byte 0
 act_bit:        .byte $40, $80
 act_kind_shape: .byte ACT_SHAPE_TRUCK, ACT_SHAPE_PLANE_R, ACT_SHAPE_SHIP
 act_kind_color: .byte 13, 15, 15            ; red, white, white
-act_spot_dx:    .char -1, 4, 1, 1           ; open water beside a 4x4 seaport:
-act_spot_dy:    .char 1, 1, -1, 4           ; W, E, N, S of its origin
+act_spot_dx:    .char -1, 8, 3, 3           ; open water beside an 8x8 seaport:
+act_spot_dy:    .char 3, 3, -1, 8           ; W, E, N, S of its origin
 act_dir_dx:     .char -1, 1, 0, 0           ; ...and the way the ship heads out
 act_dir_dy:     .char 0, 0, -1, 1
 

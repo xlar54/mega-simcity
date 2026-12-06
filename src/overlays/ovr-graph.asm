@@ -20,7 +20,7 @@
         * = OVR_WINDOW_ADDR
 
 GR_W                    = 34
-GR_H                    = 19
+GR_H                    = 18
 GR_L                    = 5         ; inside the map view (as ovr-eval)
 GR_T                    = 3
 GR_COL                  = 3         ; popup-local position of the plot

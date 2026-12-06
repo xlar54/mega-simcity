@@ -370,7 +370,7 @@ TILE_SPEED              = 16    ; tool id for the speed-picker top-strip button 
 TILE_BUDGET             = 17    ; menu action: open the annual-budget popup for tax-rate adjustment
 TILE_DISASTER           = 18    ; menu action: open the disaster picker popup
 TILE_STADIUM            = 19    ; tool id for the stadium (4x4 cells, see STADIUM_CELL_*)
-TILE_SEAPORT            = 20    ; tool id for the seaport (4x4 cells, must touch water)
+TILE_SEAPORT            = 20    ; tool id for the seaport (8x8 cells, must touch water)
 TILE_AIRPORT            = 21    ; tool id for the airport (16x16 cells, see AIRPORT_CELL_*)
 TILE_EVAL               = 22    ; menu action: open the city evaluation window
 
@@ -675,7 +675,7 @@ FIRESTATION_CELL_FIRST  = COM_HEAVY_CELL_LAST + 1                              ;
 FIRESTATION_CELL_BODY   = FIRESTATION_CELL_FIRST + 1                           ; 235
 FIRESTATION_CELL_LAST   = FIRESTATION_CELL_BODY                                ; 235 (236..242 free)
 
-; --- Stadium / seaport (4x4 cells each) ---
+; --- Stadium (4x4 cells) / seaport (8x8 cells) ---
 ; Values 27..70 stopped being literal chars when the old bit-7 encoding went
 ; away (27 itself stays retired, see POWERLINE above). The two 4x4 buildings
 ; take 28..31 (origin + body each), one contiguous SPECIAL_CELL_* range; 32..59
@@ -687,9 +687,11 @@ STADIUM_CELL_COUNT      = STADIUM_COLS * STADIUM_ROWS                ; 16 cells 
 STADIUM_CELL_FIRST      = 28                                         ; origin
 STADIUM_CELL_BODY       = STADIUM_CELL_FIRST + 1                     ; 29
 STADIUM_CELL_LAST       = STADIUM_CELL_BODY                          ; 29
-SEAPORT_COLS            = 4
-SEAPORT_ROWS            = 4
-SEAPORT_CELL_COUNT      = SEAPORT_COLS * SEAPORT_ROWS                ; 16 cells / chars
+SEAPORT_COLS            = 8         ; a container port: rail, warehouses, yard,
+SEAPORT_ROWS            = 8         ; quay + cranes, basin with ship, pier, tug
+SEAPORT_CELL_COUNT      = SEAPORT_COLS * SEAPORT_ROWS                ; 64 cells; the art is
+                                    ; SEAPORT_ART_CHARS unique chars (render.asm
+                                    ; seaport_layout maps position -> char)
 SEAPORT_CELL_FIRST      = STADIUM_CELL_LAST + 1                      ; 30 origin
 SEAPORT_CELL_BODY       = SEAPORT_CELL_FIRST + 1                     ; 31
 SEAPORT_CELL_LAST       = SEAPORT_CELL_BODY                          ; 31 (32..59 free)

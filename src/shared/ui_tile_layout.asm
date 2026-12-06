@@ -247,11 +247,12 @@ DEMAND_METER_CHAR_COUNT = 4 * 6
 ; straight into char RAM here; footprint order per building.
 BLDG_CHAR_BASE          = DEMAND_METER_CHAR_BASE + DEMAND_METER_CHAR_COUNT
 STADIUM_CHAR_BASE       = BLDG_CHAR_BASE
+        .include "seaport_art.asm"
 SEAPORT_CHAR_BASE       = STADIUM_CHAR_BASE + STADIUM_CELL_COUNT
-DISASTER_ART_BASE       = SEAPORT_CHAR_BASE + SEAPORT_CELL_COUNT  ; fire A, fire B, flood, tornado, monster, radiation
+DISASTER_ART_BASE       = SEAPORT_CHAR_BASE + SEAPORT_ART_CHARS   ; fire A, fire B, flood, tornado, monster, radiation
 DISASTER_ART_COUNT      = 6
 EVAL_ICON_CHAR_BASE     = DISASTER_ART_BASE + DISASTER_ART_COUNT  ; top-strip evaluation button (2x2)
-BLDG_CHAR_COUNT         = STADIUM_CELL_COUNT + SEAPORT_CELL_COUNT + DISASTER_ART_COUNT + 4
+BLDG_CHAR_COUNT         = STADIUM_CELL_COUNT + SEAPORT_ART_CHARS + DISASTER_ART_COUNT + 4
 ; 16x16 airport (stage 6): its own disk asset "airport" (tools/art/gen_airport.py),
 ; KERNAL-loaded raw into bank 5 after the boot staging is done with it. Char ids
 ; above 1023 address bank 5 (char RAM is CHAR_DATA + id*64). The map holds only
@@ -326,9 +327,10 @@ SLIDER_GLYPH_COUNT      = 2
 ; plus one colour swatch per series, all rebuilt each time the window opens.
 GRAPH_CHAR_BASE         = SLIDER_GLYPH_BASE + SLIDER_GLYPH_COUNT
 GRAPH_COLS              = 28
-GRAPH_ROWS              = 11
+GRAPH_ROWS              = 10          ; (11 until the 8x8 seaport needed 25 more chars)
 GRAPH_SWATCH_BASE       = GRAPH_CHAR_BASE + GRAPH_COLS * GRAPH_ROWS
         .cerror GRAPH_SWATCH_BASE + 6 > 1024, "graph chars exceed resident char-bank window"
+        .cerror DBL_CHAR_ADDR + (GRAPH_SWATCH_BASE + 6) * 128 > ACTOR_SPR_ADDR, "doubled chars run into the actor sprites"
 
 INSPECT_ICON_COL        = 0
 INSPECT_ICON_ROW        = 1

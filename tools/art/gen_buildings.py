@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Generate src/assets/buildings.asm: FCM char bitmaps for the stadium and seaport
+(the seaport's unique chars only, plus src/assets/seaport_layout.asm and
+src/shared/seaport_art.asm)
 map buildings, disaster cells and the evaluation icon (the airport has its own
 generator, gen_airport.py) (the toolbar icons for them already exist in
 ui_tiles.asm and are NOT touched here).
@@ -47,35 +49,133 @@ def stadium():
 
 
 def seaport():
-    """4x4 cells (32x32): warehouses, container stacks, a gantry crane and the quay."""
-    im = Image.new('L', (32, 32), LTGRAY)
+    """8x8 cells (64x64): a container port, light from the top left (drop
+    shadows to the bottom right). Top to bottom: a railway with a locomotive
+    and container wagons; two warehouses and a container stack; the container
+    yard; the quay with two ship-to-shore cranes; the harbour basin with a
+    moored container ship, a pier and a tug. Drawn on the 8 px grid so repeated
+    parts are identical chars: main() keeps only the unique ones and writes the
+    layout table (cell -> char)."""
+    W = 64
+    im = Image.new('L', (W, W), LTGRAY)
     d = ImageDraw.Draw(im)
-    d.rectangle([0, 0, 31, 31], outline=MIDGRAY)
-    # Two warehouses along the top (orange roofs with a shaded ridge).
-    for x0 in (1, 17):
-        d.rectangle([x0, 1, x0 + 13, 10], fill=ORANGE)
-        d.rectangle([x0, 6, x0 + 13, 10], fill=BROWN)
-        d.line([x0, 5, x0 + 13, 5], fill=LTORANGE)
-        d.rectangle([x0 + 5, 8, x0 + 8, 10], fill=DKGRAY)  # loading door
-    # Container stacks.
-    cols = (RED, BLUE, YELLOW, RESGREEN, ORANGE, CYAN)
-    for i in range(6):
-        x = 2 + i * 5
-        d.rectangle([x, 13, x + 3, 15], fill=cols[i % 6])
-        d.rectangle([x, 17, x + 3, 19], fill=cols[(i + 3) % 6])
-        d.line([x, 16, x + 3, 16], fill=DKGRAY)
-    # Gantry crane straddling the quay.
-    d.rectangle([5, 21, 26, 22], fill=YELLOW)
-    d.line([6, 21, 6, 27], fill=DKYELLOW)
-    d.line([25, 21, 25, 27], fill=DKYELLOW)
-    d.rectangle([14, 23, 17, 24], fill=DKGRAY)            # trolley + spreader
-    # Quay edge: timber deck and bollards.
-    d.rectangle([0, 28, 31, 31], fill=WOOD)
-    d.line([0, 28, 31, 28], fill=TAN)
-    d.line([0, 31, 31, 31], fill=BROWN)
-    for x in range(3, 32, 7):
-        d.rectangle([x, 29, x + 1, 30], fill=BLACK)
-    return im, 4, 4
+    box = lambda x0, y0, x1, y1, c: d.rectangle([x0, y0, x1, y1], fill=c)
+    CONT = ((RED, DKRED, CORAL), (BLUE, WATER_DK, LTBLUE), (RESGREEN, DKGREEN, LTGREEN),
+            (ORANGE, BROWN, LTORANGE), (YELLOW, DKYELLOW, LTYELLOW), (WHITE, MIDGRAY, WHITE))
+
+    def container(x, y, w, k):
+        """A container seen from above: top face, lit top edge, shaded side,
+        corrugation ribs, a shadow to the right / below."""
+        c, sh, hi = CONT[k % len(CONT)]
+        box(x + 1, y + 1, x + w, y + 3, DKGRAY)            # shadow
+        box(x, y, x + w - 1, y + 2, c)
+        d.line([x, y, x + w - 1, y], fill=hi)
+        d.line([x, y + 2, x + w - 1, y + 2], fill=sh)
+        for rx in range(x + 2, x + w - 1, 2):
+            d.point((rx, y + 1), fill=sh)
+
+    # --- row 0: railway (gravel bed, sleepers, two rails) -----------------------------
+    box(0, 0, W - 1, 7, MIDGRAY)
+    for x in range(0, W, 4):
+        d.line([x + 1, 1, x + 1, 6], fill=BROWN)
+    d.line([0, 2, W - 1, 2], fill=WHITE)
+    d.line([0, 5, W - 1, 5], fill=WHITE)
+    # locomotive (cells 2-3): yellow / red body, cab, roof vents, shadow
+    box(18, 1, 31, 7, DKGRAY)
+    box(17, 0, 30, 6, YELLOW)
+    d.line([17, 0, 30, 0], fill=LTYELLOW)
+    d.line([17, 6, 30, 6], fill=DKYELLOW)
+    box(26, 1, 29, 5, RED)                                  # cab
+    d.line([26, 1, 29, 1], fill=CORAL)
+    box(19, 2, 24, 4, DKYELLOW)                             # engine hood vents
+    for x in (20, 22, 24):
+        d.point((x, 3), fill=BLACK)
+    # flat wagons with containers (cells 4-5, 6-7: identical)
+    for x0 in (32, 48):
+        box(x0 + 1, 1, x0 + 15, 7, DKGRAY)
+        box(x0, 1, x0 + 14, 6, BROWN)
+        container(x0 + 1, 1, 6, 1)
+        container(x0 + 8, 1, 6, 0)
+        container(x0 + 1, 4, 6, 4) if False else None
+    # --- rows 1-2: two warehouses (cells 0-2, 3-5) + a container stack (6-7) ------------
+    box(0, 8, W - 1, 23, ASPHALT)
+    for x0 in (0, 24):
+        box(x0 + 3, 11, x0 + 23, 23, BLACK)                 # shadow
+        box(x0 + 1, 9, x0 + 21, 15, LTORANGE)               # roof, lit slope
+        box(x0 + 1, 16, x0 + 21, 19, ORANGE)                # roof, shaded slope
+        d.line([x0 + 1, 15, x0 + 21, 15], fill=CREAM)       # ridge
+        for rx in range(x0 + 3, x0 + 21, 3):                # roof seams
+            d.line([rx, 10, rx, 18], fill=TAN)
+        box(x0 + 1, 20, x0 + 21, 22, BROWN)                 # front wall
+        for dx in (4, 10, 16):                              # loading doors
+            box(x0 + dx, 20, x0 + dx + 2, 22, DKGRAY)
+        d.line([x0 + 1, 9, x0 + 1, 22], fill=CREAM)         # lit west edge
+    for y0 in (8, 16):
+        for x0 in (48, 56):
+            container(x0, y0 + 1, 7, (x0 // 8 + y0 // 8) % 6)
+            container(x0, y0 + 4, 7, (x0 // 8 + y0 // 8 + 3) % 6)
+    # --- rows 3-4: container yard (4 tile variants) -----------------------------------
+    box(0, 24, W - 1, 39, LTGRAY)
+    for cy in (3, 4):
+        for cx in range(8):
+            v = (cx + cy * 2) % 4
+            x0, y0 = cx * 8, cy * 8
+            container(x0, y0 + 1, 7, v)
+            container(x0, y0 + 4, 7, v + 2)
+    d.line([0, 39, W - 1, 39], fill=MIDGRAY)
+    # --- row 5: the quay: concrete, yellow edge, bollards ------------------------------
+    box(0, 40, W - 1, 47, LTGRAY)
+    d.line([0, 46, W - 1, 46], fill=YELLOW)
+    d.line([0, 47, W - 1, 47], fill=DKGRAY)
+    for x in range(3, W, 8):
+        d.point((x, 45), fill=BLACK)
+    # --- rows 6-7: the basin --------------------------------------------------------
+    box(0, 48, W - 1, W - 1, WATER)
+    for y in range(48, W, 4):
+        for x in range(0, W, 8):
+            d.line([x + (y & 4), y + 1, x + (y & 4) + 2, y + 1], fill=WATER_LT)
+    # container ship along the quay (cells 0-4): hull, deck, stacks, bridge
+    sx0, sx1, sy0, sy1 = 1, 38, 49, 61
+    box(sx0 + 2, sy0 + 2, sx1 + 2, sy1 + 2, WATER_DK)       # shadow on the water
+    d.polygon([(sx0, sy0 + 2), (sx0 + 3, sy0), (sx1 - 5, sy0), (sx1, (sy0 + sy1) // 2),
+               (sx1 - 5, sy1), (sx0 + 3, sy1), (sx0, sy1 - 2)], fill=DKRED)
+    d.line([sx0 + 3, sy0, sx1 - 5, sy0], fill=RED)          # lit gunwale
+    box(sx0 + 2, sy0 + 2, sx1 - 6, sy1 - 2, DKGRAY)         # deck
+    for i, x in enumerate(range(sx0 + 9, sx1 - 8, 5)):      # container bays
+        container(x, sy0 + 2, 4, i)
+        container(x, sy0 + 6, 4, i + 3)
+    box(sx0 + 2, sy0 + 3, sx0 + 6, sy1 - 3, WHITE)          # bridge (stern)
+    d.line([sx0 + 2, sy0 + 3, sx0 + 2, sy1 - 3], fill=CREAM)
+    d.line([sx0 + 6, sy0 + 3, sx0 + 6, sy1 - 3], fill=MIDGRAY)
+    box(sx0 + 3, sy0 + 5, sx0 + 5, sy0 + 7, LTBLUE)         # bridge windows
+    box(sx0 + 3, sy1 - 6, sx0 + 4, sy1 - 5, BLACK)          # funnel
+    # ship-to-shore cranes (cells 1 and 3 of the quay): legs on the quay, the
+    # boom out over the ship, a trolley hanging over a bay
+    for cx in (12, 28):
+        box(cx + 1, 41, cx + 6, 47, DKGRAY)                 # shadow
+        box(cx, 40, cx + 5, 45, ORANGE)                     # gantry frame
+        box(cx + 1, 41, cx + 4, 44, LTGRAY)
+        d.line([cx, 40, cx + 5, 40], fill=LTORANGE)
+        box(cx + 2, 46, cx + 3, 60, ORANGE)                 # boom over the ship
+        d.line([cx + 2, 46, cx + 2, 60], fill=LTORANGE)
+        d.line([cx + 4, 47, cx + 4, 61], fill=BLACK)        # its shadow
+        box(cx + 1, 52, cx + 4, 54, DKGRAY)                 # trolley
+    # pier (cell 6, both rows) with a tug alongside (cell 7)
+    box(50, 48, 54, W - 1, BLACK)                           # shadow
+    box(49, 48, 53, W - 2, WOOD)
+    d.line([49, 48, 49, W - 2], fill=TAN)
+    for y in range(49, W - 1, 3):
+        d.line([49, y, 53, y], fill=BROWN)
+    for y in (52, 60):
+        d.point((53, y), fill=BLACK)                        # bollards
+    tx, ty = 57, 52                                         # the tug
+    box(tx, ty + 1, tx + 6, ty + 10, WATER_DK)
+    d.polygon([(tx - 1, ty + 2), (tx + 2, ty - 1), (tx + 5, ty + 2), (tx + 5, ty + 9),
+               (tx - 1, ty + 9)], fill=RED)
+    box(tx, ty + 3, tx + 3, ty + 6, WHITE)                  # wheelhouse
+    d.point((tx + 1, ty + 4), fill=LTBLUE)
+    d.point((tx + 2, ty + 8), fill=BLACK)                   # funnel
+    return im, 8, 8
 
 
 # The airport (16x16 cells since stage 6) has its own generator and disk asset:
@@ -181,6 +281,29 @@ def main():
         if isinstance(r, list):
             ch, cols, rows = r, len(r), 1
             lines.append(f'; {name}: {len(ch)} unique tiles (layout table in structures.asm)')
+        elif name == 'seaport':
+            # Only the unique chars; the layout table (cell -> char) goes to
+            # src/assets/seaport_layout.asm (resident, render.asm) and the
+            # count to src/shared/seaport_art.asm (ui_tile_layout.asm).
+            im, cols, rows = r
+            cells = chars_of(im, cols, rows)
+            ch, layout = [], []
+            for c in cells:
+                if c not in ch:
+                    ch.append(c)
+                layout.append(ch.index(c))
+            lines.append(f'; {name}: {cols}x{rows} cells, {len(ch)} unique chars (seaport_layout.asm)')
+            NL = chr(10)
+            open(os.path.join(ROOT, 'src/shared/seaport_art.asm'), 'w', newline=NL).write(
+                '; GENERATED by tools/art/gen_buildings.py -- seaport art constants.' + NL +
+                f'SEAPORT_ART_CHARS       = {len(ch)}      ; unique 8x8 chars in bldgart' + NL)
+            tab = ['; GENERATED by tools/art/gen_buildings.py -- the seaport layout:',
+                   '; footprint position (dy*8 + dx, the building side plane) -> art char',
+                   '; (SEAPORT_CHAR_BASE + this). Resident: render.asm cell_to_char.',
+                   'seaport_layout:']
+            for y in range(rows):
+                tab.append('        .byte ' + ','.join(f'{v:2d}' for v in layout[y * cols:(y + 1) * cols]))
+            open(os.path.join(ROOT, 'src/assets/seaport_layout.asm'), 'w', newline=NL).write(NL.join(tab) + NL)
         else:
             im, cols, rows = r
             ch = chars_of(im, cols, rows)
@@ -196,7 +319,7 @@ def main():
     open(os.path.join(ROOT, 'src/assets/buildings.asm'), 'w', newline='\n').write('\n'.join(lines) + '\n')
     if '--preview' in sys.argv:
         pal = load_palette()
-        out = Image.new('RGB', (32 * 2 + 48 + 16 + 32, 32), (40, 40, 40))
+        out = Image.new('RGB', (32 + 64 + 48 + 16 + 32, 64), (40, 40, 40))
         x = 0
         for name, fn in BUILDINGS:
             im, cols, rows = fn()

@@ -592,7 +592,13 @@ _ctc_struct_next:
 _ctc_struct_hit:
         jsr bldg_plane_ptr          ; keeps Y and Z
         lda [PTR],z
-        clc
+        cpy #STRUCT_ROW_SEAPORT     ; the seaport: position -> its art char
+        bne +
+        phx
+        tax
+        lda seaport_layout,x
+        plx
++       clc
         adc struct_char_base_lo,y   ; A = char low (with carry to hi below)
         pha                          ; save char low across the high-byte compute
         lda struct_char_base_hi,y
@@ -639,6 +645,9 @@ bldg_plane_ptr:
         lda #(ATTIC_BLDG_PHYS >> 24)
         sta PTR+3
         rts
+
+        .include "assets/seaport_layout.asm"
+        .cerror * - seaport_layout != SEAPORT_COLS * SEAPORT_ROWS, "seaport layout size"
 
 ; FIRE_CELL_A, FIRE_CELL_B, FIRE_CELL_NEW, FLOOD_CELL, TORNADO_CELL -> char low byte.
 ctc_disaster_tab:
@@ -879,8 +888,8 @@ _rrct_skip:
 ; changes: the map, the power array, saves and the minimap never see the bolt.
 ; A full redraw (scroll, popup close) just wipes the bolts until the next bolt
 ; phase; while a popup is open nothing is drawn (its close repaints the map).
-; Middle cell: (1,1) from the origin for 3x3 zones / stations and the 4x4
-; stadium / seaport, (7,7) for the 16x16 airport.
+; Middle cell: (1,1) from the origin for 3x3 zones / stations, the 4x4
+; stadium and the 8x8 seaport (its warehouse roof), (7,7) for the 16x16 airport.
 ;---------------------------------------------------------------------------------------
 BLINK_FRAMES            = 30        ; frames per phase (~0.5 s)
 BLINK_MARGIN            = 7         ; scan this many cells left of / above the view: an
