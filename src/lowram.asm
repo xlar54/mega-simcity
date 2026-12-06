@@ -191,11 +191,13 @@ _sth_diskload:                      ; scenario picker / Load City -> load a file
 _sth_dis:
         lda load_fixup              ; a city was just loaded / created
         beq +
+        jsr mouse_busy_on           ; the hourglass for the rebuild
         ldx #OVL_SIM2
         lda #SIM2_FN_FIXUP
         jsr ovl_call
         ldy #ZN_AFTER_LOAD          ; traffic for the new registries (it feeds the
-        jmp zones_call              ; pollution layer), then the layers again
+        jsr zones_call              ; pollution layer), then the layers again
+        jmp mouse_busy_off
 +       lda clock_frames
         and #SIM_TICK_MASK
         bne +
@@ -457,7 +459,7 @@ kio_enter:
         lda #$00
         sta CIA1_DDRB
         cli                             ; KERNAL IRQ live, as during the boot LOADs
-        rts
+        jmp mouse_busy_on               ; the hourglass while the drive works
 
 kio_leave:
         sei                             ; sei / sta / php leave C, Z, N alone
@@ -473,6 +475,7 @@ kio_leave:
         sta CIA1_DDRA
         lda kio_game_ddrb
         sta CIA1_DDRB
+        jsr mouse_busy_off              ; the arrow again
         lda kio_p
         pha
         lda kio_a

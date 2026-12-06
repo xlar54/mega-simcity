@@ -9,6 +9,11 @@
 ; difficulty. A fourth row, SCENARIO..., opens the scenario picker
 ; (ovr-scenario) instead. OK closes the window without changing anything.
 ;
+; After a difficulty is picked a second popup asks the mayor's name (a text
+; field: letters, digits, space, - . '; Enter or OK accepts). The name goes to
+; mayor_name (news.asm) and the welcome message becomes "Hello, Mayor <name>!".
+; The hourglass pointer shows while the terrain is generated.
+;
 ; Difficulty (game_difficulty, saved in the save header):
 ;   EASY    $40000, demand reacts as if taxes were 2 points lower, fewer
 ;           random disasters
@@ -32,6 +37,13 @@ NC_T                    = (VIEW_ROWS - NC_H) / 2
 NC_ROW0                 = 3         ; popup-local row of EASY (then +2, +4; +6 SCENARIO)
 NC_BTN_COL              = 2         ; the choice buttons: popup-local logical column,
 NC_BTN_W                = 12        ; width in logical cells (2 rows tall)
+NN_W                    = 20        ; the name popup
+NN_H                    = 10
+NN_L                    = (VIEW_COLS - NN_W) / 2
+NN_T                    = (VIEW_ROWS - NN_H) / 2
+NN_MSG_ROW              = 3         ; popup-local row of the question
+NN_FIELD_ROW            = 5         ; ... and of the name field
+NN_FIELD_COL            = (NN_W * 2 - (MAYOR_NAME_MAX + 2)) / 2  ; physical, popup-local
 
         .include "../shared/thin_enc.asm"
         .enc "thin"
@@ -121,6 +133,7 @@ nc_body_click:
         sta game_difficulty
         jsr audio_click
         jsr overlay_close
+        jsr nc_ask_name
         jmp newcity_build
 _nbc_done:
         rts
@@ -130,8 +143,185 @@ _nbc_scen:
         jsr audio_click
         jmp overlay_close
 
+; The name popup: its own modal loop (like ovr-disk's), then the welcome text.
+nc_ask_name:
+        jsr render_frame            ; repaint the map where the choice popup was
+        lda #NN_W
+        sta popup_w
+        lda #NN_H
+        sta popup_h
+        lda #NN_L
+        sta popup_l
+        lda #NN_T
+        sta popup_t
+        lda #<str_title
+        ldx #>str_title
+        ldy #STR_TITLE_LEN
+        jsr overlay_open
+        ldx #0                      ; the question, centred
+-       stx nc_i
+        lda str_ask,x
+        pha
+        txa
+        clc
+        adc #NN_L * 2 + (NN_W * 2 - STR_ASK_LEN) / 2
+        tax
+        ldy #NN_T + NN_MSG_ROW
+        pla
+        jsr text_put
+        ldx nc_i
+        inx
+        cpx #STR_ASK_LEN
+        bne -
+        jsr nn_draw_field
+        lda #0
+        sta MEGA_KEYQUEUE
+_nn_loop:
+        jsr wait_frame
+        jsr mouse_poll
+        jsr mouse_position_pointer_sprite
+        lda MEGA_KEYQUEUE
+        beq _nn_mouse
+        ldx #0
+        stx MEGA_KEYQUEUE
+        cmp #$0D                    ; Return: done
+        beq _nn_done
+        cmp #$14                    ; DEL
+        beq _nn_bs
+        cmp #$08                    ; BS
+        beq _nn_bs
+        jsr nn_to_thin              ; C set: not a name character
+        bcs _nn_mouse
+        ldx mayor_name_len
+        cpx #MAYOR_NAME_MAX
+        bcs _nn_mouse
+        sta mayor_name,x
+        inc mayor_name_len
+        jsr nn_draw_field
+        bra _nn_mouse
+_nn_bs:
+        lda mayor_name_len
+        beq _nn_mouse
+        dec mayor_name_len
+        jsr nn_draw_field
+_nn_mouse:
+        lda mouse_left_click
+        beq _nn_loop
+        lda mouse_x+1
+        bne _nn_loop
+        lda mouse_x
+        cmp popup_ok_x_pixel
+        bcc _nn_loop
+        cmp popup_ok_x_pixel_end
+        bcs _nn_loop
+        lda mouse_y
+        cmp popup_ok_y_pixel
+        bcc _nn_loop
+        cmp popup_ok_y_pixel_end
+        bcs _nn_loop
+_nn_done:
+        jsr audio_click
+        jsr overlay_close
+        ldx #0                      ; news_welcome_buf = "Hello, Mayor " + name + "!"
+-       lda str_hello,x
+        sta news_welcome_buf,x
+        inx
+        cpx #STR_HELLO_LEN
+        bne -
+        ldy #0
+-       cpy mayor_name_len
+        beq +
+        lda mayor_name,y
+        sta news_welcome_buf,x
+        inx
+        iny
+        bra -
++       lda #"!"
+        sta news_welcome_buf,x
+        lda #0
+        sta news_welcome_buf+1,x
+        rts
+
+; ASCII key in A -> thin byte in A, carry clear; carry set if the key is not a
+; name character. Lower case +$20 ($61 -> $81), the rest | $80 (A-Z $C1..,
+; digits / space / - . ' are their own screen codes). A word's first letter is
+; made upper case.
+nn_to_thin:
+        cmp #$61
+        bcc +
+        cmp #$7B
+        bcs _ntt_no
+        ldx mayor_name_len
+        beq _ntt_cap                ; first letter of the name
+        ldy mayor_name-1,x
+        cpy #$A0
+        beq _ntt_cap                ; first letter after a space
+        clc
+        adc #$20
+        rts
+_ntt_cap:
+        and #$DF                    ; a-z -> A-Z
++       cmp #$41
+        bcc +
+        cmp #$5B
+        bcs _ntt_no
+        bra _ntt_yes
++       cmp #$30
+        bcc +
+        cmp #$3A
+        bcc _ntt_yes
++       cmp #$20
+        beq _ntt_yes
+        cmp #$2D
+        beq _ntt_yes
+        cmp #$2E
+        beq _ntt_yes
+        cmp #$27
+        beq _ntt_yes
+_ntt_no:
+        sec
+        rts
+_ntt_yes:
+        ora #$80
+        clc
+        rts
+
+; The field: a lead-in blank, the name, the caret (a dark underline), blanks.
+nn_draw_field:
+        lda #ST_PAPER
+        sta text_style
+        ldx #$FF
+_ndf_loop:
+        stx nc_i
+        lda #$A0                    ; blank
+        cpx #$FF
+        beq _ndf_put
+        cpx mayor_name_len
+        bcc +
+        bne _ndf_put
+        lda #$80 | TG_RULE1         ; the caret
+        bra _ndf_put
++       lda mayor_name,x
+_ndf_put:
+        pha
+        txa
+        clc
+        adc #NN_L * 2 + NN_FIELD_COL + 1
+        tax
+        ldy #NN_T + NN_FIELD_ROW
+        pla
+        jsr text_put
+        ldx nc_i
+        inx
+        cpx #MAYOR_NAME_MAX + 1
+        bne _ndf_loop
+        lda #ST_PANEL
+        sta text_style
+        rts
+
 ; Throw the city away and generate a new one (same order as boot + a load).
 newcity_build:
+        jsr mouse_busy_on           ; the hourglass while the terrain is made
         lda #0
         sta plant_origin_count
         sta disaster_active
@@ -172,7 +362,8 @@ newcity_build:
         lda #$FF                    ; no score history for a new city
         sta eval_score_last
         sta eval_score_last+1
-        jmp render_mark_view_dirty
+        jsr render_mark_view_dirty
+        jmp mouse_busy_off
 
 nc_funds_lo:    .byte <40000, <20000, <10000
 nc_funds_hi:    .byte >40000, >20000, >10000
@@ -185,6 +376,11 @@ str_medium:     .text "Medium     $20,000"
 str_hard:       .text "Hard       $10,000"
 str_scen:       .text "Scenarios..."
 str_end:
+str_ask:        .text "Welcome Mayor, what is your name?"
+STR_ASK_LEN = * - str_ask
+str_hello:      .text "Hello, Mayor "
+STR_HELLO_LEN = * - str_hello
+        .cerror STR_ASK_LEN > NN_W * 2 - 2, "name question too wide"
         .cerror len("Easy       $40,000") > NC_BTN_W * 2 - 2, "new-city label too wide"
         .cerror NC_BTN_COL + NC_BTN_W > NC_W - 1, "new-city buttons do not fit"
 nc_text_lo:     .byte <str_easy, <str_medium, <str_hard, <str_scen

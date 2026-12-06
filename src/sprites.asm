@@ -60,7 +60,7 @@ sprites_init:
         lda #$80
         sta VIC4_SPRPTRBNK
 
-        lda #$0F
+        lda #PTR_CLEAR              ; 16-colour pointer: its see-through nibble
         sta SPRITE0_COLOR
         lda #$0A
         sta SPRITE1_COLOR
@@ -81,6 +81,9 @@ sprites_init:
         lda SPRITE_PRIORITY
         and #%11000000          ; sprites 0-5 in front of the foreground
         sta SPRITE_PRIORITY
+        lda #%00000001          ; sprite 0 (pointer): 16-colour, 16 px wide, 8 bytes
+        tsb SPRITE_16COLOUR     ; a row (black outline over a white fill)
+        trb $D057               ; (not the 64-px-wide rows)
 
         lda SPRITE_ENABLE
         and #%11000000
@@ -270,6 +273,8 @@ sprites_shutdown:
         lda SPRITE_ENABLE
         and #%11000000
         sta SPRITE_ENABLE
+        lda #%00000001              ; the pointer back to a mono sprite
+        trb SPRITE_16COLOUR
         rts
 
 mouse_position_pointer_sprite:
@@ -308,12 +313,12 @@ _mpps_min_x:
         sta mouse_sprite_x+1
 
 _mpps_add_screen_x:
-        clc
+        clc                         ; - 1: the arrow's tip is 1 px in, inside its outline
         lda mouse_sprite_x
-        adc #<SPRITE_SCREEN_X
+        adc #<(SPRITE_SCREEN_X - 1)
         sta mouse_sprite_x
         lda mouse_sprite_x+1
-        adc #>SPRITE_SCREEN_X
+        adc #>(SPRITE_SCREEN_X - 1)
         sta mouse_sprite_x+1
 
 _mpps_y:
@@ -334,7 +339,7 @@ _mpps_min_y:
         lda #0
 _mpps_store_y:
         clc
-        adc #SPRITE_SCREEN_Y
+        adc #SPRITE_SCREEN_Y - 1
         sta mouse_sprite_y
         jmp mouse_set_sprite_position
 
@@ -624,9 +629,20 @@ _sps_x_done:
 mouse_use_pointer_shape:
         lda #MOUSE_SPRITE_POINTER
         sta mouse_sprite_mode
+mouse_busy_off:                     ; the arrow again (A changed)
         lda #<(mouse_pointer_sprite / 64)
         sta mouse_sprite_ptrs
         lda #>(mouse_pointer_sprite / 64)
+        sta mouse_sprite_ptrs+1
+        rts
+
+; The hourglass, for work that holds the main loop: disk I/O (lowram kio_enter;
+; kio_leave puts the arrow back), a new city's terrain, a loaded city's fixup.
+; The next frame's sprites_refresh puts the arrow back in any case. A changed.
+mouse_busy_on:
+        lda #<(mouse_busy_sprite / 64)
+        sta mouse_sprite_ptrs
+        lda #>(mouse_busy_sprite / 64)
         sta mouse_sprite_ptrs+1
         rts
 
@@ -652,30 +668,60 @@ sprite_x_fix:
 mouse_sprite_ptrs:
         .fill 16, 0
 
+; The pointers: 16-colour sprites (16 px wide, 21 rows of 8 bytes, high nibble =
+; left pixel), padded to 192 bytes. Sprite 0's colour c is entry c of the sprite
+; palette bank (assets.asm boot_big_sprites: a copy of the game's entries), so
+; $0 = black, $F = white, $A = yellow; PTR_CLEAR is the see-through nibble
+; (SPRITE0_COLOR). Generated: the arrow's fill with a 1 px outline round it.
+PTR_CLEAR = 2
         .align 64
 mouse_pointer_sprite:
-        .byte %10000000,%00000000,%00000000
-        .byte %11000000,%00000000,%00000000
-        .byte %11100000,%00000000,%00000000
-        .byte %11110000,%00000000,%00000000
-        .byte %11111000,%00000000,%00000000
-        .byte %11111100,%00000000,%00000000
-        .byte %11111110,%00000000,%00000000
-        .byte %11111111,%00000000,%00000000
-        .byte %11111111,%10000000,%00000000
-        .byte %11111000,%00000000,%00000000
-        .byte %11011000,%00000000,%00000000
-        .byte %10001100,%00000000,%00000000
-        .byte %00001100,%00000000,%00000000
-        .byte %00000110,%00000000,%00000000
-        .byte %00000110,%00000000,%00000000
-        .byte %00000000,%00000000,%00000000
-        .byte %00000000,%00000000,%00000000
-        .byte %00000000,%00000000,%00000000
-        .byte %00000000,%00000000,%00000000
-        .byte %00000000,%00000000,%00000000
-        .byte %00000000,%00000000,%00000000
-        .byte $00
+        .byte $20,$22,$22,$22,$22,$22,$22,$22
+        .byte $0F,$02,$22,$22,$22,$22,$22,$22
+        .byte $0F,$F0,$22,$22,$22,$22,$22,$22
+        .byte $0F,$FF,$02,$22,$22,$22,$22,$22
+        .byte $0F,$FF,$F0,$22,$22,$22,$22,$22
+        .byte $0F,$FF,$FF,$02,$22,$22,$22,$22
+        .byte $0F,$FF,$FF,$F0,$22,$22,$22,$22
+        .byte $0F,$FF,$FF,$FF,$02,$22,$22,$22
+        .byte $0F,$FF,$FF,$FF,$F0,$22,$22,$22
+        .byte $0F,$FF,$FF,$FF,$FF,$02,$22,$22
+        .byte $0F,$FF,$FF,$00,$00,$22,$22,$22
+        .byte $0F,$F0,$FF,$02,$22,$22,$22,$22
+        .byte $0F,$02,$0F,$F0,$22,$22,$22,$22
+        .byte $20,$22,$0F,$F0,$22,$22,$22,$22
+        .byte $22,$22,$20,$FF,$02,$22,$22,$22
+        .byte $22,$22,$20,$FF,$02,$22,$22,$22
+        .byte $22,$22,$22,$00,$22,$22,$22,$22
+        .byte $22,$22,$22,$22,$22,$22,$22,$22
+        .byte $22,$22,$22,$22,$22,$22,$22,$22
+        .byte $22,$22,$22,$22,$22,$22,$22,$22
+        .byte $22,$22,$22,$22,$22,$22,$22,$22
+        .fill 192 - 21 * 8, $22
+        .align 64
+mouse_busy_sprite:
+        .byte $00,$00,$00,$00,$00,$00,$02,$22
+        .byte $0F,$FF,$FF,$FF,$FF,$FF,$02,$22
+        .byte $00,$00,$00,$00,$00,$00,$02,$22
+        .byte $20,$FF,$FF,$FF,$FF,$F0,$22,$22
+        .byte $20,$FA,$AA,$AA,$AA,$F0,$22,$22
+        .byte $22,$0F,$AA,$AA,$AF,$02,$22,$22
+        .byte $22,$20,$FA,$AA,$F0,$22,$22,$22
+        .byte $22,$22,$0F,$AF,$02,$22,$22,$22
+        .byte $22,$22,$20,$F0,$22,$22,$22,$22
+        .byte $22,$22,$0F,$FF,$02,$22,$22,$22
+        .byte $22,$20,$FF,$AF,$F0,$22,$22,$22
+        .byte $22,$0F,$FA,$AA,$FF,$02,$22,$22
+        .byte $20,$FF,$AA,$AA,$AF,$F0,$22,$22
+        .byte $20,$FA,$AA,$AA,$AA,$F0,$22,$22
+        .byte $00,$00,$00,$00,$00,$00,$02,$22
+        .byte $0F,$FF,$FF,$FF,$FF,$FF,$02,$22
+        .byte $00,$00,$00,$00,$00,$00,$02,$22
+        .byte $22,$22,$22,$22,$22,$22,$22,$22
+        .byte $22,$22,$22,$22,$22,$22,$22,$22
+        .byte $22,$22,$22,$22,$22,$22,$22,$22
+        .byte $22,$22,$22,$22,$22,$22,$22,$22
+        .fill 192 - 21 * 8, $22
 
         .align 64
 mouse_block_sprite:

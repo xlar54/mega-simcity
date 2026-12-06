@@ -272,7 +272,15 @@ news_render:
         sta _nr_get+1
         lda news_text_hi,x
         sta _nr_get+2
-        ldx #NEWS_X
+        cpx #NEWS_WELCOME           ; welcome + a mayor's name: "Hello, Mayor
+        bne +                       ; <name>!" (ovr-newcity builds it)
+        lda mayor_name_len
+        beq +
+        lda #<news_welcome_buf
+        sta _nr_get+1
+        lda #>news_welcome_buf
+        sta _nr_get+2
++       ldx #NEWS_X
         ldy #0
 _nr_get:
         lda $FFFF,y
@@ -309,6 +317,13 @@ news_ink:
 ;---------------------------------------------------------------------------------------
 ; State
 ;---------------------------------------------------------------------------------------
+; The mayor's name (thin text, ovr-newcity asks for it when a city starts; not
+; saved with the city), and the welcome message built from it.
+MAYOR_NAME_MAX  = 12
+mayor_name_len: .byte 0
+mayor_name:     .fill MAYOR_NAME_MAX
+news_welcome_buf: .fill NEWS_WIDTH + 1      ; 0-terminated
+        .cerror len("Hello, Mayor ") + MAYOR_NAME_MAX + 1 > NEWS_WIDTH, "mayor name too long for the news bar"
 news_msg:       .byte NEWS_WELCOME
 news_rot:       .byte 0
 news_count:     .byte 0
