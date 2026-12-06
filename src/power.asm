@@ -93,17 +93,26 @@ power_ptr_into_map:
         sta MAP_PTR+3
         rts
 
-; Push (city_ptr_x, city_ptr_y) onto the Attic flood stack.
+; Push (city_ptr_x, city_ptr_y) and its map offset (city_ptr_lo/hi, as the
+; last city_cell_ptr left it) onto the Attic flood stack, 4 bytes per entry.
+; Carrying the offset lets the flood step to a neighbour with one add instead
+; of a city_cell_ptr multiply.
 power_push:
         lda city_ptr_x
         ldz #0
         sta [POWER_STACK_PTR],z
         lda city_ptr_y
-        ldz #1
+        inz
+        sta [POWER_STACK_PTR],z
+        lda city_ptr_lo
+        inz
+        sta [POWER_STACK_PTR],z
+        lda city_ptr_hi
+        inz
         sta [POWER_STACK_PTR],z
         clc
         lda POWER_STACK_PTR
-        adc #2
+        adc #4
         sta POWER_STACK_PTR
         lda POWER_STACK_PTR+1
         adc #0
@@ -116,11 +125,12 @@ power_push:
         inc pstack_count+1
 +       rts
 
-; Pop the top entry into (flood_cx, flood_cy). Caller guarantees non-empty.
+; Pop the top entry into (flood_cx, flood_cy) and flood_off. Caller guarantees
+; non-empty.
 power_pop:
         sec
         lda POWER_STACK_PTR
-        sbc #2
+        sbc #4
         sta POWER_STACK_PTR
         lda POWER_STACK_PTR+1
         sbc #0
@@ -131,9 +141,15 @@ power_pop:
         ldz #0
         lda [POWER_STACK_PTR],z
         sta flood_cx
-        ldz #1
+        inz
         lda [POWER_STACK_PTR],z
         sta flood_cy
+        inz
+        lda [POWER_STACK_PTR],z
+        sta flood_off
+        inz
+        lda [POWER_STACK_PTR],z
+        sta flood_off+1
         lda pstack_count
         bne +
         dec pstack_count+1
@@ -243,7 +259,14 @@ _psd_done:
 
 ; Flood from the seeded cells: pop, then for each in-bounds 4-neighbour that is a
 ; power node and not yet powered, mark it powered and push it.
+;
+; The map and the power array both start on a 64 KB boundary and differ only in
+; MAP_PTR+2, so a neighbour is reached by putting its cell offset in MAP_PTR
+; (lo/hi) and flipping byte 2 between the two arrays. No multiply per cell, and
+; the power-node test is one lookup in power_cell_class.
 power_flood:
+        lda #(ATTIC_MAP_PHYS >> 24)
+        sta MAP_PTR+3
 _pf_loop:
         lda pstack_count
         ora pstack_count+1
@@ -251,71 +274,127 @@ _pf_loop:
         jsr power_pop
         lda flood_cy                ; N
         beq _pf_s
+        sta city_ptr_y
+        dec city_ptr_y
         lda flood_cx
         sta city_ptr_x
-        lda flood_cy
         sec
-        sbc #1
-        sta city_ptr_y
+        lda flood_off
+        sbc #CELL_COLS
+        sta city_ptr_lo
+        lda flood_off+1
+        sbc #0
+        sta city_ptr_hi
         jsr power_try_cell
 _pf_s:
         lda flood_cy                ; S
         cmp #CELL_ROWS-1
         bcs _pf_e
+        sta city_ptr_y
+        inc city_ptr_y
         lda flood_cx
         sta city_ptr_x
-        lda flood_cy
         clc
-        adc #1
-        sta city_ptr_y
+        lda flood_off
+        adc #CELL_COLS
+        sta city_ptr_lo
+        lda flood_off+1
+        adc #0
+        sta city_ptr_hi
         jsr power_try_cell
 _pf_e:
+        lda flood_cy
+        sta city_ptr_y
         lda flood_cx                ; E
         cmp #CELL_COLS-1
         bcs _pf_w
-        lda flood_cx
-        clc
-        adc #1
         sta city_ptr_x
-        lda flood_cy
-        sta city_ptr_y
+        inc city_ptr_x
+        clc
+        lda flood_off
+        adc #1
+        sta city_ptr_lo
+        lda flood_off+1
+        adc #0
+        sta city_ptr_hi
         jsr power_try_cell
 _pf_w:
         lda flood_cx                ; W
         beq _pf_loop
-        lda flood_cx
-        sec
-        sbc #1
         sta city_ptr_x
-        lda flood_cy
-        sta city_ptr_y
+        dec city_ptr_x
+        sec
+        lda flood_off
+        sbc #1
+        sta city_ptr_lo
+        lda flood_off+1
+        sbc #0
+        sta city_ptr_hi
         jsr power_try_cell
         jmp _pf_loop
 _pf_done:
         rts
+        .cerror CELL_COLS > 255, "power_flood steps a row with an 8-bit add"
+        .cerror (ATTIC_MAP_PHYS & $FFFF) != 0 || (ATTIC_POWER_PHYS & $FFFF) != 0, "map / power arrays must start on a 64 KB boundary"
+        .cerror (ATTIC_POWER_PHYS ^ ATTIC_MAP_PHYS) & $FF00FFFF != 0, "power / map arrays must differ only in byte 2"
+        .cerror CELL_MAP_SIZE > $10000, "cell offsets must fit 16 bits"
 
-; Candidate neighbour in (city_ptr_x, city_ptr_y): if it is a power node and not
-; already powered, mark it and push it.
+; Candidate neighbour (city_ptr_x, city_ptr_y) at map offset city_ptr_lo/hi:
+; if it is a power node and not already powered, mark it and push it.
+; Expects MAP_PTR+3 = the arrays' top byte (power_flood sets it).
 power_try_cell:
-        jsr city_cell_ptr           ; MAP_PTR = map cell, city_ptr_lo/hi = offset
+        lda city_ptr_lo
+        sta MAP_PTR
+        lda city_ptr_hi
+        sta MAP_PTR+1
+        lda #`ATTIC_MAP_PHYS
+        sta MAP_PTR+2
         ldz #0
         lda [MAP_PTR],z
-        jsr is_power_node
-        bcc _ptc_no
-        jsr power_ptr_into_map      ; MAP_PTR = power[cell] (same offset)
-        ldz #0
+        tax
+        lda power_cell_class,x
+        and #PCC_NODE
+        beq _ptc_no
+        lda #`ATTIC_POWER_PHYS
+        sta MAP_PTR+2
         lda [MAP_PTR],z
         bne _ptc_no                 ; already powered
         lda #1
         sta [MAP_PTR],z
-        jmp power_push              ; push (city_ptr_x, city_ptr_y); tail call
+        jmp power_push              ; push the cell and its offset; tail call
 _ptc_no:
+        rts
+
+; Fill power_cell_class from the predicates, one entry per cell value. The
+; structure table is fixed, so this could run once, but it is only ~256 short
+; calls: rebuilding it per recompute keeps it free of any init ordering.
+PCC_NODE   = $01                    ; is_power_node
+PCC_ORIGIN = $02                    ; is_zone_origin_value (a zone's TL cell)
+power_build_class:
+        ldx #0
+_pbc_loop:
+        stx pbc_val
+        txa
+        jsr is_power_node           ; (clobbers X / Y)
+        lda #0
+        rol                         ; carry -> bit 0 = PCC_NODE
+        sta pbc_bits
+        lda pbc_val
+        jsr is_zone_origin_value
+        lda pbc_bits
+        bcc +
+        ora #PCC_ORIGIN
++       ldx pbc_val
+        sta power_cell_class,x
+        inx
+        bne _pbc_loop
         rts
 
 ; Full recompute: clear, reset the stack, seed from the plants, flood, then trim
 ; the powered set to the pooled output capacity so each plant's zone limit (e.g.
 ; coal=40, nuclear=120) is enforced.
 power_recompute:
+        jsr power_build_class
         jsr power_clear
         lda #<ATTIC_PSTACK_PHYS
         sta POWER_STACK_PTR
@@ -366,28 +445,74 @@ _psc_done:
 ; right drop first). See TODO.md "Power plant simulation" for the v2 swap-in:
 ; record zones in flood order (BFS distance from the plant) and drop the
 ; farthest-from-plant zones, which feels more SimCity-correct.
+;
+; Every zone on the map is in one of the three registries (placement refuses a
+; zone when its registry is full), so when the registries hold no more zones
+; than the plants can power, nothing can be dropped and the scan is skipped.
+; Otherwise the scan walks the map a row at a time (Z = column) through the
+; power_cell_class table.
 power_apply_capacity:
         lda #0
         sta capacity_used
         sta capacity_used+1
-        sta pac_cy
-_pac_row:
+        clc
+        lda zone_org_count
+        adc commercial_count
+        sta pac_zones
         lda #0
-        sta pac_cx
+        adc #0
+        sta pac_zones+1
+        clc
+        lda pac_zones
+        adc industrial_count
+        sta pac_zones
+        bcc +
+        inc pac_zones+1
++       lda total_power_capacity
+        cmp pac_zones
+        lda total_power_capacity+1
+        sbc pac_zones+1
+        bcc +
+        rts                         ; capacity >= every zone: all stay powered
++       lda #0
+        sta pac_cy
+        sta MAP_PTR
+        sta MAP_PTR+1
+        lda #(ATTIC_MAP_PHYS >> 24)
+        sta MAP_PTR+3
+_pac_row:
+        lda #`ATTIC_MAP_PHYS
+        sta MAP_PTR+2
+        ldz #0
 _pac_col:
-        lda pac_cx
-        sta city_ptr_x
+        lda [MAP_PTR],z
+        tax
+        lda power_cell_class,x
+        and #PCC_ORIGIN             ; only TL cells -> each zone counted exactly once
+        bne _pac_is_tl
+_pac_next_cell:
+        inz
+        cpz #CELL_COLS
+        bne _pac_col
+        clc
+        lda MAP_PTR
+        adc #CELL_COLS
+        sta MAP_PTR
+        bcc +
+        inc MAP_PTR+1
++       inc pac_cy
         lda pac_cy
-        sta city_ptr_y
-        jsr city_cell_ptr
-        ldz #0
-        lda [MAP_PTR],z
-        jsr is_zone_origin_value    ; only TL cells -> each zone counted exactly once
-        bcc _pac_next_cell
+        cmp #CELL_ROWS
+        bne _pac_row
+        rts
 _pac_is_tl:
-        jsr power_ptr_into_map      ; reuse the cell offset to read the power array
-        ldz #0
+        lda #`ATTIC_POWER_PHYS      ; the power marker at the same offset
+        sta MAP_PTR+2
         lda [MAP_PTR],z
+        tax
+        lda #`ATTIC_MAP_PHYS
+        sta MAP_PTR+2
+        txa
         beq _pac_next_cell          ; not powered -> flood never reached it
         inc capacity_used
         bne +
@@ -400,11 +525,15 @@ _pac_is_tl:
         lda total_power_capacity+1
         sbc capacity_used+1
         bcs _pac_next_cell          ; cap >= used: keep this zone powered
-        ; over capacity: zero the 3x3 power-array cells of this zone.
-        lda pac_cx
-        sta pac_tl_x
+        ; over capacity: zero the 3x3 power-array cells of this zone. The
+        ; zero-out goes through city_cell_ptr, so the scan position is saved.
+        stz pac_tl_x                ; Z = column (stz stores Z here, on purpose)
         lda pac_cy
         sta pac_tl_y
+        lda MAP_PTR
+        sta pac_row_lo
+        lda MAP_PTR+1
+        sta pac_row_hi
         lda #0
         sta pac_dy
 _pac_drop_row:
@@ -432,16 +561,16 @@ _pac_drop_col:
         lda pac_dy
         cmp #ZONE_SIZE
         bne _pac_drop_row
-_pac_next_cell:
-        inc pac_cx
-        lda pac_cx
-        cmp #CELL_COLS
-        bne _pac_col
-        inc pac_cy
-        lda pac_cy
-        cmp #CELL_ROWS
-        bne _pac_row
-        rts
+        lda pac_row_lo              ; back to the scan position
+        sta MAP_PTR
+        lda pac_row_hi
+        sta MAP_PTR+1
+        lda #`ATTIC_MAP_PHYS
+        sta MAP_PTR+2
+        lda #(ATTIC_MAP_PHYS >> 24)
+        sta MAP_PTR+3
+        ldz pac_tl_x
+        jmp _pac_next_cell
 
 ; Called once per frame: recompute the power map if the network changed, but
 ; debounce -- wait until power_settle frames have elapsed with no further edits.
@@ -543,6 +672,21 @@ flood_cx:
         .byte 0
 flood_cy:
         .byte 0
+flood_off:                      ; popped cell's map offset (power_pop)
+        .word 0
+pbc_val:                        ; power_build_class scratch
+        .byte 0
+pbc_bits:
+        .byte 0
+        .cerror PCC_NODE != 1, "power_build_class rolls the carry into bit 0"
+pac_zones:                      ; power_apply_capacity: R + C + I registry total
+        .word 0
+pac_row_lo:                     ; power_apply_capacity: row start saved over a drop
+        .byte 0
+pac_row_hi:
+        .byte 0
+power_cell_class:               ; PCC_* bits per cell value (power_build_class)
+        .fill 256, 0
 ps_idx:                         ; power_seed: plant_origin index
         .byte 0
 ps_dx:                          ; power_seed: cell-within-plant offsets
@@ -572,9 +716,7 @@ total_power_capacity:           ; summed struct_output across all registered pla
         .word 0
 capacity_used:                  ; powered zones tallied so far by power_apply_capacity
         .word 0
-pac_cx:                         ; power_apply_capacity raster-scan cursor
-        .byte 0
-pac_cy:
+pac_cy:                         ; power_apply_capacity: row being scanned
         .byte 0
 pac_tl_x:                       ; saved zone-TL coords while zeroing the 3x3 footprint
         .byte 0

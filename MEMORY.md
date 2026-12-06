@@ -21,7 +21,7 @@ The MEGA65 has three memory areas this project uses:
 | Text screen | `$0800` | legacy C65 text screen (BASIC mode only) |
 | Low RAM segment | `$1700-$1EFF` | `lowram.asm` (`.dsection lowram`): overlay stubs, sim hooks, airport layout, news texts. The PRG loads from `$1700`; this range only held the loader's palette shadow before the game starts |
 | BASIC stub | `$2001` | `SYS 8210` one-liner that launches the game |
-| Main program | `$1700-$9FFF` | `mega-simcity.prg`: the lowram section, then resident code + data (ends about `$967F`; `.cerror` at `$A000`). DMA'd there from Attic by the `$1600` trampoline |
+| Main program | `$1700-$9FFF` | `mega-simcity.prg`: the lowram section, then resident code + data (ends about `$983F`; `.cerror` at `$A000`). DMA'd there from Attic by the `$1600` trampoline |
 | Overlay window | `$A000-$AFFF` | `OVR_WINDOW_ADDR`: one overlay at a time, DMA'd in from its Attic slot |
 | Text set TOP | `$0B000-$0C7FF` | `TXS_TOP_ADDR`: thin glyphs 0..95 cut for the upper half of a navy title bar / button (built by the loader's `boot_build_text_sets`) |
 | Text set BOT | `$0C800-$0DFFF` | `TXS_BOT_ADDR`: the lower half of the same bars |
