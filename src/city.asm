@@ -147,7 +147,10 @@ _gai_right:
         jmp render_mark_view_dirty
 
 game_tick:
-        ; Pause gate: while a popup is open, the sim halts and so does the
+        lda mouse_buttons           ; button up: the bulldozer stroke is over,
+        bne +                       ; so its fresh rubble is fair game again
+        sta dz_active               ; (A = 0)
++       ; Pause gate: while a popup is open, the sim halts and so does the
         ; traffic animation. Matches clock_tick's overlay gate, so cars,
         ; clock, and zone development all freeze together for the player.
         lda overlay_active
@@ -313,15 +316,25 @@ _cps_road:
         beq _cps_road_skip
         cmp #RADIATION_CELL             ; fallout can't be bulldozed (it decays)
         beq _cps_road_skip
-        ; Debris cells require an edge-triggered click (no held drag) so the
-        ; same bulldoze action that demolished a plant doesn't immediately
-        ; scrub the cursor's resulting debris back to ground on the next
-        ; frame. mouse_left_click is edge-only (mouse_update_click sets it
-        ; just once per confirmed press), so dragging through debris no-ops.
+        ; Debris (fire / disaster rubble, worn roads) clears like anything else,
+        ; held drag included -- except the rubble a structure demolished in
+        ; this same stroke just left, so one press doesn't flatten a plant and
+        ; then scrub its debris on the next frame. That footprint is kept in
+        ; dz_* until the button comes up (game_tick).
         cmp #DEBRIS_CELL
         bne _cps_road_save_cell
-        ldx mouse_left_click            ; X = 1 only on the press-edge frame
-        beq _cps_road_skip              ; held frame -> leave debris alone
+        ldx dz_active
+        beq _cps_road_save_cell
+        ldx city_ptr_x
+        cpx dz_x0
+        bcc _cps_road_save_cell
+        cpx dz_x1
+        bcs _cps_road_save_cell
+        ldx city_ptr_y
+        cpx dz_y0
+        bcc _cps_road_save_cell
+        cpx dz_y1
+        bcc _cps_road_skip              ; inside this stroke's demolished footprint
 _cps_road_save_cell:
         sta bulldoze_cell               ; save what we're demolishing for the
                                         ; bridge-vs-everything-else decision below
@@ -334,7 +347,21 @@ _cps_road_save_cell:
         jsr is_structure_cell           ; preserves A; carry SET if A is a struct cell
         bcc _cps_road_single
         lda bulldoze_cell               ; restore A in case is_structure_cell mutated
-        jmp structure_demolish_at_cell
+        jsr structure_demolish_at_cell  ; -> zone_org_x/y = origin, sdc_row
+        lda zone_org_x                  ; protect its rubble for this stroke
+        sta dz_x0
+        ldx sdc_row
+        clc
+        adc struct_cols,x
+        sta dz_x1
+        lda zone_org_y
+        sta dz_y0
+        clc
+        adc struct_rows,x
+        sta dz_y1
+        lda #1
+        sta dz_active
+        rts
 _cps_road_single:
         lda #<COST_BULLDOZE             ; charge $1 per demolished cell
         sta cost_amount
@@ -1753,6 +1780,11 @@ selected_tool:
         .byte 0
 sim_tick:
         .word 0
+dz_active:      .byte 0         ; 1 = dz_* holds this stroke's demolished footprint
+dz_x0:          .byte 0         ; cells x0..x1-1, y0..y1-1
+dz_x1:          .byte 0
+dz_y0:          .byte 0
+dz_y1:          .byte 0
 traffic_anim_step:
         .byte 0
 
