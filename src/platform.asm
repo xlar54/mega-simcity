@@ -2,6 +2,10 @@
 ; MEGA-SimCity platform constants.
 ;=======================================================================================
 
+; --- test switches (performance investigation) ---
+DEBUG_RASTER            = 0     ; 1 = border red while the main loop works each frame
+TRAFFIC_ANIM            = 1     ; 0 = no 8-frame full-view redraw for the traffic animation
+
 BORDERCOL               = $D020
 BACKCOL                 = $D021
 VIC4_KEY                = $D02F

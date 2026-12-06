@@ -580,7 +580,12 @@ _pac_drop_col:
 power_update:
         lda power_dirty
         beq _pu_done
-        lda power_settle
+        lda mouse_buttons           ; mid-drag: hold off until the button is up,
+        beq +                       ; so a pause on one cell does not stall the
+        lda #POWER_SETTLE_FRAMES    ; stroke (the month end still flushes it)
+        sta power_settle
+        rts
++       lda power_settle
         beq _pu_go                  ; countdown elapsed -> recompute now
         dec power_settle
         rts

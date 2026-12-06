@@ -38,6 +38,10 @@ main_entry:
 
 app_loop:
         jsr wait_frame
+.if DEBUG_RASTER
+        lda #PAL_MARGIN             ; border red while the frame's work runs
+        sta $D020
+.endif
         jsr shake_frame             ; earthquake screen shake (disaster.asm)
         jsr input_poll
         jsr mouse_dispatch
@@ -108,6 +112,10 @@ enable_40mhz:
         rts
 
 wait_frame:
+.if DEBUG_RASTER
+        lda #0                      ; border black while idle
+        sta $D020
+.endif
         lda VIC_RASTER
 _wf_wait_bottom:
         cmp #$F0

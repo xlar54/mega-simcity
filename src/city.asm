@@ -156,6 +156,9 @@ game_tick:
         bne _gt_check_traffic
         inc sim_tick+1
 _gt_check_traffic:
+.if !TRAFFIC_ANIM
+        rts                         ; test switch: no 8-frame traffic redraw
+.endif
         lda sim_tick
         and #$07
         bne _gt_done
