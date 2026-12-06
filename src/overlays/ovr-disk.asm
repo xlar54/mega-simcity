@@ -28,7 +28,7 @@
 ; to the typed / listed NAME (max ODV_FILENAME_MAX = 12, so 16 with the
 ; suffix, the CBM limit). Scenario loads (DAL_SCENARIO) use the exact name.
 ;
-; Save / load file format, version 2 (SAVE_VERSION, lowram.asm). Only this
+; Save / load file format, version 1 (SAVE_VERSION, lowram.asm). Only this
 ; version loads; any other version byte is a Load Error:
 ;   16  header (magic "MEGASIM\0" + version + industrial tax rate +
 ;       road / police / fire funding % + difficulty + random
@@ -58,8 +58,9 @@
 ;       LAYER); the side plane is not saved, ovr-sim2's fixup rebuilds it
 ;    9  scenario state (SCN_STATE_BYTES)
 ; 1346  graph history (HIST_BYTES)
-;    7  eval_pop_year (3) + eval_score_last (2) + disaster_active +
-;       disaster_pending
+;   33  save_block (news.asm): eval_pop_year (3) + eval_score_last (2) +
+;       disaster_active + disaster_pending + mayor_name_len + mayor_name (12,
+;       thin text) + city_name_len + city_name (12, ASCII)
 ;  448  ovr-sim state (SIM_STATE_LEN: running fires, floods, tornado / monster)
 ;
 ; Existence check uses OPEN-for-read, one CHRIN, then reads KERNAL status
@@ -1761,58 +1762,28 @@ odv_tr_dma_from_attic:
 odv_tr_mode:    .byte 0
 
 ;---------------------------------------------------------------------------------------
-; Second trailer after that one: ODV_T2_BYTES resident bytes (eval_pop_year,
-; eval_score_last, disaster_active, disaster_pending), then ovr-sim's
+; Second trailer after that one: SAVE_BLOCK_LEN resident bytes (news.asm
+; save_block: eval_pop_year, eval_score_last, disaster_active, disaster_pending,
+; the mayor's and the city's names), then ovr-sim's
 ; persistent state block (SIM_STATE_LEN bytes from its Attic slot: fire /
 ; flood lists, tornado / monster, rng). A = 0 save, 1 load.
 ;---------------------------------------------------------------------------------------
 ODV_SIM_STATE_ATTIC = ATTIC_OVR_SIM_ADDR + SIM_STATE_ADDR - OVR_WINDOW_ADDR
         .cerror ATTIC_OVR_SIM_MB != ATTIC_OVR_SIM2_MB || ATTIC_OVR_SIM_BANK != 0, "odv_attic_stream assumes ovr-sim and ovr-sim2 share MB / bank 0"
-ODV_T2_BYTES = 7
 odv_trailer2_io:
         sta odv_tr_mode
-        bne _odv_t2_load
-        ldx #2                            ; save: gather into odv_t2_buf
--       lda eval_pop_year,x
-        sta odv_t2_buf,x
-        dex
-        bpl -
-        lda eval_score_last
-        sta odv_t2_buf+3
-        lda eval_score_last+1
-        sta odv_t2_buf+4
-        lda disaster_active
-        sta odv_t2_buf+5
-        lda disaster_pending
-        sta odv_t2_buf+6
-        ldx #0
--       lda odv_t2_buf,x
+        ldx #0                            ; save_block (news.asm), one run
+_odv_t2_byte:
+        lda odv_tr_mode
+        bne +
+        lda save_block,x
         jsr KERNAL_CHROUT
-        inx
-        cpx #ODV_T2_BYTES
-        bne -
-        bra _odv_t2_state
-_odv_t2_load:
-        ldx #0
--       jsr KERNAL_CHRIN
-        sta odv_t2_buf,x
-        inx
-        cpx #ODV_T2_BYTES
-        bne -
-        ldx #2
--       lda odv_t2_buf,x
-        sta eval_pop_year,x
-        dex
-        bpl -
-        lda odv_t2_buf+3
-        sta eval_score_last
-        lda odv_t2_buf+4
-        sta eval_score_last+1
-        lda odv_t2_buf+5
-        sta disaster_active
-        lda odv_t2_buf+6
-        sta disaster_pending
-_odv_t2_state:
+        bra ++
++       jsr KERNAL_CHRIN
+        sta save_block,x
++       inx
+        cpx #SAVE_BLOCK_LEN
+        bne _odv_t2_byte
         lda #<SIM_STATE_LEN
         sta odv_remaining
         lda #>SIM_STATE_LEN
@@ -1822,7 +1793,6 @@ _odv_t2_state:
         lda #>ODV_SIM_STATE_ATTIC
         sta odv_chunk_off+1
         jmp odv_attic_stream
-odv_t2_buf:     .fill ODV_T2_BYTES, 0
 
 ODV_SAVE_VERSION = SAVE_VERSION     ; 1 (lowram.asm): the only version that loads
 odv_save_header:

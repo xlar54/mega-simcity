@@ -64,6 +64,6 @@ eval_year_end:
         sta eval_pop_year+2
         rts
 
-eval_pop_year:   .byte 0, 0, 0     ; population at the last year end (net migration)
-eval_score_last: .word $FFFF       ; overall score at the last year end; $FFFF = none yet
-                                   ; (saved with eval_pop_year)
+; eval_pop_year (population at the last year end, net migration) and
+; eval_score_last (overall score at the last year end; $FFFF = none yet) are in
+; news.asm's save_block.

@@ -92,18 +92,18 @@ render_ui:
         jsr render_fill_rect
 
         ; Title at the top-left of the menu bar, in thin text: the city's name
-        ; (its save filename, ASCII upper case -> thin = | $80) or the game's.
+        ; (news.asm city_name, ASCII upper case -> thin = | $80) or the game's.
         lda #<str_game_title
         sta text_src
         lda #>str_game_title
         sta text_src+1
-        ldx current_city_filename_len
+        ldx city_name_len
         beq ++
         lda #0
         sta city_title_buf,x
 -       dex
         bmi +
-        lda current_city_filename,x
+        lda city_name,x
         ora #$80
         sta city_title_buf,x
         bra -

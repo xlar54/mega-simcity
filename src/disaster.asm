@@ -52,8 +52,8 @@ disaster_invoke:
 
 disaster_selected:
         .byte DISASTER_NONE
-disaster_pending:   .byte DISASTER_NONE ; picked in the popup, not started yet
-disaster_active:    .byte 0             ; DIS_ACTIVE_* bits (news bar, tick gate)
+; disaster_pending (picked in the popup, not started yet) and disaster_active
+; (DIS_ACTIVE_* bits: news bar, tick gate) are in news.asm's save_block.
 sim_open_budget:    .byte 0             ; ovr-sim goto asks for the budget window
 
 ; Earthquake screen shake. ovr-sim quake_start sets shake_n = SHAKE_FRAMES;

@@ -451,9 +451,11 @@ at `DEMAND_METER_CHAR_BASE` (`src/shared/ui_tile_layout.asm`).
   40 / 66 / 92, I land value against 64 / 82 / 98, as render.asm `zv_thr`);
   R / C caps 400 / 800 / 1300 / 2000, I 1000 / 1150 / 1300 / 1500. Above the
   cap a zone loses `DENSITY_SHRINK` (40) a month down to it.
-- **Save format 2** (`SAVE_VERSION` = 2): format 1 with the three zone
-  registries at 255 slots each (54,331 bytes). `tools/save_v1_to_v2.py`
-  converts; METROPOLIS and the scenario files are format 2.
+- **Save format** (`SAVE_VERSION` = 1, reset: old saves need not load): zone
+  registries at 255 slots each, then after the graph history the resident
+  `save_block` (news.asm: eval / disaster bytes, mayor name in thin text, city
+  name in ASCII), then ovr-sim's state (54,357 bytes). METROPOLIS and the
+  scenario files carry city names (EMBERTON, RIVERBEND, ...), no mayor.
 
 ## Frame budget: sliced month end, spread power flood, partial redraws
 

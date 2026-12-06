@@ -273,9 +273,10 @@ news_render:
         lda news_text_hi,x
         sta _nr_get+2
         cpx #NEWS_WELCOME           ; welcome + a mayor's name: "Hello, Mayor
-        bne +                       ; <name>!" (ovr-newcity builds it)
+        bne +                       ; <name>!"
         lda mayor_name_len
         beq +
+        jsr news_build_welcome
         lda #<news_welcome_buf
         sta _nr_get+1
         lda #>news_welcome_buf
@@ -317,13 +318,50 @@ news_ink:
 ;---------------------------------------------------------------------------------------
 ; State
 ;---------------------------------------------------------------------------------------
-; The mayor's name (thin text, ovr-newcity asks for it when a city starts; not
-; saved with the city), and the welcome message built from it.
+; news_welcome_buf = "Hello, Mayor " + mayor_name + "!", 0-terminated.
+news_build_welcome:
+        ldx #0
+-       lda news_str_hello,x
+        sta news_welcome_buf,x
+        inx
+        cpx #NEWS_HELLO_LEN
+        bne -
+        ldy #0
+-       cpy mayor_name_len
+        beq +
+        lda mayor_name,y
+        sta news_welcome_buf,x
+        inx
+        iny
+        bra -
++       lda #$A1                    ; thin "!"
+        sta news_welcome_buf,x
+        lda #0
+        sta news_welcome_buf+1,x
+        rts
+        .enc "thin"
+news_str_hello: .text "Hello, Mayor "
+NEWS_HELLO_LEN = * - news_str_hello
+        .enc "none"
+news_welcome_buf: .fill NEWS_WIDTH + 1
+        .cerror NEWS_HELLO_LEN + MAYOR_NAME_MAX + 1 > NEWS_WIDTH, "mayor name too long for the news bar"
+
+;---------------------------------------------------------------------------------------
+; save_block: resident state saved with a city as one run of bytes (ovr-disk
+; odv_trailer2_io, save format 3), in file order. Keep it contiguous.
+;---------------------------------------------------------------------------------------
 MAYOR_NAME_MAX  = 12
-mayor_name_len: .byte 0
+CITY_NAME_MAX   = 12
+save_block:
+eval_pop_year:   .byte 0, 0, 0      ; population at the last year end (evaluation.asm)
+eval_score_last: .word $FFFF        ; score at the last year end; $FFFF = none yet
+disaster_active: .byte 0            ; DIS_ACTIVE_* bits (disaster.asm)
+disaster_pending: .byte DISASTER_NONE
+mayor_name_len: .byte 0             ; the mayor's name, thin text (ovr-newcity)
 mayor_name:     .fill MAYOR_NAME_MAX
-news_welcome_buf: .fill NEWS_WIDTH + 1      ; 0-terminated
-        .cerror len("Hello, Mayor ") + MAYOR_NAME_MAX + 1 > NEWS_WIDTH, "mayor name too long for the news bar"
+city_name_len:  .byte 0             ; the city's name, ASCII upper case like a
+city_name:      .fill CITY_NAME_MAX ; filename (the top bar shows it, render.asm)
+SAVE_BLOCK_LEN = * - save_block
 news_msg:       .byte NEWS_WELCOME
 news_rot:       .byte 0
 news_count:     .byte 0

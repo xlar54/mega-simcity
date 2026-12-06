@@ -47,7 +47,7 @@ NN_CITY_MSG_ROW         = 7         ; the city's name: question, field
 NN_CITY_ROW             = 9
 NN_MAX                  = MAYOR_NAME_MAX    ; both fields
 NN_FIELD_COL            = (NN_W * 2 - (NN_MAX + 2)) / 2  ; physical, popup-local
-        .cerror CITY_FILENAME_MAX != NN_MAX, "the city field is the save filename"
+        .cerror CITY_FILENAME_MAX != NN_MAX || CITY_NAME_MAX != NN_MAX, "the city field is the city name and the save filename"
 
         .include "../shared/thin_enc.asm"
         .enc "thin"
@@ -295,25 +295,7 @@ _nn_done:
         sta mayor_name,x
         dex
         bpl -
-+       ldx #0                      ; news_welcome_buf = "Hello, Mayor " + name + "!"
--       lda str_hello,x
-        sta news_welcome_buf,x
-        inx
-        cpx #STR_HELLO_LEN
-        bne -
-        ldy #0
--       cpy mayor_name_len
-        beq +
-        lda mayor_name,y
-        sta news_welcome_buf,x
-        inx
-        iny
-        bra -
-+       lda #"!"
-        sta news_welcome_buf,x
-        lda #0
-        sta news_welcome_buf+1,x
-        rts
++       rts
 
 ; ASCII key in A -> thin byte in A, carry clear; carry set if the key is not
 ; allowed in field nn_f. Lower case +$20 ($61 -> $81), the rest | $80 (A-Z
@@ -446,12 +428,14 @@ newcity_build:
         jsr landvalue_init
         jsr demand_init
         jsr news_init
-        ldx nn_len+1                ; the city's name: the save filename (ASCII)
-        stx current_city_filename_len   ; (city_init emptied it), shown in the
-        dex                         ; top bar
+        ldx nn_len+1                ; the city's name (ASCII), shown in the top
+        stx city_name_len           ; bar; also the save filename (city_init
+        stx current_city_filename_len   ; emptied it)
+        dex
         bmi +
 -       lda nn_buf + NN_MAX,x
         and #$7F
+        sta city_name,x
         sta current_city_filename,x
         dex
         bpl -
@@ -500,8 +484,6 @@ str_scen:       .text "Scenarios..."
 str_end:
 str_ask:        .text "Welcome Mayor, what is your name?"
 STR_ASK_LEN = * - str_ask
-str_hello:      .text "Hello, Mayor "
-STR_HELLO_LEN = * - str_hello
 str_ask_city:   .text "What will you call your city?"
 STR_ASK_CITY_LEN = * - str_ask_city
         .cerror STR_ASK_LEN > NN_W * 2 - 2, "name question too wide"
