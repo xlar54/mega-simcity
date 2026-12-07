@@ -67,7 +67,7 @@ loader_entry:
         ; Each of these is a KERNAL_LOAD into a chip-RAM staging buffer plus a
         ; DMA up to the matching Attic slot.
         jsr boot_load_main                   ; mega-simcity.prg -> ATTIC_MAINIMG_PHYS
-        jsr boot_load_tileset                ; -> ATTIC_TILE_*
+        jsr boot_load_tileset                ; map tiles + palette (MCTS) -> ATTIC_TSET_PHYS
         jsr boot_load_ui_tiles               ; -> ATTIC_UI_TILE_*
         jsr boot_load_ovr_disk               ; -> ATTIC_OVR_DISK_*
         jsr boot_load_ovr_inspect            ; -> ATTIC_OVR_INSPECTOR_*
@@ -85,12 +85,11 @@ loader_entry:
         ; charsets DMA from Attic; only the small runtime/control chars still
         ; STAMP_CHAR-DMA from bitmap tables baked into THIS PRG (cursor, top-strip
         ; buttons, OK button, population icon).
-        jsr boot_load_palette                ; -> PALETTE_SHADOW_ADDR (no VIC writes)
+        jsr tset_open                        ; check + index the tileset; palette ->
+                                             ; PALETTE_SHADOW_ADDR (no VIC writes)
         jsr tiles_load
         jsr ui_load
-        jsr boot_load_buildings              ; stadium/seaport art -> char RAM
-        jsr boot_load_zonevar                ; zone building variants -> Attic (doubled below)
-        jsr boot_load_airport                ; 16x16 airport art + cursor -> bank 5 (last KERNAL call)
+        jsr boot_load_airport                ; airport cursor + layout -> bank 5 (last KERNAL call)
         jsr boot_load_actor_shapes           ; truck / plane / ship sprites + bolt char -> bank 5
         jsr splash_off                       ; blank + VIC registers back: the picture's
                                              ; memory is about to be reused
@@ -208,6 +207,7 @@ FCM_LOADER = 1                               ; fcm_core stamps originals here; b
                                              ; tiles_load, ui_load, tiles_load_*,
                                              ; all fcm_* bitmap tables (~10 KB)
         .include "splash.asm"                ; boot splash: splash_show / splash_off
+        .include "tileset_load.asm"          ; the TILESET file: boot_load_tileset, tset_open, tset_place
 
 
 ;=======================================================================================

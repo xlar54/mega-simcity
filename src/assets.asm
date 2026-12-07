@@ -139,13 +139,7 @@ LOAD_ASSET .macro name, namelen, size, attic_mb, attic_addr, attic_bank
 ; Stage 1: disk -> Attic
 ;---------------------------------------------------------------------------------------
 
-boot_load_tileset:
-        #LOAD_ASSET tileset_name, tileset_name_end - tileset_name, TILESET_ASSET_SIZE, ATTIC_TILE_MB, ATTIC_TILE_ADDR, ATTIC_TILE_BANK
-        rts
-
-tileset_name:
-        .text "tileset"
-tileset_name_end:
+; boot_load_tileset: tileset_load.asm (the MCTS file: map tiles + palette).
 
 boot_load_ui_tiles:
         #LOAD_ASSET ui_tiles_name, ui_tiles_name_end - ui_tiles_name, UI_TILE_ASSET_SIZE, ATTIC_UI_TILE_MB, ATTIC_UI_TILE_ADDR, ATTIC_UI_TILE_BANK
@@ -235,43 +229,10 @@ ovr_newcity_name:
         .text "ovr-newcity"
 ovr_newcity_name_end:
 
-; Stadium / seaport / airport map art: KERNAL_LOAD into the bank-5 stage, then
-; one DMA straight into char RAM at BLDG_CHAR_BASE (no Attic copy -- nothing
-; reloads these chars at runtime).
-boot_load_buildings:
-        #BOOT_LOAD_FILE bldg_name, bldg_name_end - bldg_name, TILESET_STAGE_BANK, TILESET_STAGE_ADDR
-        lda #$00
-        sta $D707
-        .byte $80, $00
-        .byte $81, $00
-        .byte $00
-        .byte $00
-        .word BLDG_CHAR_COUNT * 64
-        .word TILESET_STAGE_ADDR + 2
-        .byte TILESET_STAGE_BANK
-        .word <>(CHAR_DATA + BLDG_CHAR_BASE * 64)
-        .byte `(CHAR_DATA + BLDG_CHAR_BASE * 64)
-        .byte $00
-        .word $0000
-        rts
-
-bldg_name:
-        .text "bldgart"
-bldg_name_end:
-
-; Zone building variants (tools/art/gen_zonevar.py): raw 64-byte chars, staged
-; in Attic; boot_expand_chars doubles them into their regions.
-boot_load_zonevar:
-        #LOAD_ASSET zonevar_name, zonevar_name_end - zonevar_name, ZV_ASSET_CHARS * 64, ATTIC_ZONEVAR_PHYS >> 20, <>ATTIC_ZONEVAR_PHYS, (ATTIC_ZONEVAR_PHYS >> 16) & $0F
-        rts
-
-zonevar_name:
-        .text "zonevar"
-zonevar_name_end:
-
-; 16x16 airport art (stage 6): KERNAL_LOAD raw straight into bank 5 at
-; AIRPORT_ASSET_ADDR (the 2-byte PRG header lands just below it). Runs last,
-; after every load that uses the bank-5 stage below it.
+; The airport's cursor sprite + layout table ($300 bytes; its art is in the
+; tileset, which tset_place copies to AIRPORT_ASSET_ADDR + $300): KERNAL_LOAD raw
+; straight into bank 5 at AIRPORT_ASSET_ADDR (the 2-byte PRG header lands just
+; below it). Runs after every load that uses the bank-5 stage below it.
 boot_load_airport:
         #BOOT_LOAD_FILE airport_name, airport_name_end - airport_name, `AIRPORT_ASSET_ADDR, <>(AIRPORT_ASSET_ADDR - 2)
         rts
@@ -453,85 +414,15 @@ bbs_fin: .byte 0
         .include "assets/big_sprites.asm"
 
 ;---------------------------------------------------------------------------------------
-; Palette (shared by both tilesets)
+; Palette
 ;
-; The palette is no longer hardcoded; it lives in a disk asset PALETTE.PRG
-; (built from src/assets/palette.asm) with the same on-disk layout the tile
-; editor (src/tile-edit.asm) emits: 2-byte PRG header + 256 R + 256 G +
-; 256 B, MEGA65 nibble-swapped bytes ready for $D100/$D200/$D300. Editing
-; the palette is just "save PALETTE from the tile editor, reboot the game."
-;
-; Boot flow:
-;   boot_load_palette  -- KERNAL_LOAD into staging (bounded retry), then DMA
-;                         the 768-byte body to PALETTE_SHADOW_ADDR in chip
-;                         RAM. On hard fail flips palette_load_failed=1.
-;   tiles_apply_palette -- write the shadow into the VIC-IV palette
-;                         registers. If the load failed, fall back to the
-;                         C65 ROM default 16-color palette (just enough to
-;                         keep the screen legible for the error case).
-;   tiles_init_palette  -- legacy entry: do both, in order. The loader
-;                         still calls this name; keeps the contract stable.
+; The palette is part of the TILESET file (tileset_load.asm): tset_open copies
+; its red / green / blue blocks (MEGA65 nibble-swapped bytes, ready for
+; $D100/$D200/$D300) into PALETTE_SHADOW_ADDR. tiles_apply_palette writes the
+; shadow into the VIC-IV palette registers once the splash is gone.
 ;---------------------------------------------------------------------------------------
 
-palette_name:
-        .text "palette"
-palette_name_end:
-PALETTE_NAME_LEN = palette_name_end - palette_name
-
-PALETTE_LOAD_RETRIES = 3
-
 palette_load_failed:
-        .byte 0
-
-boot_load_palette:
-        lda #PALETTE_LOAD_RETRIES
-        sta _blp_tries
-_blp_attempt:
-        lda #TILESET_STAGE_BANK         ; staging lives in bank 5
-        ldx #$00                        ; filename bank 0 (this code is bank 0)
-        jsr KERNAL_SETBNK
-        lda #0
-        ldx #8
-        ldy #0
-        jsr KERNAL_SETLFS
-        lda #PALETTE_NAME_LEN
-        ldx #<palette_name
-        ldy #>palette_name
-        jsr KERNAL_SETNAM
-        lda #$40                        ; A=$40: ignore PRG header, load to X/Y
-        ldx #<TILESET_STAGE_ADDR
-        ldy #>TILESET_STAGE_ADDR
-        jsr KERNAL_LOAD
-        bcc _blp_success
-        dec _blp_tries
-        bne _blp_attempt
-        ; All retries exhausted: flag fallback, leave shadow as-is.
-        lda #1
-        sta palette_load_failed
-        rts
-
-_blp_success:
-        lda #0
-        sta palette_load_failed
-        ; DMA 768 bytes from staging+2 (skip the 2-byte PRG header) to
-        ; PALETTE_SHADOW_ADDR in chip RAM bank 0. Layout in the body is
-        ; [256 R][256 G][256 B], same as the shadow expects.
-        lda #$00
-        sta $D707
-        .byte $80, $00                  ; src megabyte
-        .byte $81, $00                  ; dst megabyte
-        .byte $00                       ; end of list
-        .byte $00                       ; cmd: copy
-        .word PALETTE_BODY_SIZE
-        .word TILESET_STAGE_ADDR + 2
-        .byte TILESET_STAGE_BANK
-        .word PALETTE_SHADOW_ADDR
-        .byte $00                       ; dst bank 0 (chip RAM)
-        .byte $00
-        .word $0000
-        rts
-
-_blp_tries:
         .byte 0
 
 tiles_apply_palette:
@@ -555,11 +446,6 @@ _tap_fallback:
         ; palette), but a wrong-looking screen beats a hung boot.
         jmp restore_default_palette
 
-; Legacy entry. The boot loader still calls tiles_init_palette by name.
-tiles_init_palette:
-        jsr boot_load_palette
-        jmp tiles_apply_palette
-
 ;---------------------------------------------------------------------------------------
 ; Stage 2: Attic -> char RAM
 ;
@@ -569,29 +455,10 @@ tiles_init_palette:
 ;---------------------------------------------------------------------------------------
 
 tiles_load:
-        jsr tiles_dma_city_from_attic
+        jsr tset_place                  ; every map tile from the TILESET file
         jsr tiles_load_cursor
         jsr tiles_load_top_buttons
         jsr tiles_load_pop_icon
-        rts
-
-tiles_dma_city_from_attic:
-        ; Full map-viewport charset image: Attic start -> CHAR_DATA. The
-        ; external tileset is char-indexed, so every runtime char id lands at
-        ; CHAR_DATA + char_id*64 in one DMA.
-        lda #$00
-        sta $D707
-        .byte $80, ATTIC_TILE_MB
-        .byte $81, $00
-        .byte $00
-        .byte $00
-        .word TILESET_ASSET_SIZE
-        .word ATTIC_TILE_ADDR
-        .byte ATTIC_TILE_BANK
-        .word $0000             ; low 16 bits of CHAR_DATA ($40000)
-        .byte `CHAR_DATA
-        .byte $00
-        .word $0000
         rts
 
 tiles_load_cursor:

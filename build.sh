@@ -22,12 +22,16 @@ asm() { # asm <source> <output> [label-file]
 # Same order as build.bat (overlays and loader import main's label file).
 64tass --cbm-prg -a src/main.asm -l target/mega-simcity.lbl -L target/mega-simcity.lst -o target/mega-simcity
 64tass --cbm-prg -a src/tile-edit.asm -l target/tile-edit.lbl -L target/tile-edit.lst -o target/tile-edit
-64tass --cbm-prg -a src/assets/tileset.asm -l target/tileset.lbl -L target/tileset.lst -o target/tileset
 64tass --cbm-prg -a src/assets/ui_tiles.asm -l target/uitiles.lbl -L target/uitiles.lst -o target/uitiles
-64tass --cbm-prg -a src/assets/palette.asm -l target/palette.lbl -L target/palette.lst -o target/palette
-64tass --cbm-prg -a src/assets/buildings.asm -L target/bldgart.lst -o target/bldgart
-64tass --cbm-prg -a src/assets/airport.asm -L target/airport.lst -o target/airport
-64tass --cbm-prg -a src/assets/zonevar.asm -L target/zonevar.lst -o target/zonevar
+# Map art -> intermediates in target/art, packed into ONE "tileset" file (MCTS,
+# docs/TILESET_FORMAT.md) + the airport cursor/layout + src/shared/tileset_place.asm.
+rm -rf target/art; mkdir -p target/art
+64tass --cbm-prg -a src/assets/tileset.asm -l target/art/tileset_chars.lbl -L target/art/tileset_chars.lst -o target/art/tileset_chars.prg
+64tass --cbm-prg -a src/assets/palette.asm -L target/art/palette.lst -o target/art/palette.prg
+64tass --cbm-prg -a src/assets/buildings.asm -l target/art/bldgart.lbl -L target/art/bldgart.lst -o target/art/bldgart.prg
+64tass --cbm-prg -a src/assets/airport.asm -L target/art/airport_full.lst -o target/art/airport_full.prg
+64tass --cbm-prg -a src/assets/zonevar.asm -L target/art/zonevar.lst -o target/art/zonevar.prg
+python3 tools/art/pack_tileset.py
 for o in ovr-disk ovr-inspect ovr-budget ovr-disaster ovr-eval ovr-sim ovr-mmap ovr-sim2 ovr-graph ovr-newcity ovr-scenario ovr-loaddlg ovr-zones; do
     64tass --cbm-prg -a "src/overlays/$o.asm" -L "target/$o.lst" -o "target/$o"
 done
@@ -39,7 +43,7 @@ python3 tools/iff2m65.py src/assets/splash.iff target/splash
 # Disk image. Order matters (see build.bat): AUTOBOOT.C65 first, then loader.
 cd target
 args=(-n simcity -i 01 -f autoboot.c65 -w autoboot -f loader -w loader -f splash -w splash -f mega-simcity -w mega-simcity -f tile-edit -w tile-edit)
-for f in ovr-disk ovr-inspect ovr-budget ovr-disaster ovr-eval ovr-sim ovr-mmap ovr-sim2 ovr-graph ovr-newcity ovr-scenario ovr-loaddlg ovr-zones tileset uitiles palette bldgart airport zonevar; do args+=(-f "$f" -w "$f"); done
+for f in ovr-disk ovr-inspect ovr-budget ovr-disaster ovr-eval ovr-sim ovr-mmap ovr-sim2 ovr-graph ovr-newcity ovr-scenario ovr-loaddlg ovr-zones tileset uitiles airport; do args+=(-f "$f" -w "$f"); done
 rm -f mega-simcity.d81
 # Scenario cities (stage 5): ordinary format-1 save files, written as SEQ so the
 # game's LOAD path (",S,R") opens them.
