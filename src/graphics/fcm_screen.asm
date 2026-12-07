@@ -12,7 +12,33 @@ screen_mode:
 ssm_mode:
         .byte 0
 
+; The text font's CHARPTR ($D068-$D06A) as BASIC had it, taken the first time
+; either routine here runs (before they write it) and put back after CINT on the
+; way to text. The font isn't at one address everywhere: on a real MEGA65 (and
+; mega65-emu) it is in WOM, in Xemu elsewhere, so a hardcoded $02D000 garbles
+; the text on hardware.
+ssm_boot_charptr:
+        .byte 0, 0, 0
+ssm_charptr_saved:
+        .byte 0
+
+ssm_capture_charptr:
+        lda ssm_charptr_saved
+        bne _scc_done
+        lda VIC4_CHARPTRLSB
+        sta ssm_boot_charptr
+        lda VIC4_CHARPTRMSB
+        sta ssm_boot_charptr+1
+        lda VIC4_CHARPTRBNK
+        sta ssm_boot_charptr+2
+        inc ssm_charptr_saved
+_scc_done:
+        rts
+
 set_screen_mode:
+        pha
+        jsr ssm_capture_charptr
+        pla
         sta ssm_mode
         cmp #MODE_BASIC
         bne _ssm_check_fcm40
@@ -131,6 +157,7 @@ ssm_screen_off:
         rts
 
 restore_default_screen:
+        jsr ssm_capture_charptr
         lda #$47
         sta VIC4_KEY
         lda #$53
@@ -199,6 +226,15 @@ restore_default_screen:
         jsr restore_default_palette
         jsr $FF81
         jsr $FF84
+
+        ; CINT's hot-register writes recompute CHARPTR, so the boot value goes
+        ; back afterwards (the $02D000 above only covers CINT itself).
+        lda ssm_boot_charptr
+        sta VIC4_CHARPTRLSB
+        lda ssm_boot_charptr+1
+        sta VIC4_CHARPTRMSB
+        lda ssm_boot_charptr+2
+        sta VIC4_CHARPTRBNK
 
         lda #$06
         sta BORDERCOL

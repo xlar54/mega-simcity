@@ -533,6 +533,9 @@ VIC sprites — coordinate origin and basics
   • MEGA65 16-bit sprite pointers: set bit 7 of $D06E (SPRPTRBNK) to enable; each pointer-table entry is a 16-bit value = data_address / 64 (data must be 64-byte aligned). Point the table base via $D06C/$D06D. Sprite-N X/Y low bytes are $D000+2N / $D001+2N; the 9th X bit is in $D010 (one bit per sprite), and MEGA65 adds further X/Y MSB bits in $D05F/$D077/$D078. When repositioning one sprite, read-modify-write those MSB registers so you preserve the other sprites' bits.
   • Sprite priority $D01B: bit clear = sprite in front of the foreground (chars), bit set = behind. Clear the bit for cursors/selectors that must sit on top.
 
+Text font pointer (CHARPTR) when going back to a KERNAL text screen
+  • `restore_default_screen` (graphics/fcm_screen.asm; TILE-EDIT's menu, the game's quit) calls CINT ($FF81), which recomputes CHARPTR ($D068-$D06A). The font isn't at one address everywhere: on a real MEGA65 (and mega65-emu) it is in WOM, so the old hardcoded $02D000 worked only in Xemu and garbled the TILE-EDIT menu on hardware. fcm_screen.asm now keeps the boot value (taken the first time set_screen_mode / restore_default_screen runs, before either writes it) and writes it back after CINT. Don't hardcode a font address there again; $D06B is the 16-colour sprite enables, not part of the pointer.
+
 Render order with overlapping chrome
   • If a scrolling playfield shares cells with static UI chrome (an intentional overlap), draw the playfield FIRST and the chrome ON TOP each frame, or the playfield erases the chrome. Equivalently, give the chrome and the map non-overlapping cell ranges so order doesn't matter.
 
