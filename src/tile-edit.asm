@@ -1,17 +1,15 @@
 ;=======================================================================================
-; MEGA-City Tile Editor - companion FCM tile/character editor scaffold.
+; MEGA-City Tile Editor - edits an MCTS tileset (docs/TILESET_FORMAT.md): tiles of
+; any size with IDs and names, and the palette, in one file. Not tied to this game.
 ;
 ; Standalone program. It uses the same FCM screen and 1351-style mouse reader as
 ; the main game, but keeps its own screen layout and sprite setup.
 ;
-; Current first pass:
-;   * left palette strip
-;   * single-line header/status strip
-;   * right-side character browser for char RAM
-;   * resizable enlarged edit grid, one or two source pixels per screen cell
-;   * painting writes through to the selected 2x2 block of 8x8 chars
-;
-; Later passes should add disk save/export and multi-cell tile grouping.
+;   * left palette strip (click a swatch; the button under it edits the colour)
+;   * title: "#<tile ID>  <name>  <width>X<height>"
+;   * right: every char of the tileset; clicking one selects the tile it is in
+;   * grid: 3x3 chars of the selected tile, 1:1; cursor keys move over a bigger one
+;   * < > - + resize the tile, N adds a tile, R renames it, S saves (te_mcts.asm)
 ;=======================================================================================
 
         .cpu "45gs02"
@@ -79,49 +77,57 @@ TE_BROWSER_PAGE_STEP    = TE_BROWSER_W * TE_BROWSER_H
 TE_BROWSER_MAX_HI       = $03
 TE_BROWSER_MAX_LO       = $40          ; 1024 - 192 = 832 = $0340
 
-TE_EDITOR_CHAR_BASE     = 956         ; Last 68 chars in the 0..1023 browser range.
+; The editor's own chars sit at the top of the 0..1023 browser range: 16 palette
+; swatches, TE_GRID_SLOTS grid colours, 36 UI glyphs, 12 tile-name letters. The
+; document (the tileset being edited) owns chars 0 .. TE_EDITOR_CHAR_BASE-1.
+TE_GRID_SLOTS           = 32          ; distinct colours the grid can show at once
+TE_EDITOR_CHAR_BASE     = 1024 - 16 - TE_GRID_SLOTS - 36 - 12
 TE_TILESET_LOAD_SIZE    = TE_EDITOR_CHAR_BASE * 64
 TE_EXPORT_MAX_CHAR      = TE_EDITOR_CHAR_BASE - 1
 TE_EDITOR_CHAR_HI       = >TE_EDITOR_CHAR_BASE
 TE_CHAR_SOLID_BASE      = TE_EDITOR_CHAR_BASE
 TE_CHAR_GRID_BASE       = TE_EDITOR_CHAR_BASE + 16
-TE_CHAR_PANEL           = TE_EDITOR_CHAR_BASE + 32
-TE_CHAR_FRAME           = TE_EDITOR_CHAR_BASE + 33
-TE_CHAR_TEXT_BG         = TE_EDITOR_CHAR_BASE + 34
-TE_CHAR_BROWSER_BG      = TE_EDITOR_CHAR_BASE + 35
+TE_UI                   = TE_CHAR_GRID_BASE + TE_GRID_SLOTS
+TE_CHAR_PANEL           = TE_UI + 0
+TE_CHAR_FRAME           = TE_UI + 1
+TE_CHAR_TEXT_BG         = TE_UI + 2
+TE_CHAR_BROWSER_BG      = TE_UI + 3
 
-TE_TEXT_T               = TE_EDITOR_CHAR_BASE + 36
-TE_TEXT_I               = TE_EDITOR_CHAR_BASE + 37
-TE_TEXT_L               = TE_EDITOR_CHAR_BASE + 38
-TE_TEXT_E               = TE_EDITOR_CHAR_BASE + 39
-TE_TEXT_S               = TE_EDITOR_CHAR_BASE + 40
-TE_TEXT_Z               = TE_EDITOR_CHAR_BASE + 41
-TE_TEXT_COLON           = TE_EDITOR_CHAR_BASE + 42
-TE_TEXT_1               = TE_EDITOR_CHAR_BASE + 43
-TE_TEXT_6               = TE_EDITOR_CHAR_BASE + 44
-TE_TEXT_X               = TE_EDITOR_CHAR_BASE + 45
-TE_TEXT_D               = TE_EDITOR_CHAR_BASE + 46
-TE_TEXT_2               = TE_EDITOR_CHAR_BASE + 47
-TE_TEXT_4               = TE_EDITOR_CHAR_BASE + 48
-TE_TEXT_8               = TE_EDITOR_CHAR_BASE + 49
-TE_TEXT_3               = TE_EDITOR_CHAR_BASE + 50
-TE_TEXT_0               = TE_EDITOR_CHAR_BASE + 51
-TE_TEXT_5               = TE_EDITOR_CHAR_BASE + 52
-TE_TEXT_7               = TE_EDITOR_CHAR_BASE + 53
-TE_TEXT_9               = TE_EDITOR_CHAR_BASE + 54
-TE_TEXT_MINUS           = TE_EDITOR_CHAR_BASE + 55
-TE_CHAR_PAGE_UP         = TE_EDITOR_CHAR_BASE + 56
-TE_CHAR_PAGE_DOWN       = TE_EDITOR_CHAR_BASE + 57
-TE_TEXT_R               = TE_EDITOR_CHAR_BASE + 58
-TE_TEXT_G               = TE_EDITOR_CHAR_BASE + 59
-TE_TEXT_B               = TE_EDITOR_CHAR_BASE + 60
-TE_TEXT_P               = TE_EDITOR_CHAR_BASE + 61
-TE_TEXT_A               = TE_EDITOR_CHAR_BASE + 62
-TE_CHAR_PALETTE_MARKER  = TE_EDITOR_CHAR_BASE + 63
-TE_TEXT_C               = TE_EDITOR_CHAR_BASE + 64
-TE_TEXT_F               = TE_EDITOR_CHAR_BASE + 65
-TE_TEXT_H               = TE_EDITOR_CHAR_BASE + 66
-TE_TEXT_HASH            = TE_EDITOR_CHAR_BASE + 67
+TE_TEXT_T               = TE_UI + 4
+TE_TEXT_I               = TE_UI + 5
+TE_TEXT_L               = TE_UI + 6
+TE_TEXT_E               = TE_UI + 7
+TE_TEXT_S               = TE_UI + 8
+TE_TEXT_Z               = TE_UI + 9
+TE_TEXT_COLON           = TE_UI + 10
+TE_TEXT_1               = TE_UI + 11
+TE_TEXT_6               = TE_UI + 12
+TE_TEXT_X               = TE_UI + 13
+TE_TEXT_D               = TE_UI + 14
+TE_TEXT_2               = TE_UI + 15
+TE_TEXT_4               = TE_UI + 16
+TE_TEXT_8               = TE_UI + 17
+TE_TEXT_3               = TE_UI + 18
+TE_TEXT_0               = TE_UI + 19
+TE_TEXT_5               = TE_UI + 20
+TE_TEXT_7               = TE_UI + 21
+TE_TEXT_9               = TE_UI + 22
+TE_TEXT_MINUS           = TE_UI + 23
+TE_CHAR_PAGE_UP         = TE_UI + 24
+TE_CHAR_PAGE_DOWN       = TE_UI + 25
+TE_TEXT_R               = TE_UI + 26
+TE_TEXT_G               = TE_UI + 27
+TE_TEXT_B               = TE_UI + 28
+TE_TEXT_P               = TE_UI + 29
+TE_TEXT_A               = TE_UI + 30
+TE_CHAR_PALETTE_MARKER  = TE_UI + 31
+TE_TEXT_C               = TE_UI + 32
+TE_TEXT_F               = TE_UI + 33
+TE_TEXT_H               = TE_UI + 34
+TE_TEXT_HASH            = TE_UI + 35
+TE_CHAR_NAME_BASE       = TE_UI + 36  ; 12 chars: the tile name, drawn from the ROM font
+        .cerror TE_CHAR_NAME_BASE + 12 != 1024, "editor chars must end at 1023"
+        .cerror (>TE_EDITOR_CHAR_BASE) != (>1023), "te_set_editor_char needs one high byte for every editor char"
 
 TE_FILENAME_MAX         = 32
 
@@ -177,23 +183,13 @@ _te_tm_wait:
         cmp #'2'
         beq _te_tm_load
         cmp #'3'
-        beq _te_tm_load_palette
-        cmp #'4'
         beq _te_tm_enter_editor
         bra _te_tm_wait
 
 _te_tm_new:
-        jsr te_prepare_text_screen
-        ldx #<te_msg_new_title
-        ldy #>te_msg_new_title
-        jsr te_print_string
+        jsr te_new_document
         jsr te_set_default_filename
-        jsr te_clear_editable_charset
-        ldx #<te_msg_new
-        ldy #>te_msg_new
-        jsr te_print_string
-        jsr te_get_key
-        bra te_text_menu
+        jmp te_enter_editor
 
 _te_tm_load:
         jsr te_prepare_text_screen
@@ -203,41 +199,15 @@ _te_tm_load:
         jsr te_prompt_filename
         lda te_filename_len
         beq te_text_menu
-        jsr te_load_tileset_from_disk
-        bcc _te_tm_loaded
-        ldx #<te_msg_load_fail
-        ldy #>te_msg_load_fail
+        jsr te_mcts_load
+        bcc _te_tm_enter_editor
+        jsr te_print_string             ; X/Y = what went wrong
+        ldx #<te_msg_press_key
+        ldy #>te_msg_press_key
         jsr te_print_string
         jsr te_get_key
-        bra te_text_menu
-_te_tm_loaded:
-        ldx #<te_msg_loaded
-        ldy #>te_msg_loaded
-        jsr te_print_string
-        jsr te_get_key
-        bra te_text_menu
-
-_te_tm_load_palette:
-        jsr te_prepare_text_screen
-        ldx #<te_msg_load_palette_title
-        ldy #>te_msg_load_palette_title
-        jsr te_print_string
-        jsr te_prompt_palette_filename
-        lda te_palette_filename_len
-        beq te_text_menu
-        jsr te_load_palette_from_disk
-        bcc _te_tm_palette_loaded
-        ldx #<te_msg_palette_load_fail
-        ldy #>te_msg_palette_load_fail
-        jsr te_print_string
-        jsr te_get_key
-        bra te_text_menu
-_te_tm_palette_loaded:
-        ldx #<te_msg_palette_loaded
-        ldy #>te_msg_palette_loaded
-        jsr te_print_string
-        jsr te_get_key
-        bra te_text_menu
+        jsr te_new_document             ; a half-read file is no document
+        jmp te_text_menu
 
 _te_tm_enter_editor:
         jmp te_enter_editor
@@ -350,42 +320,6 @@ _te_psf_input:
         sta te_prompt_keep_existing
         bra te_prompt_filename_read_loop
 
-te_prompt_palette_filename:
-        ldx #<te_msg_palette_filename
-        ldy #>te_msg_palette_filename
-        jsr te_print_string
-        lda #0
-        sta te_palette_filename_len
-        jmp te_prompt_palette_filename_loop
-
-te_prompt_save_palette_filename:
-        ldx #<te_msg_save_palette_filename
-        ldy #>te_msg_save_palette_filename
-        jsr te_print_string
-        lda te_palette_filename_len
-        beq _te_pspf_input
-        lda #'['
-        jsr KERNAL_CHROUT
-        ldx #0
-_te_pspf_show_current:
-        cpx te_palette_filename_len
-        bcs _te_pspf_show_done
-        lda te_palette_filename_buf,x
-        jsr KERNAL_CHROUT
-        inx
-        bra _te_pspf_show_current
-_te_pspf_show_done:
-        lda #']'
-        jsr KERNAL_CHROUT
-        lda #' '
-        jsr KERNAL_CHROUT
-_te_pspf_input:
-        lda #0
-        sta te_filename_new_len
-        lda #1
-        sta te_prompt_keep_existing
-        bra te_prompt_palette_filename_read_loop
-
 te_prompt_save_export_filename:
         ldx #<te_msg_save_export_filename
         ldy #>te_msg_save_export_filename
@@ -473,65 +407,6 @@ _te_pef_commit_loop:
 _te_pef_keep:
         rts
 
-te_prompt_palette_filename_loop:
-        lda #0
-        sta te_filename_new_len
-        sta te_prompt_keep_existing
-        jsr te_input_cursor_show
-te_prompt_palette_filename_read_loop:
-        jsr te_get_key
-        cmp #$0D
-        beq _te_ppf_done
-        cmp #$14
-        beq _te_ppf_backspace
-        cmp #$08
-        beq _te_ppf_backspace
-        jsr te_is_cursor_key
-        bcs te_prompt_palette_filename_read_loop
-        cmp #$20
-        bcc te_prompt_palette_filename_read_loop
-        ldx te_filename_new_len
-        cpx #TE_FILENAME_MAX
-        bcs te_prompt_palette_filename_read_loop
-        sta te_filename_new_buf,x
-        pha
-        inc te_filename_new_len
-        jsr te_input_cursor_hide
-        pla
-        jsr KERNAL_CHROUT
-        jsr te_input_cursor_show
-        bra te_prompt_palette_filename_read_loop
-_te_ppf_backspace:
-        lda te_filename_new_len
-        beq te_prompt_palette_filename_read_loop
-        jsr te_input_cursor_hide
-        dec te_filename_new_len
-        lda #$14
-        jsr KERNAL_CHROUT
-        jsr te_input_cursor_show
-        bra te_prompt_palette_filename_read_loop
-_te_ppf_done:
-        jsr te_input_cursor_hide
-        lda #$0D
-        jsr KERNAL_CHROUT
-        lda te_filename_new_len
-        bne _te_ppf_commit
-        lda te_prompt_keep_existing
-        bne _te_ppf_keep
-_te_ppf_commit:
-        lda te_filename_new_len
-        sta te_palette_filename_len
-        ldx #0
-_te_ppf_commit_loop:
-        cpx te_palette_filename_len
-        bcs _te_ppf_keep
-        lda te_filename_new_buf,x
-        sta te_palette_filename_buf,x
-        inx
-        bra _te_ppf_commit_loop
-_te_ppf_keep:
-        rts
-
 te_prompt_filename_loop:
         lda #0
         sta te_filename_new_len
@@ -610,14 +485,12 @@ _te_sfts_menu_wait:
         cmp #'1'
         beq te_save_tiles_from_text_screen
         cmp #'2'
-        beq te_save_palette_from_text_screen
-        cmp #'3'
         beq te_export_asm_from_text_screen
-        cmp #'4'
+        cmp #'3'
         beq te_export_palette_asm_from_text_screen
-        cmp #'5'
+        cmp #'4'
         beq _te_sfts_return_editor
-        cmp #'6'
+        cmp #'5'
         beq _te_sfts_exit_basic
         bra _te_sfts_menu_wait
 _te_sfts_return_editor:
@@ -639,8 +512,7 @@ _te_sfts_prompt:
         lda te_filename_len
         bne +
         jsr te_set_default_filename
-+       jsr te_prompt_char_range
-        jsr te_file_exists_tileset
++       jsr te_file_exists_tileset
         bcs _te_sfts_save
         jsr te_confirm_replace
         bcc _te_sfts_save
@@ -649,7 +521,7 @@ _te_sfts_prompt:
         jsr te_print_string
         bra _te_sfts_prompt
 _te_sfts_save:
-        jsr te_save_tileset_to_disk
+        jsr te_mcts_save
         bcs _te_sfts_fail
         ldx #<te_msg_saved
         ldy #>te_msg_saved
@@ -660,40 +532,6 @@ _te_sfts_fail:
         ldy #>te_msg_save_fail
         jsr te_print_string
 _te_sfts_wait:
-        jsr te_get_key
-        jmp te_resume_editor
-
-te_save_palette_from_text_screen:
-        jsr te_prepare_text_screen
-        ldx #<te_msg_save_palette_title
-        ldy #>te_msg_save_palette_title
-        jsr te_print_string
-_te_spfts_prompt:
-        jsr te_prompt_save_palette_filename
-        lda te_palette_filename_len
-        bne +
-        jsr te_set_default_palette_filename
-+       jsr te_prompt_palette_range
-        jsr te_file_exists_palette
-        bcs _te_spfts_save
-        jsr te_confirm_replace
-        bcc _te_spfts_save
-        ldx #<te_msg_choose_new_filename
-        ldy #>te_msg_choose_new_filename
-        jsr te_print_string
-        bra _te_spfts_prompt
-_te_spfts_save:
-        jsr te_save_palette_to_disk
-        bcs _te_spfts_fail
-        ldx #<te_msg_palette_saved
-        ldy #>te_msg_palette_saved
-        jsr te_print_string
-        bra _te_spfts_wait
-_te_spfts_fail:
-        ldx #<te_msg_palette_save_fail
-        ldy #>te_msg_palette_save_fail
-        jsr te_print_string
-_te_spfts_wait:
         jsr te_get_key
         jmp te_resume_editor
 
@@ -783,16 +621,16 @@ te_draw_start_menu:
         #TEXT_AT 5, 7, te_start_new_help
         #TEXT_AT 7, 4, te_start_load_tiles
         #TEXT_AT 8, 7, te_start_load_tiles_help
-        #TEXT_AT 10, 4, te_start_load_palette
-        #TEXT_AT 11, 7, te_start_load_palette_help
-        #TEXT_AT 13, 4, te_start_enter
-        #TEXT_AT 14, 7, te_start_enter_help
+        #TEXT_AT 10, 4, te_start_enter
+        #TEXT_AT 11, 7, te_start_enter_help
 
-        #TEXT_AT 17, 4, te_start_controls
-        #TEXT_AT 18, 7, te_start_mouse
-        #TEXT_AT 19, 7, te_start_cursor
-        #TEXT_AT 20, 7, te_start_shift_s
-        #TEXT_AT 23, 4, te_start_select
+        #TEXT_AT 14, 4, te_start_controls
+        #TEXT_AT 15, 7, te_start_mouse
+        #TEXT_AT 16, 7, te_start_cursor
+        #TEXT_AT 17, 7, te_start_resize
+        #TEXT_AT 18, 7, te_start_tilekeys
+        #TEXT_AT 19, 7, te_start_shift_s
+        #TEXT_AT 22, 4, te_start_select
         rts
 
 te_clear_text_screen_direct:
@@ -895,372 +733,6 @@ _te_scfp_ascii:
         sec
         sbc #$40
 _te_scfp_done:
-        rts
-
-te_load_tileset_from_disk:
-        lda #TILESET_STAGE_BANK
-        ldx #$00
-        jsr KERNAL_SETBNK
-        lda #0
-        ldx #8
-        ldy #0
-        jsr KERNAL_SETLFS
-        lda te_filename_len
-        ldx #<te_filename_buf
-        ldy #>te_filename_buf
-        jsr KERNAL_SETNAM
-        lda #$40
-        ldx #<TILESET_STAGE_ADDR
-        ldy #>TILESET_STAGE_ADDR
-        jsr KERNAL_LOAD
-        bcs _te_ltf_fail
-        stx te_load_end
-        sty te_load_end+1
-
-        sec
-        lda te_load_end
-        sbc #<(TILESET_STAGE_ADDR + 2)
-        sta te_load_size
-        lda te_load_end+1
-        sbc #>(TILESET_STAGE_ADDR + 2)
-        bcc _te_ltf_fail
-        sta te_load_size+1
-
-        lda te_load_size+1
-        cmp #>TE_TILESET_LOAD_SIZE
-        bcc _te_ltf_copy
-        bne _te_ltf_clamp
-        lda te_load_size
-        cmp #<TE_TILESET_LOAD_SIZE
-        bcc _te_ltf_copy
-_te_ltf_clamp:
-        lda #<TE_TILESET_LOAD_SIZE
-        sta te_load_size
-        lda #>TE_TILESET_LOAD_SIZE
-        sta te_load_size+1
-_te_ltf_copy:
-        lda te_load_size
-        ora te_load_size+1
-        beq _te_ltf_fail
-        jsr te_clear_editable_charset
-        jsr te_dma_stage_to_charset
-        clc
-        rts
-_te_ltf_fail:
-        sec
-        rts
-
-te_load_palette_from_disk:
-        lda #TILESET_STAGE_BANK
-        ldx #$00
-        jsr KERNAL_SETBNK
-        lda #0
-        ldx #8
-        ldy #0
-        jsr KERNAL_SETLFS
-        lda te_palette_filename_len
-        ldx #<te_palette_filename_buf
-        ldy #>te_palette_filename_buf
-        jsr KERNAL_SETNAM
-        lda #$40
-        ldx #<TILESET_STAGE_ADDR
-        ldy #>TILESET_STAGE_ADDR
-        jsr KERNAL_LOAD
-        bcs _te_lpf_fail
-        stx te_load_end
-        sty te_load_end+1
-
-        sec
-        lda te_load_end
-        sbc #<(TILESET_STAGE_ADDR + 2)
-        sta te_load_size
-        lda te_load_end+1
-        sbc #>(TILESET_STAGE_ADDR + 2)
-        bcc _te_lpf_fail
-        sta te_load_size+1
-
-        lda te_load_size+1
-        cmp #>TE_PALETTE_FILE_SIZE
-        bcc _te_lpf_fail
-        bne _te_lpf_copy
-        lda te_load_size
-        cmp #<TE_PALETTE_FILE_SIZE
-        bcc _te_lpf_fail
-_te_lpf_copy:
-        jsr te_dma_stage_to_palette_shadow
-        jsr te_apply_palette_shadow
-        lda #1
-        sta te_palette_loaded
-        clc
-        rts
-_te_lpf_fail:
-        sec
-        rts
-
-te_dma_stage_to_charset:
-        lda te_load_size
-        sta _te_dsc_count
-        lda te_load_size+1
-        sta _te_dsc_count+1
-        lda #$00
-        sta $D707
-        .byte $80, $00
-        .byte $81, $00
-        .byte $00
-        .byte $00
-_te_dsc_count:
-        .word 0
-        .word TILESET_STAGE_ADDR + 2
-        .byte TILESET_STAGE_BANK
-        .word $0000
-        .byte `CHAR_DATA
-        .byte $00
-        .word $0000
-        rts
-
-te_dma_stage_to_palette_shadow:
-        lda #$00
-        sta $D707
-        .byte $80, $00
-        .byte $81, $00
-        .byte $00
-        .byte $00
-        .word TE_PALETTE_FILE_SIZE
-        .word TILESET_STAGE_ADDR + 2
-        .byte TILESET_STAGE_BANK
-        .word te_palette_red
-        .byte $00
-        .byte $00
-        .word $0000
-        rts
-
-te_prepare_tile_save_range:
-        lda te_export_start
-        sta te_save_chunk_src
-        lda te_export_start+1
-        sta te_save_chunk_src+1
-        ldx #6
-_te_pts_start_shift:
-        asl te_save_chunk_src
-        rol te_save_chunk_src+1
-        dex
-        bne _te_pts_start_shift
-
-        sec
-        lda te_export_end
-        sbc te_export_start
-        sta te_save_remaining
-        lda te_export_end+1
-        sbc te_export_start+1
-        sta te_save_remaining+1
-        inc te_save_remaining
-        bne _te_pts_count_ready
-        inc te_save_remaining+1
-_te_pts_count_ready:
-        ldx #6
-_te_pts_count_shift:
-        asl te_save_remaining
-        rol te_save_remaining+1
-        dex
-        bne _te_pts_count_shift
-        rts
-
-te_save_tileset_to_disk:
-        lda te_filename_len
-        bne +
-        jsr te_set_default_filename
-+       jsr te_scratch_tileset
-
-        lda #1
-        ldx #8
-        ldy #1
-        jsr KERNAL_SETLFS
-
-        lda #$00
-        ldx #$00
-        jsr KERNAL_SETBNK
-
-        jsr te_build_save_name
-        lda te_save_len
-        ldx #<te_save_buf
-        ldy #>te_save_buf
-        jsr KERNAL_SETNAM
-
-        jsr KERNAL_OPEN
-        bcs _te_std_fail
-
-        ldx #1
-        jsr KERNAL_CHKOUT
-        bcs _te_std_close_fail
-
-        ; PRG load address header. The tile editor skips these two bytes on load.
-        lda #$00
-        jsr KERNAL_CHROUT
-        lda #$00
-        jsr KERNAL_CHROUT
-
-        jsr te_prepare_tile_save_range
-_te_std_loop:
-        lda te_save_remaining
-        ora te_save_remaining+1
-        beq _te_std_close_ok
-
-        lda te_save_remaining+1
-        beq _te_std_partial
-        lda #0
-        sta te_save_chunk_size_lo
-        lda #1
-        sta te_save_chunk_size_hi
-        bra _te_std_dma
-_te_std_partial:
-        lda te_save_remaining
-        sta te_save_chunk_size_lo
-        lda #0
-        sta te_save_chunk_size_hi
-
-_te_std_dma:
-        lda te_save_chunk_size_lo
-        sta te_save_dma_size
-        lda te_save_chunk_size_hi
-        sta te_save_dma_size+1
-        lda te_save_chunk_src
-        sta te_save_dma_src
-        lda te_save_chunk_src+1
-        sta te_save_dma_src+1
-        jsr te_save_dma_run
-
-        ldx #0
-        lda te_save_chunk_size_hi
-        bne _te_std_write_full
-_te_std_write_short:
-        lda te_save_chunk_buf,x
-        jsr KERNAL_CHROUT
-        inx
-        cpx te_save_chunk_size_lo
-        bne _te_std_write_short
-        bra _te_std_advance
-_te_std_write_full:
-        lda te_save_chunk_buf,x
-        jsr KERNAL_CHROUT
-        inx
-        bne _te_std_write_full
-
-_te_std_advance:
-        clc
-        lda te_save_chunk_src
-        adc te_save_chunk_size_lo
-        sta te_save_chunk_src
-        lda te_save_chunk_src+1
-        adc te_save_chunk_size_hi
-        sta te_save_chunk_src+1
-
-        sec
-        lda te_save_remaining
-        sbc te_save_chunk_size_lo
-        sta te_save_remaining
-        lda te_save_remaining+1
-        sbc te_save_chunk_size_hi
-        sta te_save_remaining+1
-        bra _te_std_loop
-
-_te_std_close_ok:
-        lda #1
-        jsr KERNAL_CLOSE
-        jsr KERNAL_CLRCHN
-        clc
-        rts
-
-_te_std_close_fail:
-        lda #1
-        jsr KERNAL_CLOSE
-        jsr KERNAL_CLRCHN
-_te_std_fail:
-        sec
-        rts
-
-te_save_palette_to_disk:
-        jsr te_scratch_palette
-
-        lda #1
-        ldx #8
-        ldy #1
-        jsr KERNAL_SETLFS
-
-        lda #$00
-        ldx #$00
-        jsr KERNAL_SETBNK
-
-        jsr te_build_palette_save_name
-        lda te_save_len
-        ldx #<te_save_buf
-        ldy #>te_save_buf
-        jsr KERNAL_SETNAM
-
-        jsr KERNAL_OPEN
-        bcs _te_spd_fail
-
-        ldx #1
-        jsr KERNAL_CHKOUT
-        bcs _te_spd_close_fail
-
-        ; PRG-style dummy header so the game loader can KERNAL_LOAD later and
-        ; copy the 768-byte palette body from +2, just like tile data.
-        lda #$00
-        jsr KERNAL_CHROUT
-        lda #$00
-        jsr KERNAL_CHROUT
-
-        lda te_palette_range_start
-        sta te_i
-_te_spd_red_loop:
-        ldx te_i
-        lda te_palette_red,x
-        jsr KERNAL_CHROUT
-        lda te_i
-        cmp te_palette_range_end
-        beq _te_spd_green_start
-        inc te_i
-        bra _te_spd_red_loop
-
-_te_spd_green_start:
-        lda te_palette_range_start
-        sta te_i
-_te_spd_green_loop:
-        ldx te_i
-        lda te_palette_green,x
-        jsr KERNAL_CHROUT
-        lda te_i
-        cmp te_palette_range_end
-        beq _te_spd_blue_start
-        inc te_i
-        bra _te_spd_green_loop
-
-_te_spd_blue_start:
-        lda te_palette_range_start
-        sta te_i
-_te_spd_blue_loop:
-        ldx te_i
-        lda te_palette_blue,x
-        jsr KERNAL_CHROUT
-        lda te_i
-        cmp te_palette_range_end
-        beq _te_spd_close_ok
-        inc te_i
-        bra _te_spd_blue_loop
-
-_te_spd_close_ok:
-        lda #1
-        jsr KERNAL_CLOSE
-        jsr KERNAL_CLRCHN
-        clc
-        rts
-
-_te_spd_close_fail:
-        lda #1
-        jsr KERNAL_CLOSE
-        jsr KERNAL_CLRCHN
-_te_spd_fail:
-        sec
         rts
 
 te_save_asm_to_disk:
@@ -1497,29 +969,6 @@ _te_bsn_done:
         sta te_scratch_len
         rts
 
-te_scratch_palette:
-        jsr te_build_palette_scratch_name
-
-        lda #15
-        ldx #8
-        ldy #15
-        jsr KERNAL_SETLFS
-
-        lda #$00
-        ldx #$00
-        jsr KERNAL_SETBNK
-
-        lda te_scratch_len
-        ldx #<te_scratch_buf
-        ldy #>te_scratch_buf
-        jsr KERNAL_SETNAM
-
-        jsr KERNAL_OPEN
-        lda #15
-        jsr KERNAL_CLOSE
-        jsr KERNAL_CLRCHN
-        rts
-
 te_scratch_export:
         jsr te_build_export_scratch_name
 
@@ -1545,10 +994,6 @@ te_scratch_export:
 
 te_file_exists_tileset:
         jsr te_build_exists_command_tileset
-        jmp te_file_exists_from_command
-
-te_file_exists_palette:
-        jsr te_build_exists_command_palette
         jmp te_file_exists_from_command
 
 te_file_exists_export:
@@ -1645,39 +1090,6 @@ _te_bect_copy_new:
         iny
         bra _te_bect_copy_new
 _te_bect_done:
-        txa
-        clc
-        adc #2
-        sta te_command_len
-        rts
-
-te_build_exists_command_palette:
-        lda #$52
-        sta te_command_buf
-        lda #':'
-        sta te_command_buf+1
-        ldx #0
-_te_becp_copy_old:
-        cpx te_palette_filename_len
-        bcs _te_becp_equals
-        lda te_palette_filename_buf,x
-        sta te_command_buf+2,x
-        inx
-        bra _te_becp_copy_old
-_te_becp_equals:
-        lda #'='
-        sta te_command_buf+2,x
-        inx
-        ldy #0
-_te_becp_copy_new:
-        cpy te_palette_filename_len
-        bcs _te_becp_done
-        lda te_palette_filename_buf,y
-        sta te_command_buf+2,x
-        inx
-        iny
-        bra _te_becp_copy_new
-_te_becp_done:
         txa
         clc
         adc #2
@@ -1948,26 +1360,6 @@ te_clamp_range_value_to_palette:
 _te_crvtp_done:
         rts
 
-te_build_palette_scratch_name:
-        lda #$53
-        sta te_scratch_buf
-        lda #':'
-        sta te_scratch_buf+1
-        ldx #0
-_te_bpsn_copy:
-        cpx te_palette_filename_len
-        bcs _te_bpsn_done
-        lda te_palette_filename_buf,x
-        sta te_scratch_buf+2,x
-        inx
-        bra _te_bpsn_copy
-_te_bpsn_done:
-        txa
-        clc
-        adc #2
-        sta te_scratch_len
-        rts
-
 te_build_export_scratch_name:
         lda #$53
         sta te_scratch_buf
@@ -2015,31 +1407,6 @@ _te_bsv_suffix:
         stx te_save_len
         rts
 
-te_build_palette_save_name:
-        ldx #0
-_te_bpsv_copy:
-        cpx te_palette_filename_len
-        bcs _te_bpsv_suffix
-        lda te_palette_filename_buf,x
-        sta te_save_buf,x
-        inx
-        bra _te_bpsv_copy
-_te_bpsv_suffix:
-        lda #','
-        sta te_save_buf,x
-        inx
-        lda #$50
-        sta te_save_buf,x
-        inx
-        lda #','
-        sta te_save_buf,x
-        inx
-        lda #$57
-        sta te_save_buf,x
-        inx
-        stx te_save_len
-        rts
-
 te_build_export_save_name:
         lda #'0'
         sta te_save_buf
@@ -2072,24 +1439,6 @@ _te_besv_suffix:
         sta te_save_len
         rts
 
-te_save_dma_run:
-        lda #$00
-        sta $D707
-        .byte $80, $00
-        .byte $81, $00
-        .byte $00
-        .byte $00
-te_save_dma_size:
-        .word 0
-te_save_dma_src:
-        .word 0
-        .byte `CHAR_DATA
-        .word te_save_chunk_buf
-        .byte $00
-        .byte $00
-        .word $0000
-        rts
-
 te_set_default_filename:
         ldx #0
 _te_sdf_loop:
@@ -2100,18 +1449,6 @@ _te_sdf_loop:
         bra _te_sdf_loop
 _te_sdf_done:
         stx te_filename_len
-        rts
-
-te_set_default_palette_filename:
-        ldx #0
-_te_sdpf_loop:
-        lda te_default_palette_filename,x
-        beq _te_sdpf_done
-        sta te_palette_filename_buf,x
-        inx
-        bra _te_sdpf_loop
-_te_sdpf_done:
-        stx te_palette_filename_len
         rts
 
 te_set_default_export_filename:
@@ -2155,28 +1492,22 @@ te_start_rule:
         .text "--------------------"
         .byte 0
 te_start_new:
-        .text "1) NEW TILE SET"
+        .text "1) NEW TILESET"
         .byte 0
 te_start_new_help:
-        .text "START WITH BLANK FCM CHARS."
+        .text "ONE BLANK 2X2 TILE, DEFAULT PALETTE."
         .byte 0
 te_start_load_tiles:
-        .text "2) LOAD TILE SET"
+        .text "2) LOAD TILESET"
         .byte 0
 te_start_load_tiles_help:
-        .text "LOAD AN EXISTING DISK FILE."
-        .byte 0
-te_start_load_palette:
-        .text "3) LOAD PALETTE"
-        .byte 0
-te_start_load_palette_help:
-        .text "LOAD PALETTE DATA FIRST."
+        .text "AN MCTS FILE: TILES, NAMES, PALETTE."
         .byte 0
 te_start_enter:
-        .text "4) ENTER EDITOR"
+        .text "3) ENTER EDITOR"
         .byte 0
 te_start_enter_help:
-        .text "START EDITING WITH LOADED DATA."
+        .text "KEEP EDITING THE CURRENT TILESET."
         .byte 0
 te_start_controls:
         .text "IN EDITOR CONTROLS:"
@@ -2185,42 +1516,19 @@ te_start_mouse:
         .text "MOUSE PORT 1"
         .byte 0
 te_start_cursor:
-        .text "CURSOR KEYS TO EXPAND CANVAS"
+        .text "CURSOR KEYS SCROLL A BIG TILE"
+        .byte 0
+te_start_resize:
+        .text "< > NARROWER/WIDER  - + SHORTER/TALLER"
+        .byte 0
+te_start_tilekeys:
+        .text "N NEW TILE  R RENAME TILE"
         .byte 0
 te_start_shift_s:
-        .text "SHIFT-S FOR SAVE OPTIONS"
+        .text "S SAVE OPTIONS  Q QUIT"
         .byte 0
 te_start_select:
-        .text "SELECT 1-4:"
-        .byte 0
-te_msg_menu:
-        .text "1) NEW TILE SET"
-        .byte $0D
-        .text "   START WITH BLANK FCM CHARS."
-        .byte $0D, $0D
-        .text "2) LOAD TILE SET"
-        .byte $0D
-        .text "   LOAD AN EXISTING DISK FILE."
-        .byte $0D, $0D
-        .text "3) LOAD PALETTE"
-        .byte $0D
-        .text "   LOAD PALETTE DATA FIRST."
-        .byte $0D, $0D
-        .text "4) ENTER EDITOR"
-        .byte $0D
-        .text "   START EDITING WITH LOADED DATA."
-        .byte $0D, $0D
-        .text "IN EDITOR CONTROLS:"
-        .byte $0D
-        .text "  MOUSE PORT 1"
-        .byte $0D
-        .text "  CURSOR KEYS EXPAND"
-        .byte $0D
-        .text "  CANVAS SIZE"
-        .byte $0D
-        .text "  SHIFT-S FOR SAVE OPTIONS"
-        .byte $0D, $0D
-        .text "SELECT 1-4: "
+        .text "SELECT 1-3:"
         .byte 0
 te_msg_new_title:
         .text "New Tile Set"
@@ -2232,11 +1540,6 @@ te_msg_load_tiles_title:
         .byte $0D
         .text "------------"
         .byte $0D, $0D, 0
-te_msg_load_palette_title:
-        .text "Load Palette"
-        .byte $0D
-        .text "------------"
-        .byte $0D, $0D, 0
 te_msg_new:
         .text "New tile set ready."
         .byte $0D
@@ -2245,47 +1548,34 @@ te_msg_new:
 te_msg_filename:
         .text "Filename: "
         .byte 0
-te_msg_palette_filename:
-        .text "Filename: "
-        .byte 0
 te_msg_save_title:
-        .text "Save Tiles"
+        .text "Save Tileset"
         .byte $0D
-        .text "----------"
+        .text "------------"
         .byte $0D, $0D, 0
 te_msg_save_menu_title:
         .text "Save Options:"
         .byte $0D
         .byte $0D, $0D, 0
 te_msg_save_menu:
-        .text "1) Save Tiles"
+        .text "1) Save Tileset (tiles + palette)"
         .byte $0D
-        .text "2) Save Palette"
+        .text "2) Export Char Data as ASM"
         .byte $0D
-        .text "3) Export Tile Data as ASM"
+        .text "3) Export Palette Data as ASM"
         .byte $0D
-        .text "4) Export Palette Data as ASM"
+        .text "4) Return to Editor"
         .byte $0D
-        .text "5) Return to Editor"
-        .byte $0D
-        .text "6) Exit to BASIC"
+        .text "5) Exit to BASIC"
         .byte $0D, $0D
-        .text "Select 1-6: "
+        .text "Select 1-5: "
         .byte 0
 te_msg_save_filename:
-        .text "Filename: "
-        .byte 0
-te_msg_save_palette_filename:
         .text "Filename: "
         .byte 0
 te_msg_save_export_filename:
         .text "Filename: "
         .byte 0
-te_msg_save_palette_title:
-        .text "Save Palette"
-        .byte $0D
-        .text "------------"
-        .byte $0D, $0D, 0
 te_msg_export_title:
         .text "Export Tile Data as ASM"
         .byte $0D
@@ -2325,11 +1615,7 @@ te_msg_choose_new_filename:
         .byte 0
 te_msg_saved:
         .byte $0D
-        .text "Tiles saved. Press any key."
-        .byte $0D, 0
-te_msg_palette_saved:
-        .byte $0D
-        .text "Palette saved. Press any key."
+        .text "Tileset saved. Press any key."
         .byte $0D, 0
 te_msg_export_saved:
         .byte $0D
@@ -2342,10 +1628,6 @@ te_msg_palette_export_saved:
 te_msg_save_fail:
         .byte $0D
         .text "Save failed. Press any key."
-        .byte $0D, 0
-te_msg_palette_save_fail:
-        .byte $0D
-        .text "Palette save failed. Press any key."
         .byte $0D, 0
 te_msg_export_save_fail:
         .byte $0D
@@ -2367,20 +1649,41 @@ te_msg_loaded:
         .byte $0D
         .text "Press any key."
         .byte $0D, 0
-te_msg_palette_loaded:
+te_msg_load_fail:
         .byte $0D
-        .text "Palette loaded."
+        .text "Load failed (no such file?)."
+        .byte 0
+te_msg_not_mcts:
+        .byte $0D
+        .text "Not an MCTS tileset (version 1, 256-colour chars)."
+        .byte 0
+te_msg_too_many:
+        .byte $0D
+        .text "Too many tiles (the editor holds 255)."
+        .byte 0
+te_msg_too_big:
+        .byte $0D
+        .text "Too many chars for the editor."
+        .byte 0
+te_msg_short:
+        .byte $0D
+        .text "The file ends early: it is damaged."
+        .byte 0
+te_msg_press_key:
         .byte $0D
         .text "Press any key."
         .byte $0D, 0
-te_msg_load_fail:
+te_msg_rename:
+        .text "Rename Tile"
         .byte $0D
-        .text "Load failed. Press any key."
-        .byte $0D, 0
-te_msg_palette_load_fail:
+        .text "-----------"
+        .byte $0D, $0D
+        .text "Now: "
+        .byte 0
+te_msg_rename_new:
         .byte $0D
-        .text "Palette load failed. Press any key."
-        .byte $0D, 0
+        .text "New name (up to 10, RETURN keeps it): "
+        .byte 0
 
 ;=======================================================================================
 ; Entry and loop.
@@ -2390,11 +1693,8 @@ tile_edit_entry:
         cld
         cli
         jsr te_set_default_filename
-        jsr te_set_default_palette_filename
         jsr te_set_default_export_filename
-        jsr te_clear_editable_charset
-        lda #0
-        sta te_palette_loaded
+        jsr te_new_document
         jmp te_text_menu
 
 te_enter_editor:
@@ -2490,34 +1790,52 @@ _te_ck_process_key:
         lda te_editor_mode
         bne _te_ck_palette_mode
 
+        ; MEGA_KEYQUEUE gives ASCII, GETIN PETSCII: letters are matched as both
+        ; upper ($4x/$5x) and lower ($6x/$7x) byte values.
         lda te_key
-        cmp #'Q'
+        cmp #$51                        ; Q
         beq _te_ck_quit
-        cmp #'q'
+        cmp #$71
         beq _te_ck_quit
         cmp #KEY_CRSR_UP
-        beq _te_ck_shorter
+        beq _te_ck_view_up
         cmp #KEY_CRSR_UP_ALT
-        beq _te_ck_shorter
+        beq _te_ck_view_up
         cmp #KEY_CRSR_DOWN
-        beq _te_ck_taller
+        beq _te_ck_view_down
         cmp #KEY_CRSR_RIGHT
-        beq _te_ck_wider
+        beq _te_ck_view_right
         cmp #KEY_CRSR_LEFT
-        beq _te_ck_narrower
+        beq _te_ck_view_left
         cmp #KEY_CRSR_LEFT_ALT
+        beq _te_ck_view_left
+        cmp #'>'
+        beq _te_ck_wider
+        cmp #'<'
         beq _te_ck_narrower
-        cmp #'S'
+        cmp #'+'
+        beq _te_ck_taller
+        cmp #'-'
+        beq _te_ck_shorter
+        cmp #$53                        ; S
         beq _te_ck_save
-        cmp #'s'
+        cmp #$73
         beq _te_ck_save
+        cmp #$4E                        ; N
+        beq _te_ck_new_tile
+        cmp #$6E
+        beq _te_ck_new_tile
+        cmp #$52                        ; R
+        beq _te_ck_rename
+        cmp #$72
+        beq _te_ck_rename
 _te_ck_done:
         rts
 _te_ck_palette_mode:
         lda te_key
-        cmp #'Q'
+        cmp #$51
         beq _te_ck_quit
-        cmp #'q'
+        cmp #$71
         beq _te_ck_quit
         rts
 _te_ck_quit:
@@ -2525,41 +1843,70 @@ _te_ck_quit:
         sta te_quit
         rts
 
+; Cursor keys move the 3x3 view over a bigger tile.
+_te_ck_view_right:
+        inc te_view_cx
+        bra _te_ck_view
+_te_ck_view_down:
+        inc te_view_cy
+        bra _te_ck_view
+_te_ck_view_left:
+        lda te_view_cx
+        beq _te_ck_done
+        dec te_view_cx
+        bra _te_ck_view
+_te_ck_view_up:
+        lda te_view_cy
+        beq _te_ck_done
+        dec te_view_cy
+_te_ck_view:
+        jsr te_fit_view                 ; clamps to the tile
+        jmp te_resize_grid
+
+; < > - + resize the tile itself (what is at a column/row stays there).
 _te_ck_wider:
-        lda te_grid_w
-        cmp #TE_GRID_MAX_W
+        lda te_tile_w
+        cmp #TE_TILE_MAX
         bcs _te_ck_done
-        clc
-        adc #8
-        sta te_grid_w
-        jmp te_resize_grid
-
+        inc a
+        ldx te_tile_h
+        bra _te_ck_resize
 _te_ck_narrower:
-        lda te_grid_w
-        cmp #TE_GRID_MIN_W
-        beq _te_ck_done
-        sec
-        sbc #8
-        sta te_grid_w
-        jmp te_resize_grid
-
+        lda te_tile_w
+        cmp #2
+        bcc _te_ck_done
+        dec a
+        ldx te_tile_h
+        bra _te_ck_resize
 _te_ck_taller:
-        lda te_grid_h
-        cmp #TE_GRID_MAX_H
+        ldx te_tile_h
+        cpx #TE_TILE_MAX
         bcs _te_ck_done
-        clc
-        adc #8
-        sta te_grid_h
-        jmp te_resize_grid
-
+        inx
+        lda te_tile_w
+        bra _te_ck_resize
 _te_ck_shorter:
-        lda te_grid_h
-        cmp #TE_GRID_MIN_H
-        beq _te_ck_done
-        sec
-        sbc #8
-        sta te_grid_h
-        jmp te_resize_grid
+        ldx te_tile_h
+        cpx #2
+        bcc _te_ck_done
+        dex
+        lda te_tile_w
+_te_ck_resize:
+        sta te_new_w
+        stx te_new_h
+        jsr te_resize_tile
+        bcs _te_ck_full
+        jmp te_show_tile
+_te_ck_full:
+        jmp te_flash_border
+
+_te_ck_new_tile:
+        jsr te_add_tile
+        bcs _te_ck_full
+        jmp te_show_tile
+
+_te_ck_rename:
+        jmp te_rename_tile
 
 _te_ck_save:
         jmp te_save_from_text_screen
@@ -2591,67 +1938,7 @@ te_draw_static_ui:
         sta te_rect_h
         jsr te_fill_rect
 
-        jsr te_draw_title
-        jsr te_draw_size_text
-        rts
-
-te_draw_title:
-        lda #<TE_CHAR_TEXT_BG
-        sta te_rect_char
-        lda #0
-        sta te_rect_x
-        sta te_rect_y
-        lda #17
-        sta te_rect_w
-        lda #1
-        sta te_rect_h
-        jsr te_fill_rect
-
-        jsr te_draw_edit_word
-        ldx #5
-        ldy #0
-        lda #<TE_TEXT_C
-        jsr te_set_editor_char
-        inx
-        lda #<TE_TEXT_H
-        jsr te_set_editor_char
-        inx
-        lda #<TE_TEXT_A
-        jsr te_set_editor_char
-        inx
-        lda #<TE_TEXT_R
-        jsr te_set_editor_char
-        ldx #10
-        lda #<TE_TEXT_HASH
-        jsr te_set_editor_char
-
-        lda te_active_char+1
-        lsr
-        lsr
-        lsr
-        lsr
-        ldx #11
-        ldy #0
-        jsr te_draw_hex_digit
-        lda te_active_char+1
-        and #$0F
-        ldx #12
-        ldy #0
-        jsr te_draw_hex_digit
-        lda te_active_char
-        lsr
-        lsr
-        lsr
-        lsr
-        ldx #13
-        ldy #0
-        jsr te_draw_hex_digit
-        lda te_active_char
-        and #$0F
-        ldx #14
-        ldy #0
-        jsr te_draw_hex_digit
-        rts
+        jmp te_draw_title
 
 te_draw_edit_word:
         ldx #0
@@ -2667,89 +1954,6 @@ te_draw_edit_word:
         inx
         lda #<TE_TEXT_T
         jsr te_set_editor_char
-        rts
-
-te_draw_size_text:
-        lda #<TE_CHAR_TEXT_BG
-        sta te_rect_char
-        lda #17
-        sta te_rect_x
-        lda #0
-        sta te_rect_y
-        lda #6
-        sta te_rect_w
-        lda #1
-        sta te_rect_h
-        jsr te_fill_rect
-
-        ldx #17
-        ldy #0
-        lda te_grid_w
-        jsr te_draw_size_number
-        ldx te_num_x
-        ldy #0
-        lda #<TE_TEXT_X
-        jsr te_set_editor_char
-        inc te_num_x
-        ldx te_num_x
-        ldy #0
-        lda te_grid_h
-        jsr te_draw_size_number
-        rts
-
-te_draw_hex_digit:
-        stx te_num_x
-        sty te_num_y
-        and #$0F
-        tax
-        lda te_hex_digit_chars,x
-        ldx te_num_x
-        ldy te_num_y
-        jsr te_set_editor_char
-        inc te_num_x
-        rts
-
-te_draw_size_number:
-        stx te_num_x
-        sty te_num_y
-        cmp #8
-        beq _te_dsn_8
-        cmp #16
-        beq _te_dsn_16
-        cmp #24
-        beq _te_dsn_24
-        lda #<TE_TEXT_3
-        sta te_num_tens
-        lda #<TE_TEXT_2
-        sta te_num_ones
-        bra _te_dsn_draw
-_te_dsn_24:
-        lda #<TE_TEXT_2
-        sta te_num_tens
-        lda #<TE_TEXT_4
-        sta te_num_ones
-        bra _te_dsn_draw
-_te_dsn_8:
-        lda #<TE_TEXT_8
-        sta te_num_ones
-        bra _te_dsn_draw_one
-_te_dsn_16:
-        lda #<TE_TEXT_1
-        sta te_num_tens
-        lda #<TE_TEXT_6
-        sta te_num_ones
-_te_dsn_draw:
-        ldx te_num_x
-        ldy te_num_y
-        lda te_num_tens
-        jsr te_set_editor_char
-        inc te_num_x
-_te_dsn_draw_one:
-        ldx te_num_x
-        ldy te_num_y
-        lda te_num_ones
-        jsr te_set_editor_char
-        inc te_num_x
         rts
 
 te_draw_browser_controls:
@@ -3097,7 +2301,7 @@ _te_agc_find:
         bra _te_agc_find
 _te_agc_add:
         lda te_grid_color_count
-        cmp #16
+        cmp #TE_GRID_SLOTS
         bcs _te_agc_done
         tax
         lda te_grid_color_value
@@ -3133,7 +2337,7 @@ _te_rgc_have_color:
 
         inc te_i
         lda te_i
-        cmp #16
+        cmp #TE_GRID_SLOTS
         bne _te_rgc_loop
         rts
 
@@ -3166,7 +2370,7 @@ _te_ctgs_found:
 
 _te_ctgs_add:
         lda te_grid_color_count
-        cmp #16
+        cmp #TE_GRID_SLOTS
         bcs _te_ctgs_fallback
         tax
         stx te_grid_color_slot
@@ -3300,7 +2504,6 @@ te_resize_grid:
         jsr te_recalc_tile_cells
         jsr te_build_grid_color_cache
         jsr te_clear_grid_area
-        jsr te_draw_size_text
         jsr te_draw_grid
         jsr te_select_base_char_as_active
         jmp te_draw_title
@@ -3487,16 +2690,44 @@ _te_tbc_grid:
         adc te_browser_pick_col
         clc
         adc te_browser_scroll
-        sta te_selected_char
+        sta te_find_char
         lda te_browser_scroll+1
         adc #0
-        sta te_selected_char+1
-
-        jsr te_load_selected_char_to_grid
-        jsr te_draw_grid
-        jsr te_select_base_char_as_active
-        jsr te_draw_title
-        jsr te_position_browser_cursor
+        sta te_find_char+1
+        jsr te_tile_of_char             ; past the last tile: nothing to pick
+        bcs _te_tbc_eat
+        jsr te_select_tile
+        ; show the clicked char's corner of the tile: offset = row * w + col
+        sec
+        lda te_find_char
+        sbc te_selected_char
+        sta te_off
+        lda te_find_char+1
+        sbc te_selected_char+1
+        sta te_off+1
+        ldy #0
+_te_tbc_div:
+        lda te_off+1
+        bne _te_tbc_sub
+        lda te_off
+        cmp te_tile_w
+        bcc _te_tbc_divided
+_te_tbc_sub:
+        sec
+        lda te_off
+        sbc te_tile_w
+        sta te_off
+        lda te_off+1
+        sbc #0
+        sta te_off+1
+        iny
+        bra _te_tbc_div
+_te_tbc_divided:
+        sta te_view_cx
+        sty te_view_cy
+        jsr te_fit_view
+        jsr te_show_tile
+_te_tbc_eat:
         sec
         rts
 
@@ -3525,7 +2756,6 @@ te_try_grid_paint:
         jsr te_display_to_edit_origin
         jsr te_draw_one_grid_cell
         jsr te_write_selected_grid_cell
-        jsr te_draw_title
         jsr te_position_browser_cursor
         sec
         rts
@@ -3554,7 +2784,6 @@ te_update_grid_hover_char:
 
         jsr te_display_to_edit_origin
         jsr te_select_active_char_from_grid
-        jsr te_draw_title
         jmp te_position_browser_cursor
 _te_ughc_done:
         rts
@@ -4138,42 +3367,41 @@ te_select_base_char_as_active:
         rts
 
 te_select_active_char_from_grid:
-        jsr te_select_base_char_as_active
-
-        lda te_edit_x
-        lsr
-        lsr
-        lsr
-        sta te_char_cell_x
-
         lda te_edit_y
         lsr
         lsr
         lsr
-        sta te_char_cell_y
+        clc
+        adc te_view_cy
+        sta MULTINA
+        lda te_tile_w
+        sta MULTINB
         lda #0
-        sta te_char_cell_offset
-_te_sac_row_offset:
-        lda te_char_cell_y
-        beq _te_sac_have_row_offset
+        sta MULTINA+1
+        sta MULTINA+2
+        sta MULTINA+3
+        sta MULTINB+1
+        sta MULTINB+2
+        sta MULTINB+3
+        lda te_edit_x
+        lsr
+        lsr
+        lsr
         clc
-        lda te_char_cell_offset
-        adc te_tile_cell_cols
-        sta te_char_cell_offset
-        dec te_char_cell_y
-        bra _te_sac_row_offset
-_te_sac_have_row_offset:
+        adc te_view_cx
         clc
-        lda te_char_cell_offset
-        adc te_char_cell_x
-        sta te_char_cell_offset
-
+        adc MULTOUT
+        sta te_active_char
+        lda MULTOUT+1
+        adc #0
+        sta te_active_char+1
         clc
         lda te_active_char
-        adc te_char_cell_offset
+        adc te_selected_char
         sta te_active_char
-        bcc _te_sac_pixel_offset
-        inc te_active_char+1
+        lda te_active_char+1
+        adc te_selected_char+1
+        sta te_active_char+1
 
 _te_sac_pixel_offset:
         lda te_edit_y
@@ -4462,10 +3690,6 @@ mouse_update_city_cursor:
 
 te_init_document:
         lda #0
-        sta te_selected_char
-        sta te_selected_char+1
-        sta te_active_char
-        sta te_active_char+1
         sta te_browser_scroll
         sta te_browser_scroll+1
         sta te_selected_color
@@ -4473,11 +3697,65 @@ te_init_document:
         sta te_editor_mode
         sta te_quit
         sta te_mouse_left_latch
-        lda #TE_GRID_START_W
-        sta te_grid_w
-        lda #TE_GRID_START_H
-        sta te_grid_h
-        jsr te_recalc_tile_cells
+        ldx #0
+        jsr te_select_tile              ; sets the grid size from tile 0
+        jsr te_select_base_char_as_active
+        jmp te_recalc_tile_cells
+
+; After a tile is picked, made or resized: browser page, grid, title, cursor.
+te_show_tile:
+        jsr te_scroll_browser_to_tile
+        jsr te_draw_browser_controls
+        jsr te_draw_browser
+        jsr te_resize_grid              ; grid + title
+        jmp te_position_browser_cursor
+
+; Page the browser so the tile's first char shows (rows of 8, clamped).
+te_scroll_browser_to_tile:
+        sec
+        lda te_selected_char
+        sbc te_browser_scroll
+        sta te_off
+        lda te_selected_char+1
+        sbc te_browser_scroll+1
+        bne _te_sbt_move                ; before the page, or far past it
+        lda te_off
+        cmp #TE_BROWSER_PAGE_STEP
+        bcc _te_sbt_done
+_te_sbt_move:
+        lda te_selected_char
+        and #$F8
+        sta te_browser_scroll
+        lda te_selected_char+1
+        sta te_browser_scroll+1
+        cmp #TE_BROWSER_MAX_HI
+        bcc _te_sbt_done
+        bne _te_sbt_clamp
+        lda te_browser_scroll
+        cmp #TE_BROWSER_MAX_LO + 1
+        bcc _te_sbt_done
+_te_sbt_clamp:
+        lda #TE_BROWSER_MAX_LO
+        sta te_browser_scroll
+        lda #TE_BROWSER_MAX_HI
+        sta te_browser_scroll+1
+_te_sbt_done:
+        rts
+
+; No room for that: a short red border flash.
+te_flash_border:
+        lda BORDERCOL
+        pha
+        lda #2
+        sta BORDERCOL
+        ldx #8
+-       phx
+        jsr te_wait_frame
+        plx
+        dex
+        bne -
+        pla
+        sta BORDERCOL
         rts
 
 te_init_palette:
@@ -4841,7 +4119,7 @@ te_palette_green:
 te_palette_blue:
         .fill 256, 0
 te_grid_color_cache:
-        .fill 16, 0
+        .fill TE_GRID_SLOTS, 0
 
 te_digit_chars:
         .byte <TE_TEXT_0, <TE_TEXT_1, <TE_TEXT_2, <TE_TEXT_3, <TE_TEXT_4
@@ -5324,6 +4602,9 @@ te_button_down:
 ; Reused low-level modules.
 ;=======================================================================================
 
+        .include "te_mcts.asm"
         .include "graphics/fcm_screen.asm"
         .include "graphics/fcm_core.asm"
         .include "mouse.asm"
+
+        .cerror * > $8000, "TILE-EDIT must end below $8000 (ROM shows there under the SYS MAP)"

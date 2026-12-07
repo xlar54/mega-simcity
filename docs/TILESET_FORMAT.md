@@ -165,3 +165,29 @@ What this game uses on top of the format:
   | 3 | Zones: residential, commercial, industrial and their variants |
   | 4 | Buildings: stations, power plants, stadium, seaport, airport |
   | 5 | Effects: fire, debris, traffic |
+- **What an edit can change:** pixels, names, categories, the palette and new
+  tiles are all fine. The game expects each tile it uses at its built-in size:
+  resizing one of those stops the game at boot with "the tileset's size is
+  wrong for tile N" until the code is changed to match.
+- **Seaport and airport:** these are stored as whole pictures, but the game
+  shares identical characters inside them. Where a character appears more
+  than once, the game takes the first copy, so edit that one.
+
+## TILE-EDIT
+
+On the game disk: `RUN "TILE-EDIT"`, then 2 and the file name (`tileset`).
+
+| Key or action | Does |
+|---|---|
+| Click a character on the right | Selects the tile it belongs to |
+| Cursor keys | Move the 3×3 view over a tile bigger than 3×3 |
+| `<` `>` | Tile one character narrower / wider (up to 32) |
+| `-` `+` | Tile one character shorter / taller (up to 32) |
+| `N` | New blank tile, the current tile's size, the next free ID |
+| `R` | Rename the tile (up to 10 characters) |
+| `S` | Save menu: save the tileset, or export characters or palette as source |
+| `Q` | Quit |
+
+Resizing keeps each character at its column and row. Characters outside the
+new size are dropped and new ones are blank. The editor holds up to 255 tiles
+and 928 characters.
