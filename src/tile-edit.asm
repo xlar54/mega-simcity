@@ -2727,6 +2727,11 @@ _te_tbc_divided:
         sty te_view_cy
         jsr te_fit_view
         jsr te_show_tile
+        lda te_find_char                ; the yellow box stays on the char clicked,
+        sta te_active_char              ; not the tile's first one
+        lda te_find_char+1
+        sta te_active_char+1
+        jsr te_position_browser_cursor
 _te_tbc_eat:
         sec
         rts
