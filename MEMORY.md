@@ -27,6 +27,7 @@ The MEGA65 has three memory areas this project uses:
 | Text set BOT | `$0C800-$0DFFF` | `TXS_BOT_ADDR`: the lower half of the same bars |
 | Text set PAPER | `$0E000-$0F7FF` | `TXS_PAPER_ADDR`: glyphs on ledger paper (the budget) |
 | Zone variants F | `$0F800-$0FC7F` | one building picture (9 doubled chars), see "Zone variants" |
+| Riot sprite frames | `$0FCC0-$0FFBF` | `RIOT_SPR_ADDR`: 4 x 192 B, 16-colour, sprite 4 (`boot_big_sprites`) |
 | Wait-screen black char | `$0FFC0-$0FFFF` | `ZV_WAIT_BLACK_ADDR`: the loader's boot wait screen only |
 | **Bank 1** | `$10000-$11FFF` | **RESERVED — C65 KERNAL/DOS workspace, do not use** |
 | Airport cursor | `$12000` | `AIRPORT_RT_ADDR` (`boot_expand_chars`) |

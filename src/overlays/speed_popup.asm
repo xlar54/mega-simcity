@@ -1,5 +1,6 @@
 ;=======================================================================================
-; Speed popup (inline, lives in main.prg).
+; Speed popup (part of ovr-disaster: speed_invoke in disaster.asm streams the
+; overlay in and enters it at OVR_WINDOW_ADDR + 3).
 ;
 ; A small 3-radio-button popup for picking the game speed. Opened by clicking
 ; the SPEED button on the top strip; closed by the OK button (overlay
@@ -20,7 +21,7 @@
 ; space between.) The whole row is the click target -- not just the
 ; checkbox -- so the user has a comfortably-sized hit zone.
 ;
-; popup_body_click_hook (popup.asm) is registered in speed_invoke and
+; popup_body_click_hook (popup.asm) is registered in speed_open and
 ; auto-cleared by overlay_close on the next OK click.
 ;=======================================================================================
 
@@ -29,12 +30,12 @@ SPEED_CHECKBOX_COL_LOCAL = 2     ; popup-local col of the checkboxes (all 3 rows
 SPEED_LABEL_X_LOCAL     = SPEED_CHECKBOX_COL_LOCAL * 2 + 3   ; physical column (thin text)
 
 ;---------------------------------------------------------------------------------------
-; speed_invoke
+; speed_open
 ; Toolbar dispatch jumps here on a SPEED-button click. Sets up the default
 ; popup geometry, opens with "SPEED" title, registers the body-click hook,
 ; and renders the 3 radio rows with a checkmark on the active row.
 ;---------------------------------------------------------------------------------------
-speed_invoke:
+speed_open:
         jsr overlay_set_default_geometry
         inc popup_h                     ; one more row: a gap under the title bar
         ; Register the body-click handler before overlay_open so any frame
@@ -152,7 +153,7 @@ _sror_done:
 
 ;---------------------------------------------------------------------------------------
 ; speed_body_click
-; Registered as popup_body_click_hook in speed_invoke. Fired by overlay_
+; Registered as popup_body_click_hook in speed_open. Fired by overlay_
 ; handle_click when a click lands anywhere outside the OK rect while the
 ; speed popup is open. If the click is on one of the 3 rows (vertically),
 ; update sim_speed to that row's index and re-render. Other coords are

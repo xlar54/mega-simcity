@@ -578,9 +578,16 @@ act_frame:      .byte 0
 ; whole 64x42 picture is inside the visible map (sprites are never clipped).
 ; While big_breath is set (ovr-sim: the monster stopped to breathe fire) it
 ; shows the fire-breath frame instead of walking.
+;
+; How each kind is drawn (big_k* tables, indexed by kind - 1): the monster is
+; both sprites X- and Y-expanded (64x42); the tornado is the same 32x21 art
+; Y-expanded only (32x42, centred in the 64 px box); the riot is sprite 4
+; alone, 16x21 unexpanded (RIOT_SPR_ADDR frames, the crowd in its top 16
+; rows, centred on the cell). The 64x42 box is still what must fit the view.
 BIG_NONE                = 0
 BIG_TORNADO             = 1
 BIG_MONSTER             = 2
+BIG_RIOT                = 3
 BIG_AX                  = 32        ; sprite left = point x - BIG_AX
 BIG_AY                  = 36        ; sprite top  = point y - BIG_AY (feet / tip low)
 BIG_VIS_W               = MAIN_TILE_COLS * CITY_TILE_PIXELS - 64
@@ -590,10 +597,11 @@ BIG_SNAP                = 24        ; further than this from the target: jump th
 
 big_frame:
         lda disaster_active         ; New City / load / the end: drop it
-        and #DIS_ACTIVE_TORNADO | DIS_ACTIVE_MONSTER
+        and #DIS_ACTIVE_TORNADO | DIS_ACTIVE_MONSTER | DIS_ACTIVE_RIOT
         bne +
         sta big_kind
-+       lda big_breath              ; fire-breath frames left
++       jsr wind_frame              ; the tornado's wind (audio.asm)
+        lda big_breath              ; fire-breath frames left
         beq +
         dec big_breath
 +       lda big_kind
@@ -687,11 +695,14 @@ _bf_vis:
         bcs _bf_off
         dex
         bpl _bf_vis
-        ; hardware position: sprite 5 sits 32 px right of sprite 4 (X bit 8 of
-        ; each in $D010 bits 4 / 5)
+        ; hardware position: the box's top left plus the kind's offsets; sprite
+        ; 5 sits big_kx5 px right of sprite 4 (X bit 8 of each in $D010 bits 4 / 5)
+        ldy big_kind
         lda big_s+1
         clc
         adc #ACT_VIS_TOP + MAIN_PIXEL_Y + SPRITE_SCREEN_Y
+        clc
+        adc big_kyo-1,y
         sta SPRITE4_Y
         sta SPRITE5_Y
         ldx #0
@@ -704,23 +715,30 @@ _bf_vis:
         adc sprite_x_fix
         bcc +
         inx
++       clc
+        adc big_kxo-1,y
+        bcc +
+        inx
 +       sta SPRITE4_X
         ldy #$10
         jsr _bf_msb
+        ldy big_kind
         clc
-        adc #32
+        adc big_kx5-1,y
         bcc +
         inx
 +       sta SPRITE5_X
         ldy #$20
         jsr _bf_msb
-        ; frame: tornado (act_frame / 4) & 3; monster walking + 4 (right) / + 8
-        ; (left); breathing fire 12 / 13
+        ; frame: tornado / riot (act_frame / 4) & 3; monster walking + 4 (right)
+        ; / + 8 (left); breathing fire 12 / 13
         lda act_frame
         lsr
         lsr
         and #3
         ldy big_kind
+        cpy #BIG_RIOT
+        beq _bf_riot
         cpy #BIG_MONSTER
         bne _bf_shape
         ora #BIG_FR_MON_R
@@ -743,13 +761,31 @@ _bf_shape:
         lda #>BIG_SPR_PTR
         sta mouse_sprite_ptrs + 9
         sta mouse_sprite_ptrs + 11
+        bra _bf_show
+_bf_riot:                                   ; pointer = RIOT_SPR_PTR + frame * 3
+        sta act_lo
+        asl
+        adc act_lo
+        adc #<RIOT_SPR_PTR
+        sta mouse_sprite_ptrs + 8
+        lda #>RIOT_SPR_PTR
+        adc #0
+        sta mouse_sprite_ptrs + 9
+_bf_show:
         lda #0                              ; pixel value 0 is transparent
         sta SPRITE4_COLOR
         sta SPRITE5_COLOR
         lda #$30
         tsb SPRITE_16COLOUR
+        trb SPRITE_X_EXPAND
+        trb SPRITE_Y_EXPAND
+        trb SPRITE_ENABLE
+        ldy big_kind
+        lda big_kxe-1,y
         tsb SPRITE_X_EXPAND
+        lda big_kye-1,y
         tsb SPRITE_Y_EXPAND
+        lda big_ken-1,y
         tsb SPRITE_ENABLE
         rts
 _bf_off:
@@ -770,6 +806,15 @@ _bf_msb:                                    ; Y = the sprite's $D010 bit, X = bi
         .cerror BIG_FR_MON_R != 4 || BIG_FR_MON_L != 8 || BIG_FR_FIRE_R != 12 || BIG_FR_FIRE_L != 13, "big_frame: frame numbering"
         .cerror BIG_FRAME_BYTES != 6 * 64, "big_frame: a frame is 6 sprite blocks"
 
+; per kind (tornado, monster, riot): sprite 4 x / y from the box's top left,
+; sprite 5 x from sprite 4, X-expand, Y-expand and enable bits
+big_kxo:        .byte 16, 0, BIG_AX - 8
+big_kyo:        .byte 0, 0, BIG_AY - 8
+big_kx5:        .byte 16, 32, 0
+big_kxe:        .byte $00, $30, $00
+big_kye:        .byte $30, $30, $00
+big_ken:        .byte $30, $30, $10
+        .cerror BIG_RIOT != 3, "big_k* tables: tornado, monster, riot"
 big_off:        .byte BIG_AX - 8, BIG_AY - 8 + ACT_VIS_TOP
 big_lim:        .byte BIG_VIS_W, BIG_VIS_H
 big_kind:       .byte 0                     ; BIG_* (ovr-sim)

@@ -390,6 +390,77 @@ def truck_frames():
     return out
 
 
+# --- riot: a 16-colour sprite 4 (16x16 of 16x21, 1:1), four frames ----------------------
+# Three rioters seen from above at an angle, in BIG_PAL (sprite 4's colours).
+# The one on the left winds up and throws a burning bottle that arcs to the
+# right over the frames; the other two shake their fists in turn. A dark
+# outline and a drop shadow, like the truck, so it reads over the map.
+def person(pix, x, y, shirt, arm, skin=B):
+    """A 4x7 figure with its top-left at x, y. arm: None, 'up', 'back'."""
+    rows = [
+        ".hh.",
+        ".ss.",
+        "cccc",
+        "cccc",
+        ".cc.",
+        ".dd.",
+        ".dd.",
+    ]
+    for dy, r in enumerate(rows):
+        for dx, ch in enumerate(r):
+            v = {"h": d, "s": skin, "c": shirt, "d": n}.get(ch)
+            if v:
+                pix[y + dy][x + dx] = v
+    if arm == "up":                 # fist raised above the right shoulder
+        pix[y + 2][x + 4] = shirt
+        pix[y + 1][x + 4] = skin
+        pix[y][x + 4] = skin
+    elif arm == "back":             # winding up: hand behind the head
+        pix[y][x + 3] = skin
+        pix[y - 1][x + 3] = skin
+
+
+def riot_frames():
+    out = []
+    # the bottle's path (x, y of its body) per frame; None = in the hand
+    bottle = [None, (6, 1), (10, 0), (13, 2)]
+    for f in range(4):
+        pix = [[0] * 16 for _ in range(H)]
+        person(pix, 6, 5, R, "up" if f in (1, 3) else None)          # back middle
+        person(pix, 11, 8, Wt, "up" if f in (0, 2) else None, skin=b)  # right
+        person(pix, 1, 8, G, "back" if f == 0 else "up")              # the thrower
+        if bottle[f] is None:
+            bx, by = 4, 5                    # held behind the head
+        else:
+            bx, by = bottle[f]
+        pix[by + 1][bx] = M                  # the bottle
+        pix[by][bx] = Y                      # its burning rag
+        if by > 0:
+            pix[by - 1][bx] = O
+        if bx - 1 >= 0 and f:
+            pix[by][bx - 1] = O              # a flicker trailing behind
+        # dark outline round everything but the flame
+        flame = (Y, O)
+        add = []
+        for y in range(H):
+            for x in range(16):
+                if pix[y][x]:
+                    continue
+                for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    xx, yy = x + dx, y + dy
+                    if 0 <= xx < 16 and 0 <= yy < H and pix[yy][xx] not in (0,) + flame:
+                        add.append((x, y))
+                        break
+        for x, y in add:
+            pix[y][x] = K
+        for y in range(H - 1, 0, -1):        # drop shadow: 1 px down-right
+            for x in range(15, 0, -1):
+                if pix[y][x] == 0 and pix[y - 1][x - 1] == K and y > 5:
+                    pix[y][x] = N_DARK
+        out.append(("riot %d" % f, pix))
+    return out
+
+
 def mirror(pix):
     return [list(reversed(r)) for r in pix]
 
@@ -482,6 +553,12 @@ def main():
         emit(lines, label, spr16_bytes(pix, 0))
     lines.append("big_sprites_end:")
     lines.append("        .cerror big_sprites_end - truck_sprites != TRUCK_FRAMES * 192, \"truck sprite block size\"")
+    rf = riot_frames()
+    lines.append("riot_sprites:                   ; RIOT_SPR_ADDR (the loader DMAs it there)")
+    for label, pix in rf:
+        emit(lines, label, spr16_bytes(pix, 0))
+    lines.append("riot_sprites_end:")
+    lines.append("        .cerror riot_sprites_end - riot_sprites != RIOT_FRAMES * 192, \"riot sprite block size\"")
 
     def nsw(v):
         return ((v & 0x0F) << 4) | (v >> 4)
@@ -498,9 +575,10 @@ def main():
     if len(sys.argv) > 1:
         preview(sys.argv[1], fr)
         truck_preview(sys.argv[1].replace(".png", "-truck.png"), tr)
+        truck_preview(sys.argv[1].replace(".png", "-riot.png"), rf, BIG_PAL)
 
 
-def truck_preview(path, tr):
+def truck_preview(path, tr, pal=TRUCK_PAL):
     from PIL import Image
     S = 8
     img = Image.new("RGB", (len(tr) * (16 * S + 8), 18 * S + 8), (112, 84, 52))
@@ -511,7 +589,7 @@ def truck_preview(path, tr):
                 if pix[y][x]:
                     for dy in range(S):
                         for dx in range(S):
-                            px[i * (16 * S + 8) + 4 + x * S + dx, 4 + y * S + dy] = TRUCK_PAL[pix[y][x]]
+                            px[i * (16 * S + 8) + 4 + x * S + dx, 4 + y * S + dy] = pal[pix[y][x]]
     img.save(path)
     print("preview", path)
 

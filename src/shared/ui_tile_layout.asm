@@ -305,6 +305,14 @@ BIG_FRAME_COUNT         = 14
 ; entries of the sprite bank (truck_sprite_pal); 14 / 15 flash.
 TRUCK_SPR_ADDR          = BIG_SPR_ADDR + BIG_FRAME_COUNT * BIG_FRAME_BYTES
 TRUCK_SPR_PTR           = TRUCK_SPR_ADDR / 64
+; The riot (actors.asm big_frame, BIG_RIOT): RIOT_FRAMES 16-colour frames of
+; 192 bytes for sprite 4 (its colours are BIG_PAL), DMA'd by boot_big_sprites
+; into bank 0 between zone variant region F ($0F800-$0FC7F) and the loader's
+; wait-screen char ($0FFC0, ZV_WAIT_BLACK_ADDR; used only before the game).
+RIOT_SPR_ADDR           = $0FCC0
+RIOT_SPR_PTR            = RIOT_SPR_ADDR / 64
+RIOT_FRAMES             = 4
+        .cerror RIOT_SPR_ADDR < $0FC80 || RIOT_SPR_ADDR + RIOT_FRAMES * 192 > $0FFC0, "riot sprites must sit in $0FC80-$0FFBF"
 TRUCK_FRAMES            = 4
         .cerror TRUCK_SPR_ADDR + TRUCK_FRAMES * 192 > DBL_AP_ADDR_END, "truck sprites run into the colour-RAM mirror"
         .cerror (<BIG_SPR_PTR) + BIG_FRAME_COUNT * 6 > 256, "big actor sprite pointers must not carry into the high byte"

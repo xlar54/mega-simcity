@@ -32,8 +32,15 @@ DISASTER_RIOT           = 5
 DISASTER_MONSTER        = 6
 DISASTER_MELTDOWN       = 7
 DIS_ACTIVE_MONSTER      = $08
+DIS_ACTIVE_RIOT         = $10       ; set by ovr-sim2 riot_tick (not a monthly news bit)
 
+; The speed popup lives in ovr-disaster too (overlays/speed_popup.asm): it is
+; entered at OVR_WINDOW_ADDR + 3 instead of + 0.
+speed_invoke:
+        ldy #3
+        .byte $2C                   ; bit abs: skips the ldy #0
 disaster_invoke:
+        ldy #0
         lda #$00
         sta $D707
         .byte $80, ATTIC_OVR_DISASTER_MB
@@ -48,13 +55,28 @@ disaster_invoke:
         .byte $00
         .word $0000
 
+        cpy #0
+        bne +
         jmp OVR_WINDOW_ADDR
++       jmp OVR_WINDOW_ADDR + 3
 
 disaster_selected:
         .byte DISASTER_NONE
 ; disaster_pending (picked in the popup, not started yet) and disaster_active
 ; (DIS_ACTIVE_* bits: news bar, tick gate) are in news.asm's save_block.
 sim_open_budget:    .byte 0             ; ovr-sim goto asks for the budget window
+
+; The riot (ovr-sim2 riot_tick walks it along the roads, one cell per disaster
+; tick; actors.asm big_frame draws it as BIG_RIOT). ovr-sim sets riot_req when
+; the riot is picked, resets these on New City / load, and lights the cell
+; ovr-sim2 queues in riot_tx / riot_ty (riot_tq = 1) on its next tick.
+riot_req:           .byte 0             ; non-zero: ovr-sim2 starts a riot
+riot_steps:         .byte 0             ; ticks left, 0 = no riot
+riot_x:             .byte 0             ; the cell it is on (a road)
+riot_y:             .byte 0
+riot_tq:            .byte 0             ; 1: light riot_tx / riot_ty
+riot_tx:            .byte 0
+riot_ty:            .byte 0
 
 ; Earthquake screen shake. ovr-sim quake_start sets shake_n = SHAKE_FRAMES;
 ; app_loop calls shake_frame once a frame, right after wait_frame, whatever

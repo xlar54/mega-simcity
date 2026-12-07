@@ -265,6 +265,9 @@ siren_start:
         lda #$0F
         ldy #SID_MODE_VOL
         jsr siren_put
+        lda #0                      ; the wind's filter routing off (wind_frame)
+        ldy #SID_RES_FILT
+        jsr siren_put
         lda #$09                    ; horns: quick attack, full sustain
         ldy #SID_VOICE1 + SID_AD
         jsr siren_put
@@ -374,6 +377,77 @@ _sk_horn_off:
         jmp siren_put
 _sk_done:
         rts
+
+;=======================================================================================
+; Tornado wind: voice 3 of SID 2 and SID 3 (the siren's pair, so it is centred),
+; noise through a resonant band-pass filter. Once a frame from big_frame: while
+; the tornado runs (big_kind = BIG_TORNADO) the cutoff sweeps with two
+; triangles of act_frame (a slow one, ~5 s, and a quick one, ~1.3 s) for the
+; whoooosh, and the volume swells with the slow one. When it ends the voice
+; releases (a ~1.5 s fade); the filter stays set until the siren next starts.
+;=======================================================================================
+wind_frame:
+        lda big_kind
+        cmp #BIG_TORNADO
+        beq _wf_on
+        lda wind_on
+        beq _wf_rts
+        lda #0
+        sta wind_on
+        lda #SID_CTRL_NOISE         ; release
+        ldy #SID_VOICE3 + SID_CTRL
+        jmp siren_put
+_wf_on:
+        lda wind_on
+        bne +
+        inc wind_on
+        ldx #0
+-       ldy wind_tab,x
+        bmi +
+        lda wind_tab+1,x
+        jsr siren_put
+        inx
+        inx
+        bra -
++       lda act_frame               ; slow triangle 0..127
+        bpl +
+        eor #$FF
++       lsr
+        lsr
+        sta wind_slow               ; 0..31
+        lsr
+        lsr
+        clc
+        adc #8
+        ora #SID_MODE_BP            ; volume 8..15
+        ldy #SID_MODE_VOL
+        jsr siren_put
+        lda act_frame               ; quick triangle
+        asl
+        asl
+        bpl +
+        eor #$FF
++       lsr
+        lsr
+        clc
+        adc wind_slow
+        adc #$10                    ; cutoff $10..$50 (high byte)
+        ldy #SID_FC_HI
+        jsr siren_put
+        lda #$C0 | SID_FILT_VOICE3  ; resonance $C, voice 3 filtered
+        ldy #SID_RES_FILT
+        jmp siren_put
+_wf_rts:
+        rts
+
+wind_tab:
+        .byte SID_VOICE3 + SID_FREQ_LO, $00, SID_VOICE3 + SID_FREQ_HI, $38
+        .byte SID_VOICE3 + SID_AD, $A0, SID_VOICE3 + SID_SR, $FA
+        .byte SID_VOICE3 + SID_CTRL, SID_CTRL_NOISE         ; gate off, then on
+        .byte SID_VOICE3 + SID_CTRL, SID_CTRL_NOISE | SID_CTRL_GATE
+        .byte $FF
+wind_on:        .byte 0
+wind_slow:      .byte 0
 
 ; A -> register Y of SID 2 and SID 3. Keeps A.
 siren_put:

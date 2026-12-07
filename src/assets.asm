@@ -324,6 +324,19 @@ boot_big_sprites:
         .byte `BIG_SPR_ADDR
         .byte $00
         .word $0000
+        lda #$00                            ; the riot's frames (bank 0)
+        sta $D707
+        .byte $80, $00
+        .byte $81, $00
+        .byte $00
+        .byte $00
+        .word riot_sprites_end - riot_sprites
+        .word riot_sprites
+        .byte $00
+        .word <>RIOT_SPR_ADDR
+        .byte `RIOT_SPR_ADDR
+        .byte $00
+        .word $0000
         lda $D070
         and #$30                            ; the shown bank, as bits 5-4
         sta bbs_t

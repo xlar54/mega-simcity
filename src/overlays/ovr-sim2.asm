@@ -22,6 +22,8 @@
 ;       positions from every building origin, the airport's art indices;
 ;     * a scenario city just loaded (scn_pending): its disaster month,
 ;       deadline and goal are set from scn_tab, counted from the file's date.
+;   SIM2_FN_RIOT (every disaster tick while riot_req / riot_steps): the riot,
+;     see riot_tick (after the history buffer).
 ;   Scenarios (MONTHLY, while scn_id != 0): the disaster strikes in its month
 ;   (or the first quiet month after); at the deadline the goal is measured and
 ;   ovr-scenario is asked to show the WIN / LOSE screen (scn_result).
@@ -43,7 +45,11 @@ sim2_entry:
         sta hist_count
         sta hist_head
 +       pla
-        bne s2_fixup
+        cmp #SIM2_FN_RIOT
+        bne +
+        jmp riot_tick
++       cmp #SIM2_FN_FIXUP
+        beq s2_fixup
         jsr hist_record
         jsr plant_fail
         jsr random_disaster
@@ -58,6 +64,10 @@ sim2_entry:
 ; the origins rebuild the plane unambiguously.
 ;---------------------------------------------------------------------------------------
 s2_fixup:
+        lda #0                      ; a new city has no riot
+        sta riot_req
+        sta riot_steps
+        sta riot_tq
         lda scn_pending
         beq +
         jsr scn_apply
@@ -652,5 +662,314 @@ hist_count:     .byte 0             ; samples stored (0..HIST_LEN)
 hist_head:      .byte 0             ; next slot to write
 hist_data:      .fill HIST_LEN * HIST_SERIES * 2, 0
         .cerror * - hist_count != HIST_BYTES, "history layout"
+
+;---------------------------------------------------------------------------------------
+; Riot. Picked in the disaster window (ovr-sim sets riot_req) or by a random
+; disaster / the CRIME scenario. The mob gathers on the road cell nearest the
+; worst crime block (within RIOT_REACH cells; no road there, no riot) and walks
+; the roads one cell per disaster tick: on, mostly, but it takes a side road at
+; random now and then and turns back only at a dead end. About one tick in
+; three it throws fire at one of the 8 cells around it; ovr-sim lights it on
+; its next tick (riot_tq) if it burns (zones, buildings, parks, trees).
+; It lasts RIOT_MIN ticks plus the distance (|dx| + |dy| cells) from where it
+; starts to the nearest police station's centre, at most RIOT_MAX; with no
+; police station, RIOT_MAX (a tick is 16 frames, ~1/3 s). While it runs the
+; big actor shows it (BIG_RIOT) unless the tornado / monster has the sprites.
+; This code sits above the history buffer: ovl_call writes the whole window
+; back, so riot_dir persists between ticks.
+;---------------------------------------------------------------------------------------
+RIOT_REACH              = 16
+RIOT_MIN                = 6
+RIOT_MAX                = 80
+RIOT_THROW_ODDS             = $55       ; rnd below this: throw (1/3)
+
+riot_tick:
+        lda riot_req
+        beq _rt_run
+        lda #0
+        sta riot_req
+        lda riot_steps
+        bne _rt_run                 ; one riot at a time
+        jsr riot_begin
+_rt_run:
+        lda riot_steps
+        beq _rt_rts
+        dec riot_steps
+        beq _rt_rts                 ; over: ovr-sim's next tick drops the bit
+        jsr riot_walk
+        jsr s2_rnd
+        cmp #RIOT_THROW_ODDS
+        bcs +
+        jsr riot_throw
++       lda big_kind                ; the sprite, unless a tornado / monster has it
+        beq +
+        cmp #BIG_RIOT
+        bne ++
++       lda #BIG_RIOT
+        sta big_kind
+        lda riot_x
+        sta big_cx
+        lda riot_y
+        sta big_cy
++       lda #DIS_ACTIVE_RIOT
+        tsb disaster_active
+_rt_rts:
+        rts
+
+riot_begin:
+        jsr riot_crime_peak         ; rb_cx / rb_cy
+        lda #$FF
+        sta rb_best
+        lda #0
+        sta rb_j
+_rb_row:
+        lda rb_cy
+        sec
+        sbc #RIOT_REACH
+        clc
+        adc rb_j
+        cmp #CELL_ROWS              ; (above the map wraps past CELL_ROWS)
+        bcs _rb_nrow
+        sta city_ptr_y
+        lda #0
+        sta rb_i
+_rb_col:
+        lda rb_cx
+        sec
+        sbc #RIOT_REACH
+        clc
+        adc rb_i
+        cmp #CELL_COLS
+        bcs _rb_ncol
+        sta city_ptr_x
+        jsr rt_cell_road
+        bcc _rb_ncol
+        lda rb_i                    ; distance |i - R| + |j - R|
+        jsr rt_abs_r
+        sta rb_d
+        lda rb_j
+        jsr rt_abs_r
+        clc
+        adc rb_d
+        cmp rb_best
+        bcs _rb_ncol
+        sta rb_best
+        lda city_ptr_x
+        sta riot_x
+        lda city_ptr_y
+        sta riot_y
+_rb_ncol:
+        inc rb_i
+        lda rb_i
+        cmp #RIOT_REACH * 2 + 1
+        bne _rb_col
+_rb_nrow:
+        inc rb_j
+        lda rb_j
+        cmp #RIOT_REACH * 2 + 1
+        bne _rb_row
+        lda rb_best
+        cmp #$FF
+        beq _rb_rts                 ; no road near the trouble: no riot
+        ; how long: RIOT_MIN + the distance to the nearest police station
+        lda #RIOT_MAX - RIOT_MIN
+        sta rb_best
+        ldx #0
+_rb_pol:
+        cpx police_count
+        bcs _rb_len
+        lda police_org_x_arr,x      ; the station's centre (3x3)
+        inc a
+        sec
+        sbc riot_x
+        bcs +
+        eor #$FF
+        inc a
++       sta rb_d
+        lda police_org_y_arr,x
+        inc a
+        sec
+        sbc riot_y
+        bcs +
+        eor #$FF
+        inc a
++       clc
+        adc rb_d
+        bcs +                       ; > 255: far
+        cmp rb_best
+        bcs +
+        sta rb_best
++       inx
+        bra _rb_pol
+_rb_len:
+        lda rb_best
+        clc
+        adc #RIOT_MIN
+        sta riot_steps
+        jsr s2_rnd
+        and #3
+        sta riot_dir
+        lda #NEWS_RIOT
+        sta news_msg
+        lda #1
+        sta news_dirty
+_rb_rts:
+        rts
+
+; A = 0 .. 2R -> A = |A - R|.
+rt_abs_r:
+        sec
+        sbc #RIOT_REACH
+        bcs +
+        eor #$FF
+        inc a
++       rts
+
+; city_ptr_x / y -> carry set if the cell is a road (bridges too).
+rt_cell_road:
+        jsr city_cell_ptr
+        ldz #0
+        lda [MAP_PTR],z
+        cmp #ROAD_CELL_FIRST
+        bcc +
+        cmp #ROAD_CELL_LAST + 1
+        bcs ++
+        sec
+        rts
++       clc
++       rts
+        .cerror ROAD_CELL_LAST + 1 - ROAD_CELL_FIRST != 15, "rt_cell_road: road cells are one run"
+
+; One step along the road: candidates in one of four orders (straight first
+; or a side road first), relative to riot_dir; the first road cell wins.
+riot_walk:
+        jsr s2_rnd
+        and #3
+        asl
+        asl
+        sta rw_k
+        lda #4
+        sta rw_n
+_rw_try:
+        ldx rw_k
+        lda rw_order,x
+        clc
+        adc riot_dir
+        and #3
+        sta rw_d
+        tax
+        lda riot_x
+        clc
+        adc rw_dx,x
+        cmp #CELL_COLS
+        bcs _rw_next
+        sta city_ptr_x
+        lda riot_y
+        clc
+        adc rw_dy,x
+        cmp #CELL_ROWS
+        bcs _rw_next
+        sta city_ptr_y
+        jsr rt_cell_road
+        bcc _rw_next
+        lda city_ptr_x
+        sta riot_x
+        lda city_ptr_y
+        sta riot_y
+        lda rw_d
+        sta riot_dir
+        rts
+_rw_next:
+        inc rw_k
+        dec rw_n
+        bne _rw_try
+        rts                         ; nowhere to go: stay
+
+; Queue one of the 8 cells around the mob for ovr-sim to light.
+riot_throw:
+        jsr s2_rnd
+        and #7
+        tax
+        lda riot_x
+        clc
+        adc rt8_dx,x
+        cmp #CELL_COLS
+        bcs +
+        sta riot_tx
+        lda riot_y
+        clc
+        adc rt8_dy,x
+        cmp #CELL_ROWS
+        bcs +
+        sta riot_ty
+        lda #1
+        sta riot_tq
++       rts
+
+; The worst crime block's centre cell (rb_cx / rb_cy); downtown if there is
+; no crime yet.
+riot_crime_peak:
+        lda #0
+        sta rb_max
+        lda lv_dt_x                 ; the fallback: downtown
+        asl
+        asl
+        ora #2
+        sta rb_cx
+        lda lv_dt_y
+        asl
+        asl
+        ora #2
+        sta rb_cy
+        lda #1
+        sta rb_j
+_rcp_row:
+        lda rb_j
+        ldx #LYR_CRIME
+        ldy #LYR_SLOT0
+        jsr lyr_row_ptr
+        ldz #1
+-       lda [LYR_P0],z
+        cmp rb_max
+        bcc +
+        beq +
+        sta rb_max
+        tza                         ; padded block -> cell (b - 1) * 4 + 2
+        dec a
+        asl
+        asl
+        ora #2
+        sta rb_cx
+        lda rb_j
+        dec a
+        asl
+        asl
+        ora #2
+        sta rb_cy
++       inz
+        cpz #LAYER_COLS + 1
+        bne -
+        inc rb_j
+        lda rb_j
+        cmp #LAYER_ROWS + 1
+        bne _rcp_row
+        rts
+
+rw_order:       .byte 0, 1, 3, 2,  0, 3, 1, 2,  1, 0, 3, 2,  3, 0, 1, 2
+rw_dx:          .char 1, 0, -1, 0               ; riot_dir: east, south, west, north
+rw_dy:          .char 0, 1, 0, -1
+rt8_dx:         .char -1, 0, 1, -1, 1, -1, 0, 1
+rt8_dy:         .char -1, -1, -1, 0, 0, 1, 1, 1
+riot_dir:       .byte 0
+rw_k:           .byte 0
+rw_n:           .byte 0
+rw_d:           .byte 0
+rb_cx:          .byte 0
+rb_cy:          .byte 0
+rb_i:           .byte 0
+rb_j:           .byte 0
+rb_d:           .byte 0
+rb_best:        .byte 0
+rb_max:         .byte 0
 
         .cerror * > OVR_WINDOW_ADDR + OVR_WINDOW_SIZE, "ovr-sim2 overflows the overlay window"

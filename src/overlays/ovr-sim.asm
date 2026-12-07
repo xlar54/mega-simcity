@@ -33,8 +33,10 @@
 ;   Earthquake around downtown: EQ_HITS random cells, buildings become
 ;              rubble, some catch fire, plain roads crack. The screen shakes
 ;              (shake_n, disaster.asm shake_frame).
-;   Riot       the worst crime block: RIOT_TRIES random cells within 8 of
-;              it; zones and buildings hit catch fire.
+;   Riot       run by ovr-sim2 (riot_tick): a mob walks the roads from the
+;              worst crime block, throwing fire at what lines them; this
+;              overlay only starts it (riot_req) and lights the cell it
+;              queues (riot_tq / riot_tx / riot_ty).
 ;   Monster    shares the tornado path code (tor_kind = 1): rises in a zone,
 ;              picks the nearest water along the 8 compass lines (else a map
 ;              edge) and walks there (3/4 of the steps steer, 1/4 wobble),
@@ -63,8 +65,6 @@ EQ_SPAN                 = 32        ; hits land within +-16 cells of downtown
 WEAR_PER_PCT            = 8         ; per road cell per month: (100-fund)*8/65536
 DEAD                    = $FF       ; list x of a removed entry (CELL_COLS < 255)
 MONSTER_STEPS           = 255       ; upper bound on the monster's walk to the sea
-RIOT_TRIES              = 24        ; random cells tried around the crime peak
-RIOT_SPAN               = 16        ; within +-8 cells
 MELT_HITS               = 40        ; fallout cells tried
 MELT_SPAN               = 16        ; within +-8 cells of the plant
 
@@ -93,6 +93,9 @@ sim_entry:
         sta flood_n
         sta tor_steps
         sta disaster_active
+        sta riot_req                ; (the riot is ovr-sim2's, see riot_*)
+        sta riot_steps
+        sta riot_tq
 +       pla
         asl
         tax
@@ -131,13 +134,31 @@ sv_tick:
         bra _st_run
 +       cmp #DISASTER_RIOT
         bne +
-        jsr riot_start
+        sta riot_req                ; ovr-sim2 riot_tick starts it this tick
         bra _st_run
 +       cmp #DISASTER_MELTDOWN
         bne _st_run
         jsr melt_start
 _st_run:
+        lda riot_tq                 ; the riot threw something: light it
+        beq +
+        dec riot_tq
+        lda riot_tx
+        sta city_ptr_x
+        lda riot_ty
+        sta city_ptr_y
+        jsr cell_read
+        jsr classify
+        cmp #CL_TREE
+        bcc +                       ; NONE / WATER / GROUND / NET don't burn
+        cmp #CL_FIRE
+        bcs +
         lda fire_n
+        cmp #FIRE_MAX - 12
+        bcs +
+        lda cl_class
+        jsr ignite
++       lda fire_n
         beq +
         jsr fire_tick
 +       lda flood_n
@@ -902,42 +923,6 @@ _qs_next:
         jmp sim_news
 
 ;---------------------------------------------------------------------------------------
-; Riot: the blocks around the worst crime spot burn.
-;---------------------------------------------------------------------------------------
-riot_start:
-        jsr firecov_build
-        ldx #LYR_CRIME
-        jsr layer_max
-        ldy g_max
-        bne +
-        jsr pick_zone_cell          ; no crime data yet: any zone
-        lda city_ptr_x
-        ldx city_ptr_y
-+       sta quake_x
-        stx quake_y
-        lda #RIOT_TRIES
-        sta eq_n
-_rs_try:
-        lda #RIOT_SPAN - 1
-        jsr rnd_near
-        bcs _rs_next
-        jsr classify
-        cmp #CL_ZONE                ; rioters torch zones and buildings
-        bcc _rs_next
-        cmp #CL_FIRE
-        bcs _rs_next
-        lda fire_n
-        cmp #FIRE_MAX - 12
-        bcs _rs_next
-        lda cl_class
-        jsr ignite
-_rs_next:
-        dec eq_n
-        bne _rs_try
-        lda #NEWS_RIOT
-        jmp sim_news
-
-;---------------------------------------------------------------------------------------
 ; Nuclear meltdown: an old nuclear plant (ovr-sim2 asks when one reaches the
 ; end of its life) or, from the picker, the first nuclear plant. The plant
 ; burns and fallout (RADIATION_CELL) lands around it, wrecking what it hits.
@@ -1186,9 +1171,12 @@ sim_goto:
         lda tor_x
         ldx tor_y
         jmp sim_center
-+       cmp #NEWS_QUAKE             ; quake / riot / meltdown share quake_x/y
-        beq +
-        cmp #NEWS_RIOT
++       cmp #NEWS_RIOT              ; where the riot is now (ovr-sim2)
+        bne +
+        lda riot_x
+        ldx riot_y
+        jmp sim_center
++       cmp #NEWS_QUAKE             ; quake / meltdown share quake_x/y
         beq +
         cmp #NEWS_MELTDOWN
         bne ++

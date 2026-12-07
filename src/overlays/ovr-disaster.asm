@@ -24,6 +24,9 @@ DISASTER_ROW_TOP_LOCAL  = 3
 DISASTER_CHECKBOX_COL_LOCAL = 2
 DISASTER_LABEL_X_LOCAL  = DISASTER_CHECKBOX_COL_LOCAL * 2 + 3   ; physical column (thin text)
 
+        jmp ovr_disaster_main       ; + 0: disaster_invoke
+        jmp speed_open              ; + 3: speed_invoke (speed_popup.asm, below)
+
 ovr_disaster_main:
         lda #DISASTER_POPUP_W
         sta popup_w
@@ -295,5 +298,7 @@ disaster_label_remaining:      .byte 0
 disaster_clicked_row:          .byte 0
 disaster_y_band_top:           .byte 0
 disaster_x_left:               .byte 0
+
+        .include "speed_popup.asm"
 
         .cerror * > OVR_WINDOW_ADDR + OVR_WINDOW_SIZE, "disaster overlay exceeds OVR_WINDOW_SIZE"

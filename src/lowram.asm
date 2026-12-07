@@ -38,6 +38,7 @@ SIM_STATE_ADDR          = $AE40
 SIM_STATE_LEN           = $01C0
 SIM2_FN_MONTHLY         = 0         ; ovr-sim2 entry points
 SIM2_FN_FIXUP           = 1
+SIM2_FN_RIOT            = 2         ; every disaster tick while a riot runs
 
 UI_REQ_GRAPH            = OVL_GRAPH + 1     ; ui_request values (slot + 1)
 UI_REQ_NEWCITY          = OVL_NEWCITY + 1
@@ -205,7 +206,13 @@ _sth_dis:
         ora disaster_pending
         beq +
         lda #SIM_FN_TICK
-        jmp sim_ovr_call
+        jsr sim_ovr_call
+        lda riot_req                ; then the riot's step (ovr-sim2 riot_tick)
+        ora riot_steps
+        beq +
+        ldx #OVL_SIM2
+        lda #SIM2_FN_RIOT
+        jmp ovl_call
 +       rts
 
 ; Month end (clock.asm): disasters / wear / coverage, then history, random
