@@ -106,7 +106,13 @@ def tier_names():
     return out
 
 
+# Tile names set by hand (in TILE-EDIT) instead of made from the variant name.
+NAMES = {'com supermarket': 'COM-OFFICE'}
+
+
 def short(s):
+    if s in NAMES:
+        return NAMES[s]
     return s.upper().replace('_', ' ')[:10]
 
 

@@ -209,19 +209,42 @@ def c_strip():
     return p
 
 
+# Hand-edited in TILE-EDIT (tile 211): palette indexes, 24 rows of 24 pixels.
+SUPERMARKET_PIXELS = [
+    '01 01 01 01 01 01 01 0F 0F 0F 0F 0F 0F 0F 0F 0F 0F 0F 0F 0F 0F 0F 0F 0F',
+    '01 02 02 02 02 02 0F 0B 0B 0B 0B 0B 0B 0B 0B 0B 0B 0B 0B 0B 0B 0B 0B 0F',
+    '01 02 02 02 02 0F 0F 0B 21 21 21 21 21 21 21 21 21 21 21 21 21 21 0B 0F',
+    '01 02 02 02 0F 0F 0F 0B 21 21 21 21 21 21 21 21 21 21 21 0B 21 21 0B 0F',
+    '01 02 02 0F 0F 0F 0F 0B 21 21 21 21 21 21 21 21 21 21 21 21 21 21 0B 0F',
+    '01 02 02 0F 0F 0F 0F 0B 21 0B 21 21 0B 0F 0F 0F 0F 0F 0F 0F 0F 0F 0F 0F',
+    '01 02 02 0F 0F 0F 0F 0B 21 21 21 21 0B 0F 58 58 21 21 21 21 21 21 21 55',
+    '01 02 02 0F 0F 0F 0F 0B 21 0B 21 21 0B 0F 20 21 20 21 20 21 20 21 21 55',
+    '01 02 02 0F 0F 0F 0F 0B 21 21 21 21 0B 0F 21 20 21 20 21 20 21 21 22 0B',
+    '01 02 02 0F 0F 0F 0F 0B 21 21 21 21 0B 0F 20 05 22 23 23 23 23 0B 0B 0B',
+    '01 02 02 0F 0F 0F 0F 0B 21 21 21 21 0B 0F 22 22 20 0B 23 0D 22 22 23 55',
+    '01 02 02 0F 0F 0F 0F 0B 21 21 21 21 0B 0F 22 22 22 23 0D 23 23 22 23 55',
+    '01 02 02 0F 0F 0F 0F 0B 21 21 0B 21 0B 0F 55 55 55 23 55 04 0B 04 0B 55',
+    '01 02 02 0F 0F 0F 0F 0B 21 21 21 21 0B 0F 52 52 52 52 0B 0B 0B 0B 04 0B',
+    '01 02 02 0F 0F 0F 0F 56 0F 0F 0F 0F 0F 0F 54 54 56 54 54 0B 0B 04 0B 0B',
+    '01 02 02 0F 0F 0F 0F 22 21 22 21 22 21 22 21 21 21 54 54 0B 0B 0B 04 04',
+    '01 02 02 0F 0F 0F 22 21 22 21 22 21 22 21 0F 0F 0F 0F 0F 0F 54 54 54 54',
+    '01 02 02 0F 0F 22 21 22 21 22 21 22 21 22 21 22 21 22 21 21 03 03 03 01',
+    '01 02 02 0F 22 21 22 21 22 21 22 21 22 21 22 21 22 21 22 0B 03 03 03 01',
+    '01 02 02 54 54 54 54 54 54 54 54 54 54 54 54 54 54 54 54 54 03 03 03 01',
+    '01 02 02 54 54 54 54 54 54 54 54 54 54 54 54 54 54 54 0B 54 03 03 03 01',
+    '01 02 02 02 54 54 54 22 54 54 22 54 54 54 54 54 05 54 54 54 03 03 03 01',
+    '01 02 02 02 02 02 03 03 22 22 22 03 03 03 22 22 22 03 03 03 03 03 03 01',
+    '01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01',
+]
+
+
 def c_supermarket():
-    """Supermarket: a big flat box with roof plant and a green fascia, trolley
-    bays and a car park."""
+    """Hand-drawn in TILE-EDIT (SUPERMARKET_PIXELS); the tileset calls it
+    COM-OFFICE (pack_tileset.py NAMES)."""
     p = VPic('asph')
-    p.block(1, 0, 22, 9, 2, 'con', 'grn', every=3, lit=0)
-    p.rect(4, 2, 7, 4, 'met'); p.ac(10, 3); p.ac(14, 3); p.rect(17, 2, 19, 6, 'met_sh')
-    p.rect(8, 10, 15, 11, 'awn_g'); p.hline(9, 14, 10, 'white')      # fascia sign
-    p.hline(0, 23, 13, 'pave')
-    p.lot(0, 14, 23, 23, True)
-    for (x, y, c) in ((1, 15, 'car_b'), (4, 15, 'car_r'), (13, 15, 'awn_w'), (19, 15, 'car_r'),
-                      (7, 21, 'car_r'), (10, 21, 'sign_y'), (16, 21, 'car_b')):
-        p.car(x, y, c, True)
-    p.rect(21, 20, 22, 22, 'met_hi')                                 # trolley bay
+    for y, row in enumerate(SUPERMARKET_PIXELS):
+        for x, v in enumerate(bytes.fromhex(row)):
+            p.im.putpixel((x, y), v)
     return p
 
 
