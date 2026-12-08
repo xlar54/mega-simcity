@@ -107,7 +107,7 @@ def tier_names():
 
 
 # Tile names set by hand (in TILE-EDIT) instead of made from the variant name.
-NAMES = {'com supermarket': 'COM-OFFICE'}
+NAMES = {'com low_office': 'COM-OFFICE'}
 
 
 def short(s):

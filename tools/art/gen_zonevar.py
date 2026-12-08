@@ -210,7 +210,7 @@ def c_strip():
 
 
 # Hand-edited in TILE-EDIT (tile 211): palette indexes, 24 rows of 24 pixels.
-SUPERMARKET_PIXELS = [
+LOW_OFFICE_PIXELS = [
     '01 01 01 01 01 01 01 0F 0F 0F 0F 0F 0F 0F 0F 0F 0F 0F 0F 0F 0F 0F 0F 0F',
     '01 02 02 02 02 02 0F 0B 0B 0B 0B 0B 0B 0B 0B 0B 0B 0B 0B 0B 0B 0B 0B 0F',
     '01 02 02 02 02 0F 0F 0B 21 21 21 21 21 21 21 21 21 21 21 21 21 21 0B 0F',
@@ -238,11 +238,11 @@ SUPERMARKET_PIXELS = [
 ]
 
 
-def c_supermarket():
-    """Hand-drawn in TILE-EDIT (SUPERMARKET_PIXELS); the tileset calls it
+def c_low_office():
+    """Low-rise office, hand-drawn in TILE-EDIT (LOW_OFFICE_PIXELS); the tileset calls it
     COM-OFFICE (pack_tileset.py NAMES)."""
     p = VPic('asph')
-    for y, row in enumerate(SUPERMARKET_PIXELS):
+    for y, row in enumerate(LOW_OFFICE_PIXELS):
         for x, v in enumerate(bytes.fromhex(row)):
             p.im.putpixel((x, y), v)
     return p
@@ -640,7 +640,7 @@ def h_estate():
 # four choices are a sliding window over the list (BAND_START).
 APT = [('walkups', r_walkups), ('garden', r_garden), ('condo', r_condo), ('twin', r_twin), ('tower', r_tower)]
 IND = [('factory', i_factory), ('tanks', i_tanks), ('yard', i_yard), ('warehouse', i_warehouse), ('workshop', i_workshop)]
-COM = [('gas', c_gas), ('diner', c_diner), ('strip', c_strip), ('supermarket', c_supermarket),
+COM = [('gas', c_gas), ('diner', c_diner), ('strip', c_strip), ('low_office', c_low_office),
        ('plaza', c_plaza), ('mall', c_mall), ('hotel', c_hotel), ('office', c_office), ('sky', c_sky)]
 HOUSES = [('shack', h_shack), ('trailer', h_trailer), ('cottage', h_cottage), ('small_red', h_small_red),
           ('sub_red', h_sub_red), ('sub_slate', h_sub_slate), ('sub_brown', h_sub_brown), ('duplex', h_duplex),

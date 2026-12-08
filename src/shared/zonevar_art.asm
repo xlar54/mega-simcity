@@ -51,7 +51,7 @@ ZV_SLOT_IDS             = [RES_HOUSE_CHAR_BASE + 0, RES_HOUSE_CHAR_BASE + 9, RES
 ; slot 10: com gas
 ; slot 11: com diner
 ; slot 12: com strip
-; slot 13: com supermarket
+; slot 13: com low_office
 ; slot 14: com plaza
 ; slot 15: com mall
 ; slot 16: com hotel

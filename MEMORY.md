@@ -421,7 +421,7 @@ at `DEMAND_METER_CHAR_BASE` (`src/shared/ui_tile_layout.asm`).
   appended to gen_zones' palette). 19 pictures: apartments walk-ups, garden
   apartments, condos, twin towers, tower; industry factory, tank farm,
   container yard, warehouses, light works; commercial gas station, diner +
-  motel, strip mall + cinema, supermarket, shopping plaza, shopping mall,
+  motel, strip mall + cinema, low office (hand-drawn), shopping plaza, shopping mall,
   hotel / department store, office park, skyscrapers. 16 house lots, cheap to
   rich (shack .. estate). Each tier lists its pictures cheap -> dear and a band
   takes 4 consecutive entries (`BAND_START`; `DUPS` repeats a picture without
