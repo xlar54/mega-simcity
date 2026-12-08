@@ -331,6 +331,7 @@ te_select_tile:
         ; fall through
 ; Grid size from the tile and the view offset (clamped).
 te_fit_view:
+        jsr te_layout_view              ; the widest view for this layout and tile
         lda te_tile_w
         cmp te_view_max_w
         bcc +

@@ -189,11 +189,20 @@ which changes nothing in the file:
 Switch with `W`, by clicking "Pixels" in the title bar, or with option 4 on
 the start menu.
 
-To give the grid more room, press `B` or click the tile ID at the left of the
-title bar. The character browser on the right gives way to a narrow panel
-showing just the tile ID, and the grid can show 4 characters across (wide) or
-8 (thin) instead of 3 or 6. The grid is only as wide as the tile. Press `B`
-again, or click the side panel, to bring the browser back.
+The right side of the screen has three layouts. Press `M`, or click the tile
+ID at the left of the title bar, to go to the next one:
+
+- **Characters** (the default): every character of the tileset.
+- **Big grid**: only the tile ID on the right, so the grid can show 4
+  characters across (wide) or 8 (thin) instead of 3 or 6. Clicking the ID
+  there also moves on.
+- **Preview**: the whole tile as it is built, right-aligned, with the
+  yellow box on the character under the mouse. The grid gets the room that
+  is left. Clicking a character in the preview shows it on the grid. The
+  preview shows up to 24 rows, and in wide pixels up to 25 characters across
+  and 256 characters in all; a bigger tile shows its top-left part.
+
+The grid is only as wide as the tile.
 
 | Key or action | Does |
 |---|---|
@@ -201,7 +210,8 @@ again, or click the side panel, to bring the browser back.
 | Click an empty slot on the right | New blank tile (as `N`) |
 | Cursor keys, or the arrow buttons by the grid | Move the grid's view over a tile too big for it (the buttons show only then) |
 | `W`, or click "Pixels" | Wide or thin pixels |
-| `B`, or click the tile ID | Hide or show the character browser (a wider grid without it) |
+| `M`, or click the tile ID | Next layout: characters, big grid, preview |
+| Click a character in the preview | Shows it on the grid |
 | `<` `>` | Tile one character narrower / wider (up to 32) |
 | `-` `+` | Tile one character shorter / taller (up to 32) |
 | `N` | New blank tile, the current tile's size, the next free ID |
