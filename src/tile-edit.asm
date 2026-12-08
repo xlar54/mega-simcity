@@ -1133,7 +1133,7 @@ te_confirm_replace:
         ldx #<te_msg_replace_prompt
         ldy #>te_msg_replace_prompt
         jsr te_print_string
-_te_cr_wait:
+te_cr_wait:
         jsr te_get_key
         cmp #'Y'
         beq _te_cr_yes
@@ -1143,7 +1143,7 @@ _te_cr_wait:
         beq _te_cr_no
         cmp #'n'
         beq _te_cr_no
-        bra _te_cr_wait
+        bra te_cr_wait
 _te_cr_yes:
         lda #$0D
         jsr KERNAL_CHROUT
@@ -1154,6 +1154,12 @@ _te_cr_no:
         jsr KERNAL_CHROUT
         sec
         rts
+
+te_confirm_delete:
+        ldx #<te_msg_delete_ask
+        ldy #>te_msg_delete_ask
+        jsr te_print_string
+        bra te_cr_wait
 
 te_prompt_char_range:
         ldx #<te_msg_char_start
@@ -1522,7 +1528,7 @@ te_start_resize:
         .text "< > NARROWER/WIDER  - + SHORTER/TALLER"
         .byte 0
 te_start_tilekeys:
-        .text "N NEW TILE  R RENAME TILE"
+        .text "N NEW TILE  R RENAME  DEL DELETE"
         .byte 0
 te_start_shift_s:
         .text "S SAVE OPTIONS  Q QUIT"
@@ -1670,6 +1676,22 @@ te_msg_short:
         .text "The file ends early: it is damaged."
         .byte 0
 te_msg_press_key:
+        .byte $0D
+        .text "Press any key."
+        .byte $0D, 0
+te_msg_delete:
+        .text "Delete Tile"
+        .byte $0D
+        .text "-----------"
+        .byte $0D, $0D
+        .text "Tile: "
+        .byte 0
+te_msg_delete_ask:
+        .byte $0D, $0D
+        .text "Delete it and its chars (Y/N)? "
+        .byte 0
+te_msg_delete_last:
+        .text "The tileset must keep at least one tile."
         .byte $0D
         .text "Press any key."
         .byte $0D, 0
@@ -1829,6 +1851,10 @@ _te_ck_process_key:
         beq _te_ck_rename
         cmp #$72
         beq _te_ck_rename
+        cmp #$14                        ; INST/DEL (PETSCII), backspace (ASCII)
+        beq _te_ck_delete
+        cmp #$08
+        beq _te_ck_delete
 _te_ck_done:
         rts
 _te_ck_palette_mode:
@@ -1907,6 +1933,9 @@ _te_ck_new_tile:
 
 _te_ck_rename:
         jmp te_rename_tile
+
+_te_ck_delete:
+        jmp te_delete_prompt
 
 _te_ck_save:
         jmp te_save_from_text_screen
@@ -2694,8 +2723,23 @@ _te_tbc_grid:
         lda te_browser_scroll+1
         adc #0
         sta te_find_char+1
-        jsr te_tile_of_char             ; past the last tile: nothing to pick
+        jsr te_tile_of_char
+        bcc _te_tbc_tile
+        lda te_find_char+1              ; past the last tile: an empty slot makes
+        cmp #>TE_DOC_CHARS              ; a new tile (the editor's own chars at
+        bcc _te_tbc_new                 ; the end make nothing)
+        bne _te_tbc_eat
+        lda te_find_char
+        cmp #<TE_DOC_CHARS
         bcs _te_tbc_eat
+_te_tbc_new:
+        jsr te_add_tile
+        bcc +
+        jsr te_flash_border
+        bra _te_tbc_eat
++       jsr te_show_tile
+        bra _te_tbc_eat
+_te_tbc_tile:
         jsr te_select_tile
         ; show the clicked char's corner of the tile: offset = row * w + col
         sec

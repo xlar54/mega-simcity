@@ -180,11 +180,13 @@ On the game disk: `RUN "TILE-EDIT"`, then 2 and the file name (`tileset`).
 | Key or action | Does |
 |---|---|
 | Click a character on the right | Selects the tile it belongs to |
+| Click an empty slot on the right | New blank tile (as `N`) |
 | Cursor keys | Move the 3×3 view over a tile bigger than 3×3 |
 | `<` `>` | Tile one character narrower / wider (up to 32) |
 | `-` `+` | Tile one character shorter / taller (up to 32) |
 | `N` | New blank tile, the current tile's size, the next free ID |
 | `R` | Rename the tile (up to 10 characters) |
+| `DEL` | Delete the tile and its characters (asks first; the last tile stays) |
 | `S` | Save menu: save the tileset, or export characters or palette as source |
 | `Q` | Quit |
 

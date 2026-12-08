@@ -1153,6 +1153,139 @@ _te_rs_next:
         rts
 
 ;---------------------------------------------------------------------------------------
+; te_delete_tile: the current tile goes; the tiles after it move up a place and
+; their characters down. Carry set (nothing done) if it is the only tile.
+;---------------------------------------------------------------------------------------
+te_delete_tile:
+        lda te_ts_ntiles
+        cmp #2
+        bcs +
+        sec                             ; the only tile stays
+        rts
++       lda te_tile_h
+        sta te_mul_b
+        lda te_tile_w
+        jsr te_mul8
+        lda te_mul
+        sta te_rs_old
+        lda te_mul+1
+        sta te_rs_old+1
+        clc                             ; tail = first + count .. total
+        lda te_selected_char
+        adc te_rs_old
+        sta te_rs_tail
+        lda te_selected_char+1
+        adc te_rs_old+1
+        sta te_rs_tail+1
+        sec
+        lda te_ts_total
+        sbc te_rs_tail
+        sta te_rs_len
+        lda te_ts_total+1
+        sbc te_rs_tail+1
+        sta te_rs_len+1
+        lda te_rs_tail                  ; the tail down over the tile (the DMA
+        ldx te_rs_tail+1                ; copies upward, so the overlap is safe)
+        jsr te_set_src_char
+        lda te_selected_char
+        ldx te_selected_char+1
+        jsr te_set_dst_char
+        lda te_rs_len
+        ldx te_rs_len+1
+        jsr te_cnt_chars
+        jsr te_dma
+        sec                             ; blank the freed chars at the end
+        lda te_ts_total
+        sbc te_rs_old
+        pha
+        lda te_ts_total+1
+        sbc te_rs_old+1
+        tax
+        pla
+        jsr te_set_dst_char
+        lda te_rs_old
+        ldx te_rs_old+1
+        jsr te_cnt_chars
+        lda #0
+        sta te_dm_fill
+        jsr te_dma_fill
+        ; the table entries after it, up one place
+        ldx te_cur_tile
+        inx
+        cpx te_ts_ntiles
+        beq _te_dt_table_done
+        jsr te_ent_addr
+        ldx #3
+-       lda te_addr,x
+        sta te_dm_src,x
+        dex
+        bpl -
+        ldx te_cur_tile
+        jsr te_ent_addr
+        ldx #3
+-       lda te_addr,x
+        sta te_dm_dst,x
+        dex
+        bpl -
+        sec                             ; (ntiles - 1 - cur) * 16 bytes
+        lda te_ts_ntiles
+        sbc te_cur_tile
+        sbc #1
+        sta te_dm_cnt
+        lda #0
+        sta te_dm_cnt+1
+        ldx #4
+-       asl te_dm_cnt
+        rol te_dm_cnt+1
+        dex
+        bne -
+        jsr te_dma
+_te_dt_table_done:
+        dec te_ts_ntiles
+        jsr te_reindex
+        ldx te_cur_tile                 ; the tile now in its place, or the last
+        cpx te_ts_ntiles
+        bcc +
+        ldx te_ts_ntiles
+        dex
++       jsr te_select_tile
+        clc
+        rts
+
+; Text-screen "delete this tile?" prompt, then back to the editor.
+te_delete_prompt:
+        lda #0
+        sta SPRITE_ENABLE
+        lda #MODE_BASIC
+        jsr set_screen_mode
+        jsr te_prepare_text_screen
+        lda te_ts_ntiles
+        cmp #2
+        bcs +
+        ldx #<te_msg_delete_last
+        ldy #>te_msg_delete_last
+        jsr te_print_string
+        jsr te_get_key
+        jmp te_resume_editor
++       ldx #<te_msg_delete
+        ldy #>te_msg_delete
+        jsr te_print_string
+        ldx te_cur_tile
+        jsr te_ent_get
+        ldx #0
+-       lda te_ent+TE_ENT_NAME,x
+        phx
+        jsr KERNAL_CHROUT
+        plx
+        inx
+        cpx #TE_NAME_LEN
+        bne -
+        jsr te_confirm_delete
+        bcs +
+        jsr te_delete_tile
++       jmp te_resume_editor
+
+;---------------------------------------------------------------------------------------
 ; te_rename_tile: text-screen prompt for the current tile's name.
 ;---------------------------------------------------------------------------------------
 te_rename_tile:
