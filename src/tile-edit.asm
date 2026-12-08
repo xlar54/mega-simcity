@@ -105,10 +105,9 @@ TE_CHAR_FRAME           = TE_UI + 1
 TE_CHAR_TEXT_BG         = TE_UI + 2
 TE_CHAR_PAGE_UP         = TE_UI + 3
 TE_CHAR_PAGE_DOWN       = TE_UI + 4
-TE_CHAR_PALETTE_MARKER  = TE_UI + 5
-TE_CHAR_VIEW_LEFT       = TE_UI + 6   ; grid view scroll buttons (up/down reuse PAGE_UP/DOWN)
-TE_CHAR_VIEW_RIGHT      = TE_UI + 7
-TE_ECH_COUNT            = TE_UI + 8
+TE_CHAR_VIEW_LEFT       = TE_UI + 5   ; grid view scroll buttons (up/down reuse PAGE_UP/DOWN)
+TE_CHAR_VIEW_RIGHT      = TE_UI + 6
+TE_ECH_COUNT            = TE_UI + 7
 
 ; Bank 5 display memory. Screen code = address / 64.
 TE_THIN_ADDR            = $50000      ; 128 ROM glyphs, black on white (text bars)
@@ -1790,12 +1789,15 @@ te_loop:
         jsr mouse_poll
         jsr te_handle_mouse
         jsr te_position_pointer_sprite
+        jsr te_shimmer
         jsr te_check_keyboard
         lda te_quit
         beq te_loop
 
         lda #0
         sta SPRITE_ENABLE
+        lda te_boot_palsel              ; sprites back on BASIC's palette bank
+        sta TE_PALSEL
         lda #MODE_BASIC
         jsr set_screen_mode
         rts
@@ -2463,23 +2465,6 @@ _te_dp_loop:
         adc te_i
         tay
 
-        lda te_selected_color
-        cmp te_palette_base
-        bcc _te_dp_no_marker
-        sec
-        sbc te_palette_base
-        cmp #16
-        bcs _te_dp_no_marker
-        cmp te_i
-        bne _te_dp_no_marker
-        lda #<TE_CHAR_PALETTE_MARKER
-        bra _te_dp_have_marker
-_te_dp_no_marker:
-        lda #<TE_CHAR_PANEL
-_te_dp_have_marker:
-        ldx #0
-        jsr te_set_editor_char
-
         clc
         lda #<TE_CHAR_SOLID_BASE
         adc te_i
@@ -2495,15 +2480,7 @@ _te_dp_have_marker:
         lda te_i
         cmp #16
         bne _te_dp_loop
-
-        lda te_selected_color
-        jsr te_color_to_palette_slot
-        clc
-        adc #<TE_CHAR_SOLID_BASE
-        ldx #39
-        ldy #0
-        jsr te_set_editor_char
-        rts
+        jmp te_position_swatch_box
 
 te_draw_palette_edit_button:
         lda te_selected_color
@@ -3421,7 +3398,7 @@ _te_epe_ok:
         jsr te_load_palette_rgb
         jsr te_draw_palette_editor_screen
         lda SPRITE_ENABLE
-        and #%11111101
+        and #%11111001                 ; (no browser box, no swatch box)
         sta SPRITE_ENABLE
         rts
 
@@ -4132,18 +4109,16 @@ te_center_pointer:
         rts
 
 te_init_sprites:
-        lda SPRITE_X_MSB
-        and #%11111100
-        sta SPRITE_X_MSB
-        lda VIC4_SPRXMSB9
-        and #%11111100
-        sta VIC4_SPRXMSB9
-        lda VIC4_SPRYMSB8
-        and #%11111100
-        sta VIC4_SPRYMSB8
-        lda VIC4_SPRYMSB9
-        and #%11111100
-        sta VIC4_SPRYMSB9
+        lda #%00000111                  ; sprites 0-2: pointer, browser box, swatch box
+        trb SPRITE_X_MSB
+        trb VIC4_SPRXMSB9
+        trb VIC4_SPRYMSB8
+        trb VIC4_SPRYMSB9
+        trb SPRITE_MULTICOLOR
+        trb SPRITE_X_EXPAND
+        trb SPRITE_Y_EXPAND
+        trb SPRITE_PRIORITY
+        trb $D06B
 
         lda #<te_sprite_ptrs
         sta VIC4_SPRPTRADRLSB
@@ -4160,24 +4135,16 @@ te_init_sprites:
         sta te_sprite_ptrs+2
         lda #>(te_browser_cursor_sprite / 64)
         sta te_sprite_ptrs+3
+        lda #<(te_swatch_box_sprite / 64)
+        sta te_sprite_ptrs+4
+        lda #>(te_swatch_box_sprite / 64)
+        sta te_sprite_ptrs+5
 
-        lda #$0F
+        jsr te_sprite_palette
+        lda #1                          ; white pointer, yellow box (C64 colours)
         sta SPRITE0_COLOR
-        lda #$0A
+        lda #7
         sta SPRITE1_COLOR
-
-        lda SPRITE_MULTICOLOR
-        and #%11111100
-        sta SPRITE_MULTICOLOR
-        lda SPRITE_X_EXPAND
-        and #%11111100
-        sta SPRITE_X_EXPAND
-        lda SPRITE_Y_EXPAND
-        and #%11111100
-        sta SPRITE_Y_EXPAND
-        lda SPRITE_PRIORITY
-        and #%11111100
-        sta SPRITE_PRIORITY
 
         lda SPRITE_ENABLE
         and #%11111100
@@ -4185,6 +4152,108 @@ te_init_sprites:
         sta SPRITE_ENABLE
         rts
 
+; Sprites take their colours from their own palette bank, loaded with the 16
+; standard C64 colours, so they look the same whatever palette the tileset
+; brings. The text and art keep the bank they had at start-up (not always 0:
+; it is whatever the boot left), and palette writes keep going to it.
+TE_PALSEL               = $D070         ; 7-6 written bank, 5-4 chars, 3-2 sprites, 1-0 alt
+te_sprite_palette:
+        lda te_palsel_taken             ; the boot value, read once in VIC-IV
+        bne +                           ; mode (at the program's start it read
+        lda TE_PALSEL                   ; back wrong in the emulator)
+        sta te_boot_palsel
+        inc te_palsel_taken
++       lda te_boot_palsel
+        and #%00110000                  ; the char bank, in place
+        sta te_pal_c
+        lsr                             ; sprite bank = the next one
+        lsr
+        lsr
+        lsr
+        inc a
+        and #3
+        asl
+        asl
+        sta te_pal_s                    ; (bits 3-2)
+        asl                             ; written bank = the sprite bank
+        asl
+        asl
+        asl
+        ora te_pal_c
+        ora te_pal_s
+        sta TE_PALSEL
+        jsr restore_default_palette     ; (C64 colours 0-15 into the written bank)
+        lda te_pal_c                    ; written bank = the char bank again
+        asl
+        asl
+        ora te_pal_c
+        ora te_pal_s
+        sta te_pal_sel
+        lda te_boot_palsel
+        and #%00000011
+        ora te_pal_sel
+        sta TE_PALSEL
+        rts
+te_pal_c:       .byte 0
+te_pal_s:       .byte 0
+te_pal_sel:     .byte 0
+
+; The selected colour's swatch gets a box (sprite 2) when the strip shows it.
+te_position_swatch_box:
+        lda te_editor_mode
+        bne _te_psb_hide
+        lda te_selected_color
+        sec
+        sbc te_palette_base
+        bcc _te_psb_hide
+        cmp #16
+        bcs _te_psb_hide
+        clc                             ; row TE_PALETTE_Y + i, 2 px above
+        adc #TE_PALETTE_Y
+        asl
+        asl
+        asl
+        clc
+        adc #SPRITE_SCREEN_Y - 2
+        sta SPRITE2_Y
+        lda #%00000100
+        trb SPRITE_X_MSB
+        clc                             ; 2 px left of the swatch (logical col 1)
+        lda #<(SPRITE_SCREEN_X + TE_PALETTE_X * 8 - 2)
+        adc te_sprite_x_fix
+        sta SPRITE2_X
+        lda #%00000100
+        tsb SPRITE_ENABLE
+        rts
+_te_psb_hide:
+        lda #%00000100
+        trb SPRITE_ENABLE
+        rts
+        .cerror SPRITE_SCREEN_X + TE_PALETTE_X * 8 - 2 + SPRITE_X_HW_FIX > 255, "swatch box X needs the MSB"
+
+; Every few frames the box takes the next of a run of bright C64 colours.
+te_shimmer:
+        inc te_shim_tick
+        lda te_shim_tick
+        and #3
+        bne _te_sh_done
+        ldx te_shim_i
+        inx
+        cpx #te_shim_colours_end - te_shim_colours
+        bcc +
+        ldx #0
++       stx te_shim_i
+        lda te_shim_colours,x
+        sta SPRITE2_COLOR
+_te_sh_done:
+        rts
+te_boot_palsel: .byte 0
+te_palsel_taken: .byte 0
+te_shim_tick:   .byte 0
+te_shim_i:      .byte 0
+te_shim_colours:
+        .byte 1, 15, 7, 13, 3, 14, 4, 10, 8, 7, 15
+te_shim_colours_end:
 te_position_pointer_sprite:
         clc
         lda mouse_x
@@ -4484,7 +4553,6 @@ te_build_chars:
         #LOAD_CHAR TE_CHAR_TEXT_BG, te_solid_15
         #LOAD_CHAR TE_CHAR_PAGE_UP, te_button_up
         #LOAD_CHAR TE_CHAR_PAGE_DOWN, te_button_down
-        #LOAD_CHAR TE_CHAR_PALETTE_MARKER, te_palette_marker
         #LOAD_CHAR TE_CHAR_VIEW_LEFT, te_button_left
         #LOAD_CHAR TE_CHAR_VIEW_RIGHT, te_button_right
         jmp te_build_thin_font
@@ -4795,6 +4863,23 @@ te_browser_cursor_sprite:
         .byte $00
 
         .align 64
+te_swatch_box_sprite:           ; 20 x 12: a 2-pixel frame around a 16 x 8 swatch
+        .byte %11111111,%11111111,%11110000
+        .byte %11111111,%11111111,%11110000
+        .byte %11000000,%00000000,%00110000
+        .byte %11000000,%00000000,%00110000
+        .byte %11000000,%00000000,%00110000
+        .byte %11000000,%00000000,%00110000
+        .byte %11000000,%00000000,%00110000
+        .byte %11000000,%00000000,%00110000
+        .byte %11000000,%00000000,%00110000
+        .byte %11000000,%00000000,%00110000
+        .byte %11111111,%11111111,%11110000
+        .byte %11111111,%11111111,%11110000
+        .fill 9 * 3, 0
+        .byte $00
+
+        .align 64
 te_browser_cursor_thin_sprite:  ; half as wide: one physical cell (thin browser)
         .byte %11110000,%00000000,%00000000
         .byte %10010000,%00000000,%00000000
@@ -4858,16 +4943,6 @@ te_grid_12: #GRID $0C
 te_grid_13: #GRID $0D
 te_grid_14: #GRID $0E
 te_grid_15: #GRID $0F
-
-te_palette_marker:
-        .byte $0C,$0C,$0B,$0C,$0C,$0C,$0C,$0C
-        .byte $0C,$0C,$0B,$0B,$0C,$0C,$0C,$0C
-        .byte $0C,$0C,$0B,$0B,$0B,$0C,$0C,$0C
-        .byte $0B,$0B,$0B,$0B,$0B,$0B,$0C,$0C
-        .byte $0C,$0C,$0B,$0B,$0B,$0C,$0C,$0C
-        .byte $0C,$0C,$0B,$0B,$0C,$0C,$0C,$0C
-        .byte $0C,$0C,$0B,$0C,$0C,$0C,$0C,$0C
-        .byte $0C,$0C,$0C,$0C,$0C,$0C,$0C,$0C
 
 te_button_up:
         .byte $00,$00,$00,$00,$00,$00,$00,$00
