@@ -1417,7 +1417,8 @@ te_draw_title:
         sta te_dec_value+1
         ldx te_num_x
         ldy #0
-        jmp te_draw_decimal
+        jsr te_draw_decimal
+        jmp te_draw_view_buttons
 
 ; The name: each letter drawn from the ROM font into its own char
 ; (TE_CHAR_NAME_BASE + k), ink TFF on TFB like the editor's glyphs.

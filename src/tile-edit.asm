@@ -78,10 +78,10 @@ TE_BROWSER_MAX_HI       = $03
 TE_BROWSER_MAX_LO       = $40          ; 1024 - 192 = 832 = $0340
 
 ; The editor's own chars sit at the top of the 0..1023 browser range: 16 palette
-; swatches, TE_GRID_SLOTS grid colours, 36 UI glyphs, 12 tile-name letters. The
+; swatches, TE_GRID_SLOTS grid colours, 38 UI glyphs, 12 tile-name letters. The
 ; document (the tileset being edited) owns chars 0 .. TE_EDITOR_CHAR_BASE-1.
 TE_GRID_SLOTS           = 32          ; distinct colours the grid can show at once
-TE_EDITOR_CHAR_BASE     = 1024 - 16 - TE_GRID_SLOTS - 36 - 12
+TE_EDITOR_CHAR_BASE     = 1024 - 16 - TE_GRID_SLOTS - 38 - 12
 TE_TILESET_LOAD_SIZE    = TE_EDITOR_CHAR_BASE * 64
 TE_EXPORT_MAX_CHAR      = TE_EDITOR_CHAR_BASE - 1
 TE_EDITOR_CHAR_HI       = >TE_EDITOR_CHAR_BASE
@@ -125,7 +125,16 @@ TE_TEXT_C               = TE_UI + 32
 TE_TEXT_F               = TE_UI + 33
 TE_TEXT_H               = TE_UI + 34
 TE_TEXT_HASH            = TE_UI + 35
-TE_CHAR_NAME_BASE       = TE_UI + 36  ; 12 chars: the tile name, drawn from the ROM font
+TE_CHAR_VIEW_LEFT       = TE_UI + 36  ; grid view scroll buttons (up/down reuse PAGE_UP/DOWN)
+TE_CHAR_VIEW_RIGHT      = TE_UI + 37
+TE_CHAR_NAME_BASE       = TE_UI + 38  ; 12 chars: the tile name, drawn from the ROM font
+
+; Grid view scroll buttons, shown only when the tile is bigger than the view:
+; left/right above the grid's top-right corner, up/down just right of it.
+TE_VIEW_LR_X            = TE_GRID_X + TE_GRID_SCREEN_W - 2
+TE_VIEW_LR_Y            = 0
+TE_VIEW_UD_X            = TE_GRID_X + TE_GRID_SCREEN_W
+TE_VIEW_UD_Y            = TE_GRID_Y
         .cerror TE_CHAR_NAME_BASE + 12 != 1024, "editor chars must end at 1023"
         .cerror (>TE_EDITOR_CHAR_BASE) != (>1023), "te_set_editor_char needs one high byte for every editor char"
 
@@ -1869,25 +1878,15 @@ _te_ck_quit:
         sta te_quit
         rts
 
-; Cursor keys move the 3x3 view over a bigger tile.
+; Cursor keys move the 3x3 view over a bigger tile (as the view buttons do).
 _te_ck_view_right:
-        inc te_view_cx
-        bra _te_ck_view
+        jmp te_view_right
 _te_ck_view_down:
-        inc te_view_cy
-        bra _te_ck_view
+        jmp te_view_down
 _te_ck_view_left:
-        lda te_view_cx
-        beq _te_ck_done
-        dec te_view_cx
-        bra _te_ck_view
+        jmp te_view_left
 _te_ck_view_up:
-        lda te_view_cy
-        beq _te_ck_done
-        dec te_view_cy
-_te_ck_view:
-        jsr te_fit_view                 ; clamps to the tile
-        jmp te_resize_grid
+        jmp te_view_up
 
 ; < > - + resize the tile itself (what is at a column/row stays there).
 _te_ck_wider:
@@ -1939,6 +1938,113 @@ _te_ck_delete:
 
 _te_ck_save:
         jmp te_save_from_text_screen
+
+; Move the grid's view over the tile one char (clamped: a no-op at the edge).
+te_view_right:
+        inc te_view_cx
+        bra te_view_moved
+te_view_down:
+        inc te_view_cy
+        bra te_view_moved
+te_view_left:
+        lda te_view_cx
+        beq te_view_none
+        dec te_view_cx
+        bra te_view_moved
+te_view_up:
+        lda te_view_cy
+        beq te_view_none
+        dec te_view_cy
+te_view_moved:
+        jsr te_fit_view                 ; clamps to the tile
+        jmp te_resize_grid
+te_view_none:
+        rts
+
+; The view buttons, each pair only when the tile is bigger than the view that
+; way; otherwise plain background. (te_draw_title ends here.)
+te_draw_view_buttons:
+        lda #<TE_CHAR_TEXT_BG
+        sta te_vb_a
+        sta te_vb_b
+        lda te_tile_w
+        cmp #TE_VIEW_MAX + 1
+        bcc +
+        lda #<TE_CHAR_VIEW_LEFT
+        sta te_vb_a
+        lda #<TE_CHAR_VIEW_RIGHT
+        sta te_vb_b
++       lda te_vb_a
+        ldx #TE_VIEW_LR_X
+        ldy #TE_VIEW_LR_Y
+        jsr te_set_editor_char
+        lda te_vb_b
+        ldx #TE_VIEW_LR_X + 1
+        ldy #TE_VIEW_LR_Y
+        jsr te_set_editor_char
+        lda #<TE_CHAR_PANEL
+        sta te_vb_a
+        sta te_vb_b
+        lda te_tile_h
+        cmp #TE_VIEW_MAX + 1
+        bcc +
+        lda #<TE_CHAR_PAGE_UP
+        sta te_vb_a
+        lda #<TE_CHAR_PAGE_DOWN
+        sta te_vb_b
++       lda te_vb_a
+        ldx #TE_VIEW_UD_X
+        ldy #TE_VIEW_UD_Y
+        jsr te_set_editor_char
+        lda te_vb_b
+        ldx #TE_VIEW_UD_X
+        ldy #TE_VIEW_UD_Y + 1
+        jmp te_set_editor_char
+
+; Carry set if the click was on a shown view button (and the view moved).
+te_try_view_click:
+        lda te_mouse_cell_y
+        cmp #TE_VIEW_LR_Y
+        bne _te_tvc_ud
+        lda te_tile_w
+        cmp #TE_VIEW_MAX + 1
+        bcc _te_tvc_no
+        lda te_mouse_cell_x
+        cmp #TE_VIEW_LR_X
+        bne +
+        jsr te_view_left
+        sec
+        rts
++       cmp #TE_VIEW_LR_X + 1
+        bne _te_tvc_no
+        jsr te_view_right
+        sec
+        rts
+_te_tvc_ud:
+        lda te_mouse_cell_x
+        cmp #TE_VIEW_UD_X
+        bne _te_tvc_no
+        lda te_tile_h
+        cmp #TE_VIEW_MAX + 1
+        bcc _te_tvc_no
+        lda te_mouse_cell_y
+        cmp #TE_VIEW_UD_Y
+        bne +
+        jsr te_view_up
+        sec
+        rts
++       cmp #TE_VIEW_UD_Y + 1
+        bne _te_tvc_no
+        jsr te_view_down
+        sec
+        rts
+_te_tvc_no:
+        clc
+        rts
+
+te_vb_a:        .byte 0
+te_vb_b:        .byte 0
+
 
 ;=======================================================================================
 ; Screen drawing.
@@ -2586,6 +2692,8 @@ _te_hm_pressed:
         sta te_mouse_left_latch
 
         jsr te_try_palette_click
+        bcs _te_hm_done
+        jsr te_try_view_click
         bcs _te_hm_done
         jsr te_try_browser_click
         bcs _te_hm_done
@@ -3919,6 +4027,8 @@ te_build_chars:
         #LOAD_CHAR TE_TEXT_F, te_glyph_f
         #LOAD_CHAR TE_TEXT_H, te_glyph_h
         #LOAD_CHAR TE_TEXT_HASH, te_glyph_hash
+        #LOAD_CHAR TE_CHAR_VIEW_LEFT, te_button_left
+        #LOAD_CHAR TE_CHAR_VIEW_RIGHT, te_button_right
         rts
 
 ;=======================================================================================
@@ -4645,6 +4755,24 @@ te_button_down:
         .byte $00,$0C,$00,$00,$00,$00,$0C,$0F
         .byte $00,$0C,$0C,$00,$00,$0C,$0C,$0F
         .byte $00,$0C,$0C,$0C,$0C,$0C,$0C,$0F
+        .byte $0F,$0F,$0F,$0F,$0F,$0F,$0F,$0F
+te_button_left:
+        .byte $00,$00,$00,$00,$00,$00,$00,$00
+        .byte $00,$0C,$0C,$0C,$00,$0C,$0C,$0F
+        .byte $00,$0C,$0C,$00,$00,$0C,$0C,$0F
+        .byte $00,$0C,$00,$00,$00,$0C,$0C,$0F
+        .byte $00,$0C,$00,$00,$00,$0C,$0C,$0F
+        .byte $00,$0C,$0C,$00,$00,$0C,$0C,$0F
+        .byte $00,$0C,$0C,$0C,$00,$0C,$0C,$0F
+        .byte $0F,$0F,$0F,$0F,$0F,$0F,$0F,$0F
+te_button_right:
+        .byte $00,$00,$00,$00,$00,$00,$00,$00
+        .byte $00,$0C,$0C,$00,$0C,$0C,$0C,$0F
+        .byte $00,$0C,$0C,$00,$00,$0C,$0C,$0F
+        .byte $00,$0C,$0C,$00,$00,$00,$0C,$0F
+        .byte $00,$0C,$0C,$00,$00,$00,$0C,$0F
+        .byte $00,$0C,$0C,$00,$00,$0C,$0C,$0F
+        .byte $00,$0C,$0C,$00,$0C,$0C,$0C,$0F
         .byte $0F,$0F,$0F,$0F,$0F,$0F,$0F,$0F
 
 ;=======================================================================================
