@@ -181,7 +181,7 @@ On the game disk: `RUN "TILE-EDIT"`, then 2 and the file name (`tileset`).
 |---|---|
 | Click a character on the right | Selects the tile it belongs to |
 | Click an empty slot on the right | New blank tile (as `N`) |
-| Cursor keys | Move the 3×3 view over a tile bigger than 3×3 |
+| Cursor keys, or the arrow buttons by the grid | Move the 3×3 view over a tile bigger than 3×3 (the buttons show only then) |
 | `<` `>` | Tile one character narrower / wider (up to 32) |
 | `-` `+` | Tile one character shorter / taller (up to 32) |
 | `N` | New blank tile, the current tile's size, the next free ID |
@@ -192,4 +192,4 @@ On the game disk: `RUN "TILE-EDIT"`, then 2 and the file name (`tileset`).
 
 Resizing keeps each character at its column and row. Characters outside the
 new size are dropped and new ones are blank. The editor holds up to 255 tiles
-and 928 characters.
+and 926 characters.
