@@ -189,12 +189,19 @@ which changes nothing in the file:
 Switch with `W`, by clicking "Pixels" in the title bar, or with option 4 on
 the start menu.
 
+To give the grid more room, press `B` or click the tile ID at the left of the
+title bar. The character browser on the right gives way to a narrow panel
+showing just the tile ID, and the grid can show 4 characters across (wide) or
+8 (thin) instead of 3 or 6. The grid is only as wide as the tile. Press `B`
+again, or click the side panel, to bring the browser back.
+
 | Key or action | Does |
 |---|---|
 | Click a character on the right | Selects the tile it belongs to |
 | Click an empty slot on the right | New blank tile (as `N`) |
 | Cursor keys, or the arrow buttons by the grid | Move the grid's view over a tile too big for it (the buttons show only then) |
 | `W`, or click "Pixels" | Wide or thin pixels |
+| `B`, or click the tile ID | Hide or show the character browser (a wider grid without it) |
 | `<` `>` | Tile one character narrower / wider (up to 32) |
 | `-` `+` | Tile one character shorter / taller (up to 32) |
 | `N` | New blank tile, the current tile's size, the next free ID |

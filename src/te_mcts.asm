@@ -1379,7 +1379,7 @@ te_draw_title:
         lda #0
         sta te_rect_x
         sta te_rect_y
-        lda #TE_BROWSER_CTRL_X - 1
+        lda te_title_w
         sta te_rect_w
         lda #1
         sta te_rect_h
@@ -1430,6 +1430,7 @@ te_draw_title:
         lda #>te_s_thin
         sta PTR2+1
 +       jsr te_thin_text
+        jsr te_draw_side_id
         jmp te_draw_view_buttons
 
 ; The name, one ROM glyph per physical cell.

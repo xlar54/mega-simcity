@@ -19,6 +19,9 @@
 ;         the browser has 8 chars a row, the grid 3x3 chars
 ;   thin  one pixel per hi-res pixel, as a 640 game would show it: the browser
 ;         has 16 chars a row, the grid 6x3 chars
+; B (or a click on the title's tile ID) swaps the browser for a compact side
+; panel holding just the tile ID (te_full = 0); the grid can then show 4x3
+; chars wide or 8x3 thin. The up/down view buttons sit just right of the grid.
 ; Display memory (bank 5, see TE_THIN_ADDR..): the editor's own chars, their
 ; doubled copies, the thin font and the doubled browser page. The tileset's
 ; chars keep all of bank 4 (CHAR_DATA, 1024 chars). Loading a file stages it in
@@ -96,7 +99,7 @@ TE_EXPORT_MAX_CHAR      = 1023
 ; The editor's own chars are "slots" in bank 5, never tileset chars: each is
 ; stored once as drawn (TE_ECH_ADDR, for the thin grid) and once doubled
 ; (TE_EDBL_ADDR, everything else). te_set_editor_char draws a doubled one.
-TE_GRID_SLOTS           = 32          ; distinct colours the grid can show at once
+TE_GRID_SLOTS           = 41          ; distinct colours the grid can show at once (fills 64 slots)
 TE_CHAR_SOLID_BASE      = 0           ; 16 palette swatches
 TE_CHAR_GRID_BASE       = 16          ; TE_GRID_SLOTS grid colours
 TE_UI                   = TE_CHAR_GRID_BASE + TE_GRID_SLOTS
@@ -129,11 +132,16 @@ TE_PANEL_GREY           = $0C
         .cerror (TE_THIN_CODE & $FF) != 0 || (TE_EDBL_CODE & $FF) != 0 || (TE_BDBL_CODE & $FF) != 0 || (TE_ECH_CODE & $FF) != $80 || (TE_THINP_CODE & $FF) != $80, "code bases must sit where te_thin_put / te_set_editor_char expect"
 
 ; Grid view scroll buttons, shown only when the tile is bigger than the view:
-; left/right above the grid's top-right corner, up/down just right of it.
-TE_VIEW_LR_X            = TE_GRID_X + TE_GRID_SCREEN_W - 2
+; left/right on the title bar above the widest grid's right end (te_vlr_x),
+; up/down just right of the grid as drawn (te_ud_x).
 TE_VIEW_LR_Y            = 0
-TE_VIEW_UD_X            = TE_GRID_X + TE_GRID_SCREEN_W
 TE_VIEW_UD_Y            = TE_GRID_Y
+
+; Compact layout (te_full = 0, the B key or a click on the tile ID): the right
+; panel shrinks to the tile ID at logical 37..39 and the grid may run to 35.
+TE_GRID_SCREEN_W_C      = 32
+TE_PANEL_X              = TE_GRID_X + TE_GRID_SCREEN_W_C + 1
+        .cerror TE_PANEL_X != 37, "the compact panel's 6 physical cells must fit #<id>"
 
 ; Title bar, in physical columns (thin text), and the pixel-width switch.
 TE_TITLE_ID_X           = 1
@@ -1569,7 +1577,7 @@ te_start_resize:
         .text "< > NARROWER/WIDER  - + SHORTER/TALLER"
         .byte 0
 te_start_tilekeys:
-        .text "N NEW TILE  R RENAME  DEL DELETE"
+        .text "N NEW TILE  R RENAME  DEL DELETE  B BIG GRID (NO CHARS)"
         .byte 0
 te_start_shift_s:
         .text "W WIDE/THIN PIXELS  S SAVE OPTIONS  Q QUIT"
@@ -1846,7 +1854,25 @@ te_screen_640:
 
 ; Wide or thin art: the browser's row width and page, the grid's view width and
 ; the browser cursor's shape follow te_wide.
+; It also sets the layout from te_full (browser shown, or compact).
 te_apply_wide:
+        lda te_full
+        beq _te_aw_compact
+        lda #TE_GRID_X + TE_GRID_SCREEN_W - 2
+        sta te_vlr_x
+        lda #TE_GRID_SCREEN_W + 1       ; grid + the up/down button column
+        sta te_grid_area_w
+        lda #TE_BROWSER_CTRL_X - 1
+        sta te_title_w
+        bra _te_aw_layout_done
+_te_aw_compact:
+        lda #TE_GRID_X + TE_GRID_SCREEN_W_C - 2
+        sta te_vlr_x
+        lda #TE_GRID_SCREEN_W_C + 1
+        sta te_grid_area_w
+        lda #VIEW_COLS
+        sta te_title_w
+_te_aw_layout_done:
         lda te_wide
         beq _te_aw_thin
         lda #8
@@ -1855,8 +1881,11 @@ te_apply_wide:
         sta te_page
         lda #>TE_BROWSER_PAGE_WIDE
         sta te_page+1
-        lda #3
-        sta te_view_max_w
+        lda #3                          ; grid view chars across: 3, compact 4
+        ldy te_full
+        bne +
+        lda #4
++       sta te_view_max_w
         lda #<(te_browser_cursor_sprite / 64)
         ldx #>(te_browser_cursor_sprite / 64)
         bra _te_aw_common
@@ -1867,8 +1896,11 @@ _te_aw_thin:
         sta te_page
         lda #>TE_BROWSER_PAGE_THIN
         sta te_page+1
-        lda #6
-        sta te_view_max_w
+        lda #6                          ; 6, compact 8
+        ldy te_full
+        bne +
+        lda #8
++       sta te_view_max_w
         lda #<(te_browser_cursor_thin_sprite / 64)
         ldx #>(te_browser_cursor_thin_sprite / 64)
 _te_aw_common:
@@ -1896,6 +1928,55 @@ te_toggle_wide:
         jsr te_draw_static_ui
         jsr te_draw_palette
         jmp te_show_tile
+
+; B, or a click on the tile ID: the browser panel, or the compact layout with
+; a wider grid.
+te_toggle_panel:
+        lda te_full
+        eor #1
+        sta te_full
+        jsr te_apply_wide
+        jsr te_fit_view
+        jsr te_draw_static_ui
+        jsr te_draw_palette
+        jmp te_show_tile
+
+; Compact layout: "#<id>" on the side panel (grey, physical cells 75..79).
+te_draw_side_id:
+        lda te_full
+        bne _te_dsi_done
+        lda #1
+        sta te_thin_style
+        ldx #TE_PANEL_X * 2
+        ldy #1
+-       lda #' '
+        jsr te_thin_put
+        inx
+        cpx #VIEW_COLS * 2
+        bne -
+        lda #'#'                        ; a cell clear of the up/down buttons
+        ldx #TE_PANEL_X * 2 + 1
+        jsr te_thin_put
+        lda te_tile_id
+        sta te_dec_value
+        lda te_tile_id+1
+        sta te_dec_value+1
+        ldx #TE_PANEL_X * 2 + 2
+        jsr te_draw_decimal
+        lda #0
+        sta te_thin_style
+_te_dsi_done:
+        rts
+
+; A = the logical column of the up/down view buttons: just right of the grid.
+te_ud_x:
+        lda te_grid_w                   ; pixels across
+        ldx te_wide
+        bne +
+        lsr                             ; thin: two pixels a logical cell
++       clc
+        adc #TE_GRID_X
+        rts
 
 te_wait_frame:
         lda VIC_RASTER
@@ -1974,6 +2055,10 @@ _te_ck_process_key:
         beq _te_ck_wide
         cmp #$77
         beq _te_ck_wide
+        cmp #$42                        ; B
+        beq _te_ck_panel
+        cmp #$62
+        beq _te_ck_panel
 _te_ck_done:
         rts
 _te_ck_palette_mode:
@@ -2049,6 +2134,9 @@ _te_ck_delete:
 _te_ck_wide:
         jmp te_toggle_wide
 
+_te_ck_panel:
+        jmp te_toggle_panel
+
 _te_ck_save:
         jmp te_save_from_text_screen
 
@@ -2088,12 +2176,11 @@ te_draw_view_buttons:
         lda #<TE_CHAR_VIEW_RIGHT
         sta te_vb_b
 +       lda te_vb_a
-        ldx #TE_VIEW_LR_X
+        ldx te_vlr_x
         ldy #TE_VIEW_LR_Y
         jsr te_set_editor_char
         lda te_vb_b
-        ldx #TE_VIEW_LR_X + 1
-        ldy #TE_VIEW_LR_Y
+        inx
         jsr te_set_editor_char
         lda #<TE_CHAR_PANEL
         sta te_vb_a
@@ -2105,13 +2192,13 @@ te_draw_view_buttons:
         sta te_vb_a
         lda #<TE_CHAR_PAGE_DOWN
         sta te_vb_b
-+       lda te_vb_a
-        ldx #TE_VIEW_UD_X
++       jsr te_ud_x
+        tax
+        lda te_vb_a
         ldy #TE_VIEW_UD_Y
         jsr te_set_editor_char
         lda te_vb_b
-        ldx #TE_VIEW_UD_X
-        ldy #TE_VIEW_UD_Y + 1
+        iny
         jmp te_set_editor_char
 
 ; Carry set if the click was on a shown view button (and the view moved).
@@ -2123,19 +2210,20 @@ te_try_view_click:
         cmp te_tile_w
         bcs _te_tvc_no
         lda te_mouse_cell_x
-        cmp #TE_VIEW_LR_X
+        sec
+        sbc te_vlr_x
         bne +
         jsr te_view_left
         sec
         rts
-+       cmp #TE_VIEW_LR_X + 1
++       cmp #1
         bne _te_tvc_no
         jsr te_view_right
         sec
         rts
 _te_tvc_ud:
-        lda te_mouse_cell_x
-        cmp #TE_VIEW_UD_X
+        jsr te_ud_x
+        cmp te_mouse_cell_x
         bne _te_tvc_no
         lda te_tile_h
         cmp #TE_VIEW_MAX + 1
@@ -2267,7 +2355,10 @@ te_draw_edit_word:
         rts
 
 te_draw_browser_controls:
-        lda #<TE_CHAR_TEXT_BG
+        lda te_full                     ; (compact: no browser; te_draw_side_id)
+        bne +
+        rts
++       lda #<TE_CHAR_TEXT_BG
         sta te_rect_char
         lda #TE_BROWSER_CTRL_X
         sta te_rect_x
@@ -2673,7 +2764,10 @@ _te_ctgs_fallback:
 ; char k of the page is doubled into TE_BDBL_ADDR slot k and drawn on two
 ; physical cells. Thin: the tileset char itself, one physical cell.
 te_draw_browser:
-        lda te_browser_scroll
+        lda te_full
+        bne +
+        rts
++       lda te_browser_scroll
         sta te_bchar
         lda te_browser_scroll+1
         sta te_bchar+1
@@ -3024,7 +3118,7 @@ te_clear_grid_area:
         sta te_rect_x
         lda #TE_GRID_Y
         sta te_rect_y
-        lda #TE_GRID_SCREEN_W
+        lda te_grid_area_w              ; (the up/down buttons' column too)
         sta te_rect_w
         lda #TE_GRID_SCREEN_H
         sta te_rect_h
@@ -3103,10 +3197,13 @@ _te_hm_pressed:
         bcs _te_hm_done
         jsr te_try_view_click
         bcs _te_hm_done
-        lda te_mouse_cell_y             ; "Pixels: wide / thin" in the title
-        bne +
+        lda te_mouse_cell_y             ; the title: "#<id>" flips the panel,
+        bne ++                          ; "Pixels: wide / thin" the pixels
         lda te_mouse_cell_x
-        sec
+        cmp #TE_TITLE_ID_X + 2          ; (logical 0..2: "#" and 4 digits)
+        bcs +
+        jmp te_toggle_panel
++       sec
         sbc #TE_PIX_X
         cmp #TE_PIX_W
         bcs +
@@ -3197,6 +3294,20 @@ _te_ppd_do:
         jmp te_draw_grid
 
 te_try_browser_click:
+        lda te_full
+        bne _te_tbc_full
+        lda te_mouse_cell_y             ; compact: a click on the side panel
+        beq _te_tbc_side_no             ; brings the browser back
+        lda te_mouse_cell_x
+        cmp #TE_PANEL_X
+        bcc _te_tbc_side_no
+        jsr te_toggle_panel
+        sec
+        rts
+_te_tbc_side_no:
+        clc
+        rts
+_te_tbc_full:
         lda te_mouse_cell_y
         cmp #TE_BROWSER_CTRL_Y
         bne _te_tbc_grid
@@ -4290,6 +4401,8 @@ te_position_pointer_sprite:
 ; The yellow box on the active char, if the browser page shows it. Sprites are
 ; 320-based: a physical column is 4 sprite pixels.
 te_position_browser_cursor:
+        lda te_full
+        beq _te_pbc_hide
         sec
         lda te_active_char
         sbc te_browser_scroll
@@ -4639,8 +4752,16 @@ te_page:                        ; browser chars per page
         .word TE_BROWSER_PAGE_WIDE
 te_bmax:                        ; last page's first char (1024 - te_page)
         .word 1024 - TE_BROWSER_PAGE_WIDE
-te_view_max_w:                  ; grid view width in chars (3 wide, 6 thin)
+te_view_max_w:                  ; grid view width in chars (3 wide, 6 thin; compact 4, 8)
         .byte 3
+te_full:                        ; 1 = the browser panel shows, 0 = compact layout
+        .byte 1
+te_vlr_x:                       ; logical column of the left view button
+        .byte TE_GRID_X + TE_GRID_SCREEN_W - 2
+te_grid_area_w:                 ; grid area cleared on a redraw, logical cells
+        .byte TE_GRID_SCREEN_W + 1
+te_title_w:                     ; title bar width, logical cells
+        .byte TE_BROWSER_CTRL_X - 1
 te_mouse_left_latch:
         .byte 0
 te_edit_x:
