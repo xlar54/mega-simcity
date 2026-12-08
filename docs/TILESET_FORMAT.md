@@ -177,11 +177,24 @@ What this game uses on top of the format:
 
 On the game disk: `RUN "TILE-EDIT"`, then 2 and the file name (`tileset`).
 
+The editor runs at 640×200 with thin text. The art can be shown two ways,
+which changes nothing in the file:
+
+- **Wide** (the default): every pixel is drawn twice as wide, the way this
+  game shows its art. The browser shows 8 characters a row and the grid 3×3
+  characters.
+- **Thin**: one hi-res pixel per pixel, the way a game drawing 640-wide art
+  would show it. The browser shows 16 characters a row and the grid 6×3.
+
+Switch with `W`, by clicking "Pixels" in the title bar, or with option 4 on
+the start menu.
+
 | Key or action | Does |
 |---|---|
 | Click a character on the right | Selects the tile it belongs to |
 | Click an empty slot on the right | New blank tile (as `N`) |
-| Cursor keys, or the arrow buttons by the grid | Move the 3×3 view over a tile bigger than 3×3 (the buttons show only then) |
+| Cursor keys, or the arrow buttons by the grid | Move the grid's view over a tile too big for it (the buttons show only then) |
+| `W`, or click "Pixels" | Wide or thin pixels |
 | `<` `>` | Tile one character narrower / wider (up to 32) |
 | `-` `+` | Tile one character shorter / taller (up to 32) |
 | `N` | New blank tile, the current tile's size, the next free ID |
@@ -192,4 +205,4 @@ On the game disk: `RUN "TILE-EDIT"`, then 2 and the file name (`tileset`).
 
 Resizing keeps each character at its column and row. Characters outside the
 new size are dropped and new ones are blank. The editor holds up to 255 tiles
-and 926 characters.
+and 1024 characters.

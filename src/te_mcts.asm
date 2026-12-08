@@ -18,8 +18,9 @@
 
 TE_TBL_ADDR             = $12000        ; bank 1: TE_MAX_TILES * 16 bytes
 TE_MAX_TILES            = 255           ; tile indexes fit in X
-TE_DOC_CHARS            = TE_EDITOR_CHAR_BASE   ; document characters 0 .. this-1
-TE_VIEW_MAX             = 3             ; the grid shows 3x3 chars of a tile, 1:1 (scroll for more)
+TE_DOC_CHARS            = 1024          ; document characters 0 .. this-1 (all of bank 4)
+TE_VIEW_MAX             = 3             ; the grid shows 3 chars of a tile down (and
+                                        ; te_view_max_w across), scroll for more
 TE_TILE_MAX             = 32            ; widest / tallest tile the editor makes
 TE_SCRATCH_A            = $8000000      ; Attic scratch for resizing a tile
 TE_SCRATCH_B            = $8010000
@@ -331,9 +332,9 @@ te_select_tile:
 ; Grid size from the tile and the view offset (clamped).
 te_fit_view:
         lda te_tile_w
-        cmp #TE_VIEW_MAX + 1
+        cmp te_view_max_w
         bcc +
-        lda #TE_VIEW_MAX
+        lda te_view_max_w
 +       sta te_view_w
         lda te_tile_h
         cmp #TE_VIEW_MAX + 1
@@ -1369,11 +1370,9 @@ _te_rn_out:
         jmp te_resume_editor
 
 ;---------------------------------------------------------------------------------------
-; Title bar: "#<id> <name>" and the tile's size in characters ("3X3").
+; Title bar, thin text: "#<id>  <name>  <w>x<h>", then the pixel-width switch
+; and the view buttons. Columns are physical (TE_TITLE_* in tile-edit.asm).
 ;---------------------------------------------------------------------------------------
-TE_TITLE_NAME_X         = 7
-TE_TITLE_SIZE_X         = 19
-
 te_draw_title:
         lda #<TE_CHAR_TEXT_BG
         sta te_rect_char
@@ -1386,15 +1385,15 @@ te_draw_title:
         sta te_rect_h
         jsr te_fill_rect
 
-        lda #<TE_TEXT_HASH
-        ldx #0
+        lda #'#'
+        ldx #TE_TITLE_ID_X
         ldy #0
-        jsr te_set_editor_char
+        jsr te_thin_put
         lda te_tile_id
         sta te_dec_value
         lda te_tile_id+1
         sta te_dec_value+1
-        ldx #1
+        ldx #TE_TITLE_ID_X + 1
         ldy #0
         jsr te_draw_decimal
         jsr te_draw_tile_name
@@ -1406,10 +1405,10 @@ te_draw_title:
         ldx #TE_TITLE_SIZE_X
         ldy #0
         jsr te_draw_decimal
-        lda #<TE_TEXT_X
+        lda #$18                        ; "x" (ROM screen code, lower case)
         ldx te_num_x
         ldy #0
-        jsr te_set_editor_char
+        jsr te_thin_put
         inc te_num_x
         lda te_tile_h
         sta te_dec_value
@@ -1418,17 +1417,27 @@ te_draw_title:
         ldx te_num_x
         ldy #0
         jsr te_draw_decimal
+
+        #THIN_AT TE_PIX_X * 2, 0, te_s_pixels
+        lda #<te_s_wide
+        sta PTR2
+        lda #>te_s_wide
+        sta PTR2+1
+        lda te_wide
+        bne +
+        lda #<te_s_thin
+        sta PTR2
+        lda #>te_s_thin
+        sta PTR2+1
++       jsr te_thin_text
         jmp te_draw_view_buttons
 
-; The name: each letter drawn from the ROM font into its own char
-; (TE_CHAR_NAME_BASE + k), ink TFF on TFB like the editor's glyphs.
+; The name, one ROM glyph per physical cell.
 te_draw_tile_name:
         ldx te_cur_tile
         jsr te_ent_get
-        lda #0
-        sta te_i
+        ldx #0
 _te_dtn_ch:
-        ldx te_i
         lda te_ent+TE_ENT_NAME,x        ; PETSCII -> mixed-case ROM screen code:
         cmp #$40                        ;   $20-$3F and A-Z ($41-$5A) as they are,
         bcc _te_dtn_code                ;   @ [ \ ] ^ _ -> $00, $1B-$1F
@@ -1438,94 +1447,20 @@ _te_dtn_ch:
 _te_dtn_low:
         and #$1F
 _te_dtn_code:
-        sta te_mul_b                    ; glyph address = THIN_ROM_CHARSET + code * 8
-        lda #0
-        sta te_dm_src+1
-        lda te_mul_b
-        asl
-        rol te_dm_src+1
-        asl
-        rol te_dm_src+1
-        asl
-        rol te_dm_src+1
+        phx
+        pha
+        txa
         clc
-        adc #<THIN_ROM_CHARSET
-        sta te_dm_src
-        lda te_dm_src+1
-        adc #>THIN_ROM_CHARSET
-        sta te_dm_src+1
-        lda #`THIN_ROM_CHARSET
-        adc #0
-        sta te_dm_src+2
-        lda #0
-        sta te_dm_src+3
-        lda #<te_glyph_rows
-        ldx #>te_glyph_rows
-        ldy #0
-        jsr te_set_dst
-        lda #8
-        sta te_dm_cnt
-        lda #0
-        sta te_dm_cnt+1
-        jsr te_dma
-        ldy #0                          ; 8 rows x 8 pixels -> te_glyph_buf
-_te_dtn_row:
-        lda te_glyph_rows,y
-        sta te_glyph_bits
-        tya
-        asl
-        asl
-        asl
+        adc #TE_TITLE_NAME_X
         tax
-        lda #8
-        sta te_glyph_n
-_te_dtn_px:
-        asl te_glyph_bits
-        lda #TFB
-        bcc +
-        lda #TFF
-+       sta te_glyph_buf,x
+        pla
+        ldy #0
+        jsr te_thin_put
+        plx
         inx
-        dec te_glyph_n
-        bne _te_dtn_px
-        iny
-        cpy #8
-        bne _te_dtn_row
-        lda #<te_glyph_buf
-        ldx #>te_glyph_buf
-        ldy #0
-        jsr te_set_src
-        clc
-        lda #<TE_CHAR_NAME_BASE
-        adc te_i
-        pha
-        lda #>TE_CHAR_NAME_BASE
-        adc #0
-        tax
-        pla
-        jsr te_set_dst_char
-        lda #64
-        sta te_dm_cnt
-        lda #0
-        sta te_dm_cnt+1
-        jsr te_dma
-        clc
-        lda #<TE_CHAR_NAME_BASE
-        adc te_i
-        pha
-        clc
-        lda #TE_TITLE_NAME_X
-        adc te_i
-        tax
-        ldy #0
-        pla
-        jsr te_set_editor_char
-        inc te_i
-        lda te_i
-        cmp #TE_NAME_LEN
-        beq +
-        jmp _te_dtn_ch
-+       rts
+        cpx #TE_NAME_LEN
+        bne _te_dtn_ch
+        rts
 
 ;---------------------------------------------------------------------------------------
 ; Data

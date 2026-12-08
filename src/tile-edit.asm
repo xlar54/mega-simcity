@@ -6,14 +6,27 @@
 ; the main game, but keeps its own screen layout and sprite setup.
 ;
 ;   * left palette strip (click a swatch; the button under it edits the colour)
-;   * title: "#<tile ID>  <name>  <width>X<height>"
+;   * title: "#<tile ID>  <name>  <width>x<height>", and the pixel-width switch
 ;   * right: every char of the tileset; clicking one selects the tile it is in
-;   * grid: 3x3 chars of the selected tile, 1:1; cursor keys move over a bigger one
+;   * grid: the selected tile, one cell per pixel; cursor keys move over a big one
 ;   * < > - + resize the tile, N adds a tile, R renames it, S saves (te_mcts.asm)
+;
+; Screen: 640x200 (H640, 80 physical columns) so all text is the thin ROM font.
+; The layout is still planned on a 40x25 grid of "logical" cells, two physical
+; cells each; the mouse and the sprites stay 320-based. The art shows two ways
+; (te_wide, the W key or start-menu option 4); the file is the same either way:
+;   wide  every pixel doubled, as this game shows its 320-style art (default):
+;         the browser has 8 chars a row, the grid 3x3 chars
+;   thin  one pixel per hi-res pixel, as a 640 game would show it: the browser
+;         has 16 chars a row, the grid 6x3 chars
+; Display memory (bank 5, see TE_THIN_ADDR..): the editor's own chars, their
+; doubled copies, the thin font and the doubled browser page. The tileset's
+; chars keep all of bank 4 (CHAR_DATA, 1024 chars). Loading a file stages it in
+; bank 5, so te_build_chars runs again every time the editor screen comes back.
 ;=======================================================================================
 
         .cpu "45gs02"
-HIRES   = 0                     ; classic 320x200 screen; tiles edited as stored (no 640 doubling)
+HIRES   = 0                     ; fcm_core's 320 code paths; the editor sets up 640 itself
         .include "platform.asm"
 
 ;=======================================================================================
@@ -71,63 +84,50 @@ TE_BROWSER_CTRL_X       = 30
 TE_BROWSER_CTRL_Y       = 0
 TE_BROWSER_X            = 32
 TE_BROWSER_Y            = 1
-TE_BROWSER_W            = 8
+TE_BROWSER_W            = 8            ; logical cells (8 chars wide, 16 thin)
 TE_BROWSER_H            = 24
-TE_BROWSER_PAGE_STEP    = TE_BROWSER_W * TE_BROWSER_H
-TE_BROWSER_MAX_HI       = $03
-TE_BROWSER_MAX_LO       = $40          ; 1024 - 192 = 832 = $0340
+TE_BROWSER_PAGE_WIDE    = 8 * TE_BROWSER_H
+TE_BROWSER_PAGE_THIN    = 16 * TE_BROWSER_H
 
-; The editor's own chars sit at the top of the 0..1023 browser range: 16 palette
-; swatches, TE_GRID_SLOTS grid colours, 38 UI glyphs, 12 tile-name letters. The
-; document (the tileset being edited) owns chars 0 .. TE_EDITOR_CHAR_BASE-1.
+; The tileset owns all of CHAR_DATA (bank 4): chars 0..1023.
+TE_TILESET_LOAD_SIZE    = 1024 * 64
+TE_EXPORT_MAX_CHAR      = 1023
+
+; The editor's own chars are "slots" in bank 5, never tileset chars: each is
+; stored once as drawn (TE_ECH_ADDR, for the thin grid) and once doubled
+; (TE_EDBL_ADDR, everything else). te_set_editor_char draws a doubled one.
 TE_GRID_SLOTS           = 32          ; distinct colours the grid can show at once
-TE_EDITOR_CHAR_BASE     = 1024 - 16 - TE_GRID_SLOTS - 38 - 12
-TE_TILESET_LOAD_SIZE    = TE_EDITOR_CHAR_BASE * 64
-TE_EXPORT_MAX_CHAR      = TE_EDITOR_CHAR_BASE - 1
-TE_EDITOR_CHAR_HI       = >TE_EDITOR_CHAR_BASE
-TE_CHAR_SOLID_BASE      = TE_EDITOR_CHAR_BASE
-TE_CHAR_GRID_BASE       = TE_EDITOR_CHAR_BASE + 16
+TE_CHAR_SOLID_BASE      = 0           ; 16 palette swatches
+TE_CHAR_GRID_BASE       = 16          ; TE_GRID_SLOTS grid colours
 TE_UI                   = TE_CHAR_GRID_BASE + TE_GRID_SLOTS
 TE_CHAR_PANEL           = TE_UI + 0
 TE_CHAR_FRAME           = TE_UI + 1
 TE_CHAR_TEXT_BG         = TE_UI + 2
-TE_CHAR_BROWSER_BG      = TE_UI + 3
+TE_CHAR_PAGE_UP         = TE_UI + 3
+TE_CHAR_PAGE_DOWN       = TE_UI + 4
+TE_CHAR_PALETTE_MARKER  = TE_UI + 5
+TE_CHAR_VIEW_LEFT       = TE_UI + 6   ; grid view scroll buttons (up/down reuse PAGE_UP/DOWN)
+TE_CHAR_VIEW_RIGHT      = TE_UI + 7
+TE_ECH_COUNT            = TE_UI + 8
 
-TE_TEXT_T               = TE_UI + 4
-TE_TEXT_I               = TE_UI + 5
-TE_TEXT_L               = TE_UI + 6
-TE_TEXT_E               = TE_UI + 7
-TE_TEXT_S               = TE_UI + 8
-TE_TEXT_Z               = TE_UI + 9
-TE_TEXT_COLON           = TE_UI + 10
-TE_TEXT_1               = TE_UI + 11
-TE_TEXT_6               = TE_UI + 12
-TE_TEXT_X               = TE_UI + 13
-TE_TEXT_D               = TE_UI + 14
-TE_TEXT_2               = TE_UI + 15
-TE_TEXT_4               = TE_UI + 16
-TE_TEXT_8               = TE_UI + 17
-TE_TEXT_3               = TE_UI + 18
-TE_TEXT_0               = TE_UI + 19
-TE_TEXT_5               = TE_UI + 20
-TE_TEXT_7               = TE_UI + 21
-TE_TEXT_9               = TE_UI + 22
-TE_TEXT_MINUS           = TE_UI + 23
-TE_CHAR_PAGE_UP         = TE_UI + 24
-TE_CHAR_PAGE_DOWN       = TE_UI + 25
-TE_TEXT_R               = TE_UI + 26
-TE_TEXT_G               = TE_UI + 27
-TE_TEXT_B               = TE_UI + 28
-TE_TEXT_P               = TE_UI + 29
-TE_TEXT_A               = TE_UI + 30
-TE_CHAR_PALETTE_MARKER  = TE_UI + 31
-TE_TEXT_C               = TE_UI + 32
-TE_TEXT_F               = TE_UI + 33
-TE_TEXT_H               = TE_UI + 34
-TE_TEXT_HASH            = TE_UI + 35
-TE_CHAR_VIEW_LEFT       = TE_UI + 36  ; grid view scroll buttons (up/down reuse PAGE_UP/DOWN)
-TE_CHAR_VIEW_RIGHT      = TE_UI + 37
-TE_CHAR_NAME_BASE       = TE_UI + 38  ; 12 chars: the tile name, drawn from the ROM font
+; Bank 5 display memory. Screen code = address / 64.
+TE_THIN_ADDR            = $50000      ; 128 ROM glyphs, black on white (text bars)
+TE_THIN_CODE            = TE_THIN_ADDR / 64             ; $1400
+TE_ECH_ADDR             = $52000      ; editor chars as drawn, 64 bytes each
+TE_ECH_CODE             = TE_ECH_ADDR / 64              ; $1480
+TE_EDBL_ADDR            = $54000      ; editor chars doubled, 128 bytes each
+TE_EDBL_CODE            = TE_EDBL_ADDR / 64             ; $1500
+TE_THINP_ADDR           = $56000      ; 128 ROM glyphs, black on the panel grey
+TE_THINP_CODE           = TE_THINP_ADDR / 64            ; $1580
+TE_BDBL_ADDR            = $58000      ; the browser page doubled (wide), 128 bytes each
+TE_BDBL_CODE            = TE_BDBL_ADDR / 64             ; $1600
+TE_INK                  = $00         ; text colours (palette entries)
+TE_PAPER                = $0F
+TE_PANEL_GREY           = $0C
+        .cerror TE_ECH_COUNT > 64, "editor chars overflow their bank-5 blocks"
+        .cerror TE_ECH_ADDR + TE_ECH_COUNT * 64 > TE_EDBL_ADDR || TE_EDBL_ADDR + TE_ECH_COUNT * 128 > TE_THINP_ADDR, "editor char blocks overlap"
+        .cerror TE_BDBL_ADDR + TE_BROWSER_PAGE_WIDE * 128 > $60000, "doubled browser page runs past bank 5"
+        .cerror (TE_THIN_CODE & $FF) != 0 || (TE_EDBL_CODE & $FF) != 0 || (TE_BDBL_CODE & $FF) != 0 || (TE_ECH_CODE & $FF) != $80 || (TE_THINP_CODE & $FF) != $80, "code bases must sit where te_thin_put / te_set_editor_char expect"
 
 ; Grid view scroll buttons, shown only when the tile is bigger than the view:
 ; left/right above the grid's top-right corner, up/down just right of it.
@@ -135,8 +135,13 @@ TE_VIEW_LR_X            = TE_GRID_X + TE_GRID_SCREEN_W - 2
 TE_VIEW_LR_Y            = 0
 TE_VIEW_UD_X            = TE_GRID_X + TE_GRID_SCREEN_W
 TE_VIEW_UD_Y            = TE_GRID_Y
-        .cerror TE_CHAR_NAME_BASE + 12 != 1024, "editor chars must end at 1023"
-        .cerror (>TE_EDITOR_CHAR_BASE) != (>1023), "te_set_editor_char needs one high byte for every editor char"
+
+; Title bar, in physical columns (thin text), and the pixel-width switch.
+TE_TITLE_ID_X           = 1
+TE_TITLE_NAME_X         = 9
+TE_TITLE_SIZE_X         = 21
+TE_PIX_X                = 15          ; logical cells 15..20: "Pixels: wide"
+TE_PIX_W                = 6
 
 TE_FILENAME_MAX         = 32
 
@@ -144,14 +149,13 @@ TE_FILENAME_MAX         = 32
 ; Small local macros.
 ;=======================================================================================
 
-LOAD_CHAR .macro id, src
+LOAD_CHAR .macro slot, src
         ldx #<\src
         stx PTR2
         ldx #>\src
         stx PTR2+1
-        ldx #>(\id)
-        lda #<(\id)
-        jsr create_fcm_char16
+        lda #\slot
+        jsr te_load_echar
 .endmacro
 
 SET_COLOR .macro index, red, green, blue
@@ -193,6 +197,13 @@ _te_tm_wait:
         beq _te_tm_load
         cmp #'3'
         beq _te_tm_enter_editor
+        cmp #'4'
+        bne _te_tm_wait
+        lda te_wide
+        eor #1
+        sta te_wide
+        jsr te_apply_wide
+        jsr te_draw_pixels_option
         bra _te_tm_wait
 
 _te_tm_new:
@@ -225,18 +236,16 @@ te_resume_editor:
         jsr te_enable_40mhz
         jsr te_detect_platform
 
-        lda #MODE_FCM40
-        jsr set_screen_mode
-        jsr init_fcm
+        jsr te_screen_640
         jsr te_apply_palette_shadow
         jsr te_build_chars
         jsr te_init_sprites
+        jsr te_apply_wide
         jsr te_draw_static_ui
         jsr te_draw_palette
         jsr te_draw_browser_controls
         jsr te_draw_browser
-        jsr te_draw_grid
-        jsr te_select_base_char_as_active
+        jsr te_resize_grid              ; (te_build_chars reset the grid colours)
         jsr te_position_browser_cursor
         jsr te_position_pointer_sprite
         jmp te_loop
@@ -632,14 +641,26 @@ te_draw_start_menu:
         #TEXT_AT 8, 7, te_start_load_tiles_help
         #TEXT_AT 10, 4, te_start_enter
         #TEXT_AT 11, 7, te_start_enter_help
+        #TEXT_AT 14, 7, te_start_pixels_help
+        jsr te_draw_pixels_option
 
-        #TEXT_AT 14, 4, te_start_controls
-        #TEXT_AT 15, 7, te_start_mouse
-        #TEXT_AT 16, 7, te_start_cursor
-        #TEXT_AT 17, 7, te_start_resize
-        #TEXT_AT 18, 7, te_start_tilekeys
-        #TEXT_AT 19, 7, te_start_shift_s
-        #TEXT_AT 22, 4, te_start_select
+        #TEXT_AT 16, 4, te_start_controls
+        #TEXT_AT 17, 7, te_start_mouse
+        #TEXT_AT 18, 7, te_start_cursor
+        #TEXT_AT 19, 7, te_start_resize
+        #TEXT_AT 20, 7, te_start_tilekeys
+        #TEXT_AT 21, 7, te_start_shift_s
+        #TEXT_AT 23, 4, te_start_select
+        rts
+
+; "4) PIXELS: WIDE" / "THIN" (redrawn when 4 flips it).
+te_draw_pixels_option:
+        #TEXT_AT 13, 4, te_start_pixels
+        lda te_wide
+        beq +
+        #TEXT_AT 13, 15, te_start_wide
+        rts
++       #TEXT_AT 13, 15, te_start_thin
         rts
 
 te_clear_text_screen_direct:
@@ -1485,7 +1506,7 @@ te_clear_editable_charset:
         .byte $81, $00
         .byte $00
         .byte $03
-        .word TE_TILESET_LOAD_SIZE
+        .word TE_TILESET_LOAD_SIZE & $FFFF      ; 0: the DMA clears 64 KB
         .byte $00, $00
         .byte $00
         .word $0000
@@ -1524,6 +1545,18 @@ te_start_enter:
 te_start_enter_help:
         .text "KEEP EDITING THE CURRENT TILESET."
         .byte 0
+te_start_pixels:
+        .text "4) PIXELS:"
+        .byte 0
+te_start_wide:
+        .text "WIDE"
+        .byte 0
+te_start_thin:
+        .text "THIN"
+        .byte 0
+te_start_pixels_help:
+        .text "WIDE: DOUBLED, AS THIS GAME SHOWS ART. THIN: 640 ART."
+        .byte 0
 te_start_controls:
         .text "IN EDITOR CONTROLS:"
         .byte 0
@@ -1540,10 +1573,10 @@ te_start_tilekeys:
         .text "N NEW TILE  R RENAME  DEL DELETE"
         .byte 0
 te_start_shift_s:
-        .text "S SAVE OPTIONS  Q QUIT"
+        .text "W WIDE/THIN PIXELS  S SAVE OPTIONS  Q QUIT"
         .byte 0
 te_start_select:
-        .text "SELECT 1-3:"
+        .text "SELECT 1-4:"
         .byte 0
 te_msg_new_title:
         .text "New Tile Set"
@@ -1732,13 +1765,12 @@ te_enter_editor:
         jsr te_enable_40mhz
         jsr te_detect_platform
 
-        lda #MODE_FCM40
-        jsr set_screen_mode
-        jsr init_fcm
+        jsr te_screen_640
 
         jsr te_apply_editor_palette
         jsr te_build_chars
         jsr te_init_sprites
+        jsr te_apply_wide
         jsr mouse_init
         jsr te_center_pointer
         jsr te_init_document
@@ -1790,6 +1822,78 @@ te_detect_platform:
         lda #SPRITE_X_HW_FIX
         sta te_sprite_x_fix
 +       rts
+
+; The FCM screen at 640x200: 80 physical columns (H640), sprites still 320-based.
+te_screen_640:
+        lda #MODE_FCM40
+        jsr set_screen_mode             ; (hot registers are off from here)
+        lda #PHYS_COLS                  ; fcm_scr_ptr's row stride: screen_mode * 2 cells
+        sta screen_mode
+        lda #%10000000                  ; H640
+        tsb VIC3_CTRL
+        lda #<(PHYS_COLS * 2 * 2)
+        sta VIC4_LINESTPLSB
+        lda #>(PHYS_COLS * 2 * 2)
+        sta VIC4_LINESTPMSB
+        lda #PHYS_COLS * 2
+        sta VIC4_CHRCOUNT
+        lda #0
+        jsr clear_color_ram_fcm         ; all 80 x 25 cells now
+        jmp init_fcm
+        .cerror PHYS_COLS != 40, "te_screen_640 assumes platform.asm's 320 geometry (HIRES = 0)"
+
+; Wide or thin art: the browser's row width and page, the grid's view width and
+; the browser cursor's shape follow te_wide.
+te_apply_wide:
+        lda te_wide
+        beq _te_aw_thin
+        lda #8
+        sta te_bw
+        lda #<TE_BROWSER_PAGE_WIDE
+        sta te_page
+        lda #>TE_BROWSER_PAGE_WIDE
+        sta te_page+1
+        lda #3
+        sta te_view_max_w
+        lda #<(te_browser_cursor_sprite / 64)
+        ldx #>(te_browser_cursor_sprite / 64)
+        bra _te_aw_common
+_te_aw_thin:
+        lda #16
+        sta te_bw
+        lda #<TE_BROWSER_PAGE_THIN
+        sta te_page
+        lda #>TE_BROWSER_PAGE_THIN
+        sta te_page+1
+        lda #6
+        sta te_view_max_w
+        lda #<(te_browser_cursor_thin_sprite / 64)
+        ldx #>(te_browser_cursor_thin_sprite / 64)
+_te_aw_common:
+        sta te_sprite_ptrs+2
+        stx te_sprite_ptrs+3
+        sec                             ; the last page starts at 1024 - page
+        lda #<1024
+        sbc te_page
+        sta te_bmax
+        lda #>1024
+        sbc te_page+1
+        sta te_bmax+1
+        rts
+
+; W: flip wide / thin and redraw everything.
+te_toggle_wide:
+        lda te_wide
+        eor #1
+        sta te_wide
+        jsr te_apply_wide
+        jsr te_fit_view
+        lda #0                          ; page again from the tile's first char
+        sta te_browser_scroll
+        sta te_browser_scroll+1
+        jsr te_draw_static_ui
+        jsr te_draw_palette
+        jmp te_show_tile
 
 te_wait_frame:
         lda VIC_RASTER
@@ -1864,6 +1968,10 @@ _te_ck_process_key:
         beq _te_ck_delete
         cmp #$08
         beq _te_ck_delete
+        cmp #$57                        ; W
+        beq _te_ck_wide
+        cmp #$77
+        beq _te_ck_wide
 _te_ck_done:
         rts
 _te_ck_palette_mode:
@@ -1936,6 +2044,9 @@ _te_ck_rename:
 _te_ck_delete:
         jmp te_delete_prompt
 
+_te_ck_wide:
+        jmp te_toggle_wide
+
 _te_ck_save:
         jmp te_save_from_text_screen
 
@@ -1967,9 +2078,9 @@ te_draw_view_buttons:
         lda #<TE_CHAR_TEXT_BG
         sta te_vb_a
         sta te_vb_b
-        lda te_tile_w
-        cmp #TE_VIEW_MAX + 1
-        bcc +
+        lda te_view_max_w
+        cmp te_tile_w
+        bcs +
         lda #<TE_CHAR_VIEW_LEFT
         sta te_vb_a
         lda #<TE_CHAR_VIEW_RIGHT
@@ -2006,9 +2117,9 @@ te_try_view_click:
         lda te_mouse_cell_y
         cmp #TE_VIEW_LR_Y
         bne _te_tvc_ud
-        lda te_tile_w
-        cmp #TE_VIEW_MAX + 1
-        bcc _te_tvc_no
+        lda te_view_max_w
+        cmp te_tile_w
+        bcs _te_tvc_no
         lda te_mouse_cell_x
         cmp #TE_VIEW_LR_X
         bne +
@@ -2075,20 +2186,82 @@ te_draw_static_ui:
 
         jmp te_draw_title
 
-te_draw_edit_word:
-        ldx #0
+;---------------------------------------------------------------------------------------
+; Thin text: one ROM glyph per PHYSICAL cell (half a logical cell).
+;   te_thin_put   A = ROM screen code (0..127), X = physical column, Y = row
+;   te_thin_text  X = physical column, Y = row, PTR2 = a 0-ended "thin"-encoded
+;                 string (thin_enc.asm); returns X just past it
+; te_thin_style picks the paper: 0 = white (text bars, buttons), 1 = panel grey.
+; Both preserve Y; te_thin_put preserves X.
+;---------------------------------------------------------------------------------------
+THIN_AT .macro col, row, text
+        lda #<\text
+        sta PTR2
+        lda #>\text
+        sta PTR2+1
+        ldx #\col
+        ldy #\row
+        jsr te_thin_text
+.endmacro
+
+te_thin_put:
+        and #$7F
+        ldz te_thin_style
+        beq +
+        ora #$80                        ; TE_THINP_CODE = $1580
+        sta te_code
+        lda #>TE_THINP_CODE
+        bra ++
++       sta te_code                     ; TE_THIN_CODE = $1400
+        lda #>TE_THIN_CODE
++       sta te_code+1
+        txa
+; te_put_code: A = physical column, Y = row: the screen word there = te_code.
+te_put_code:
+        sty snc_row
+        jsr fcm_scr_ptr
+        ldz #0
+        lda te_code
+        sta [PTR],z
+        inz
+        lda te_code+1
+        sta [PTR],z
+        rts
+
+te_thin_text:
+        sty te_tt_row
         ldy #0
-        lda #<TE_TEXT_E
-        jsr te_set_editor_char
+-       lda (PTR2),y
+        beq +
+        phy
+        ldy te_tt_row
+        jsr te_thin_put
+        ply
         inx
-        lda #<TE_TEXT_D
-        jsr te_set_editor_char
-        inx
-        lda #<TE_TEXT_I
-        jsr te_set_editor_char
-        inx
-        lda #<TE_TEXT_T
-        jsr te_set_editor_char
+        iny
+        bra -
++       ldy te_tt_row
+        rts
+
+te_code:        .word 0
+te_tt_row:      .byte 0
+te_thin_style:  .byte 0
+
+        .include "shared/thin_enc.asm"
+        .enc "thin"
+te_s_edit:      .text "Edit", 0
+te_s_exit:      .text "Exit", 0
+te_s_edit_col:  .text "Edit colour", 0
+te_s_red:       .text "Red", 0
+te_s_green:     .text "Green", 0
+te_s_blue:      .text "Blue", 0
+te_s_pixels:    .text "Pixels: ", 0
+te_s_wide:      .text "wide", 0
+te_s_thin:      .text "thin", 0
+        .enc "none"
+
+te_draw_edit_word:
+        #THIN_AT 1, 0, te_s_edit_col
         rts
 
 te_draw_browser_controls:
@@ -2111,22 +2284,22 @@ te_draw_browser_controls:
         lda te_browser_scroll+1
         adc #0
         sta te_dec_value+1
-        ldx #TE_BROWSER_CTRL_X
+        ldx #TE_BROWSER_CTRL_X * 2 + 1
         ldy #TE_BROWSER_CTRL_Y
         jsr te_draw_decimal
 
-        lda #<TE_TEXT_MINUS
+        lda #'-'
         ldx te_num_x
         ldy #TE_BROWSER_CTRL_Y
-        jsr te_set_editor_char
+        jsr te_thin_put
         inc te_num_x
 
         clc
         lda te_browser_scroll
-        adc #<TE_BROWSER_PAGE_STEP
+        adc te_page
         sta te_dec_value
         lda te_browser_scroll+1
-        adc #>TE_BROWSER_PAGE_STEP
+        adc te_page+1
         sta te_dec_value+1
         ldx te_num_x
         ldy #TE_BROWSER_CTRL_Y
@@ -2248,12 +2421,12 @@ _te_dd10_sub:
 _te_dd10_done:
         rts
 
+; One thin digit (A = 0..9) at physical column te_num_x, row te_num_y.
 te_draw_digit:
-        tax
-        lda te_digit_chars,x
+        ora #$30
         ldx te_num_x
         ldy te_num_y
-        jsr te_set_editor_char
+        jsr te_thin_put
         inc te_num_x
         rts
 
@@ -2359,20 +2532,7 @@ _te_dpeb_visible:
         lda #1
         sta te_rect_h
         jsr te_fill_rect
-
-        ldx #0
-        ldy #TE_PALETTE_EDIT_Y
-        lda #<TE_TEXT_E
-        jsr te_set_editor_char
-        inx
-        lda #<TE_TEXT_D
-        jsr te_set_editor_char
-        inx
-        lda #<TE_TEXT_I
-        jsr te_set_editor_char
-        inx
-        lda #<TE_TEXT_T
-        jsr te_set_editor_char
+        #THIN_AT 2, TE_PALETTE_EDIT_Y, te_s_edit
         rts
 
 te_rebuild_palette_chars:
@@ -2532,32 +2692,66 @@ _te_ctgs_fallback:
         and #$0F
         rts
 
+; The browser page: te_page chars from te_browser_scroll, te_bw to a row. Wide:
+; char k of the page is doubled into TE_BDBL_ADDR slot k and drawn on two
+; physical cells. Thin: the tileset char itself, one physical cell.
 te_draw_browser:
+        lda te_browser_scroll
+        sta te_bchar
+        lda te_browser_scroll+1
+        sta te_bchar+1
         lda #0
         sta te_browser_index
         lda #TE_BROWSER_Y
         sta te_browser_row
 _te_db_row:
-        lda #TE_BROWSER_X
+        lda #0
         sta te_browser_col
 _te_db_col:
-        clc
-        lda te_browser_scroll
-        adc te_browser_index
-        sta te_char_lo
-        lda te_browser_scroll+1
+        lda te_wide
+        beq _te_db_thin
+        lda te_bchar
+        ldx te_bchar+1
+        ldy te_browser_index
+        jsr te_dbl_doc_char
+        lda te_browser_index            ; code = TE_BDBL_CODE + 2k
+        asl
+        sta te_code
+        lda #>TE_BDBL_CODE
         adc #0
-        sta snc_char_hi
-
-        lda te_char_lo
-        ldx te_browser_col
-        ldy te_browser_row
-        jsr set_fcm_char16
-
-        inc te_browser_col
-        inc te_browser_index
+        sta te_code+1
         lda te_browser_col
-        cmp #(TE_BROWSER_X + TE_BROWSER_W)
+        asl
+        adc #TE_BROWSER_X * 2
+        ldy te_browser_row
+        pha
+        jsr te_put_code
+        inc te_code                     ; even: never carries
+        pla
+        inc a
+        jsr te_put_code
+        inc te_browser_index
+        bra _te_db_next
+_te_db_thin:
+        clc                             ; code = CHAR_CODE_BASE + char
+        lda te_bchar
+        adc #<CHAR_CODE_BASE
+        sta te_code
+        lda te_bchar+1
+        adc #>CHAR_CODE_BASE
+        sta te_code+1
+        clc
+        lda te_browser_col
+        adc #TE_BROWSER_X * 2
+        ldy te_browser_row
+        jsr te_put_code
+_te_db_next:
+        inc te_bchar
+        bne +
+        inc te_bchar+1
++       inc te_browser_col
+        lda te_browser_col
+        cmp te_bw
         bne _te_db_col
 
         inc te_browser_row
@@ -2565,6 +2759,253 @@ _te_db_col:
         cmp #(TE_BROWSER_Y + TE_BROWSER_H)
         bne _te_db_row
         rts
+
+; Double tileset char A (low) / X (high) into doubled-browser slot Y.
+te_dbl_doc_char:
+        sty te_dk
+        jsr te_set_src_char
+        lda #<te_dbl_in
+        ldx #>te_dbl_in
+        ldy #0
+        jsr te_set_dst
+        lda #64
+        sta te_dm_cnt
+        lda #0
+        sta te_dm_cnt+1
+        jsr te_dma
+        jsr te_double_buf
+        lda te_dk                       ; TE_BDBL_ADDR + k * 128
+        lsr
+        tax
+        lda #0
+        ror
+        pha
+        txa
+        clc
+        adc #>TE_BDBL_ADDR
+        tax
+        pla
+        ldy #`TE_BDBL_ADDR
+        jmp te_put_dbl_out
+
+; te_dbl_out (128 bytes) -> A low / X high / Y bank.
+te_put_dbl_out:
+        jsr te_set_dst
+        lda #<te_dbl_out
+        ldx #>te_dbl_out
+        ldy #0
+        jsr te_set_src
+        lda #128
+        sta te_dm_cnt
+        lda #0
+        sta te_dm_cnt+1
+        jmp te_dma
+
+; te_dbl_in (an 8x8 char) -> te_dbl_out, every pixel twice: the left 4 pixels
+; of each row as one 8x8 char, then the right 4 (the game's doubled layout).
+te_double_buf:
+        ldx #0
+-       lda te_dbl_in+0,x
+        sta te_dbl_out+0,x
+        sta te_dbl_out+1,x
+        lda te_dbl_in+1,x
+        sta te_dbl_out+2,x
+        sta te_dbl_out+3,x
+        lda te_dbl_in+2,x
+        sta te_dbl_out+4,x
+        sta te_dbl_out+5,x
+        lda te_dbl_in+3,x
+        sta te_dbl_out+6,x
+        sta te_dbl_out+7,x
+        lda te_dbl_in+4,x
+        sta te_dbl_out+64,x
+        sta te_dbl_out+65,x
+        lda te_dbl_in+5,x
+        sta te_dbl_out+66,x
+        sta te_dbl_out+67,x
+        lda te_dbl_in+6,x
+        sta te_dbl_out+68,x
+        sta te_dbl_out+69,x
+        lda te_dbl_in+7,x
+        sta te_dbl_out+70,x
+        sta te_dbl_out+71,x
+        txa
+        clc
+        adc #8
+        tax
+        cpx #64
+        bne -
+        rts
+
+; Wide: after a pixel is painted, refresh the active char's doubled copy if
+; the browser shows it.
+te_refresh_browser_char:
+        lda te_wide
+        beq +
+        sec
+        lda te_active_char
+        sbc te_browser_scroll
+        tay
+        lda te_active_char+1
+        sbc te_browser_scroll+1
+        bne +
+        cpy #TE_BROWSER_PAGE_WIDE
+        bcs +
+        lda te_active_char
+        ldx te_active_char+1
+        jmp te_dbl_doc_char
++       rts
+
+; Editor char A = slot from te_dbl_in: stored as drawn and doubled.
+te_store_echar:
+        sta te_dk
+        lsr                             ; TE_ECH_ADDR + slot * 64
+        lsr
+        clc
+        adc #>TE_ECH_ADDR
+        tax
+        lda te_dk
+        asl
+        asl
+        asl
+        asl
+        asl
+        asl
+        ldy #`TE_ECH_ADDR
+        jsr te_set_dst
+        lda #<te_dbl_in
+        ldx #>te_dbl_in
+        ldy #0
+        jsr te_set_src
+        lda #64
+        sta te_dm_cnt
+        lda #0
+        sta te_dm_cnt+1
+        jsr te_dma
+        jsr te_double_buf
+        lda te_dk                       ; TE_EDBL_ADDR + slot * 128
+        lsr
+        tax
+        lda #0
+        ror
+        pha
+        txa
+        clc
+        adc #>TE_EDBL_ADDR
+        tax
+        pla
+        ldy #`TE_EDBL_ADDR
+        jmp te_put_dbl_out
+
+; LOAD_CHAR slot, src: a bitmap in this program -> editor char slot.
+te_load_echar:
+        pha
+        ldy #63
+-       lda (PTR2),y
+        sta te_dbl_in,y
+        dey
+        bpl -
+        pla
+        jmp te_store_echar
+
+; The thin font: ROM glyphs 0..127 (THIN_ROM_CHARSET, mixed case), black on
+; white at TE_THIN_ADDR and black on the panel grey at TE_THINP_ADDR.
+te_build_thin_font:
+        lda #TE_PAPER
+        sta te_tf_paper
+        lda #`TE_THIN_ADDR
+        sta te_tf_bank
+        lda #>TE_THIN_ADDR
+        jsr _te_btf_set
+        lda #TE_PANEL_GREY
+        sta te_tf_paper
+        lda #>TE_THINP_ADDR
+_te_btf_set:
+        sta te_tf_dst+1
+        lda #0
+        sta te_tf_dst
+        sta te_tf_code
+_te_btf_glyph:
+        lda te_tf_code                  ; THIN_ROM_CHARSET + code * 8
+        sta te_dm_src
+        lda #0
+        sta te_dm_src+1
+        asl te_dm_src
+        rol te_dm_src+1
+        asl te_dm_src
+        rol te_dm_src+1
+        asl te_dm_src
+        rol te_dm_src+1
+        clc
+        lda te_dm_src
+        adc #<THIN_ROM_CHARSET
+        sta te_dm_src
+        lda te_dm_src+1
+        adc #>THIN_ROM_CHARSET
+        sta te_dm_src+1
+        lda #`THIN_ROM_CHARSET
+        adc #0
+        sta te_dm_src+2
+        lda #0
+        sta te_dm_src+3
+        lda #<te_glyph_rows
+        ldx #>te_glyph_rows
+        ldy #0
+        jsr te_set_dst
+        lda #8
+        sta te_dm_cnt
+        lda #0
+        sta te_dm_cnt+1
+        jsr te_dma
+        ldy #0                          ; 8 rows of bits -> 64 pixels
+        ldx #0
+_te_btf_row:
+        lda te_glyph_rows,y
+        sta te_glyph_bits
+        lda #8
+        sta te_glyph_n
+-       asl te_glyph_bits
+        lda te_tf_paper
+        bcc +
+        lda #TE_INK
++       sta te_dbl_in,x
+        inx
+        dec te_glyph_n
+        bne -
+        iny
+        cpy #8
+        bne _te_btf_row
+        lda te_tf_dst
+        ldx te_tf_dst+1
+        ldy te_tf_bank
+        jsr te_set_dst
+        lda #<te_dbl_in
+        ldx #>te_dbl_in
+        ldy #0
+        jsr te_set_src
+        lda #64
+        sta te_dm_cnt
+        lda #0
+        sta te_dm_cnt+1
+        jsr te_dma
+        clc
+        lda te_tf_dst
+        adc #64
+        sta te_tf_dst
+        bcc +
+        inc te_tf_dst+1
++       inc te_tf_code
+        bpl _te_btf_glyph               ; 128 glyphs
+        rts
+
+te_tf_paper:    .byte 0
+te_tf_bank:     .byte 0
+te_tf_dst:      .word 0
+te_tf_code:     .byte 0
+te_bchar:       .word 0
+te_dk:          .byte 0
+te_dbl_in:      .fill 64
+te_dbl_out:     .fill 128
 
 te_draw_grid:
         lda te_active_char
@@ -2582,17 +3023,7 @@ _te_dg_col:
         jsr te_color_to_grid_slot
         clc
         adc #<TE_CHAR_GRID_BASE
-        pha
-        clc
-        lda #TE_GRID_X
-        adc te_grid_display_x
-        tax
-        clc
-        lda #TE_GRID_Y
-        adc te_grid_display_y
-        tay
-        pla
-        jsr te_set_editor_char
+        jsr te_put_grid_cell
 
         inc te_grid_display_x
         lda te_grid_display_x
@@ -2695,7 +3126,15 @@ _te_hm_pressed:
         bcs _te_hm_done
         jsr te_try_view_click
         bcs _te_hm_done
-        jsr te_try_browser_click
+        lda te_mouse_cell_y             ; "Pixels: wide / thin" in the title
+        bne +
+        lda te_mouse_cell_x
+        sec
+        sbc #TE_PIX_X
+        cmp #TE_PIX_W
+        bcs +
+        jmp te_toggle_wide
++       jsr te_try_browser_click
         bcs _te_hm_done
 _te_hm_drag_paint:
         jsr te_try_grid_paint
@@ -2814,22 +3253,40 @@ _te_tbc_grid:
         lda te_mouse_cell_y
         sbc #TE_BROWSER_Y
         sta te_browser_pick_row
-        lda te_mouse_cell_x
-        sec
+        sec                             ; column: a logical cell wide, a
+        lda te_mouse_cell_x             ; physical cell thin
         sbc #TE_BROWSER_X
-        sta te_browser_pick_col
+        ldx te_wide
+        bne +
+        sec
+        lda te_mouse_phys_x
+        sbc #TE_BROWSER_X * 2
++       sta te_browser_pick_col
 
-        lda te_browser_pick_row
-        asl
-        asl
-        asl
+        lda te_browser_pick_row         ; char = scroll + row * te_bw + col
+        sta MULTINA
+        lda te_bw
+        sta MULTINB
+        lda #0
+        sta MULTINA+1
+        sta MULTINA+2
+        sta MULTINA+3
+        sta MULTINB+1
+        sta MULTINB+2
+        sta MULTINB+3
         clc
+        lda MULTOUT
         adc te_browser_pick_col
+        sta te_find_char
+        lda MULTOUT+1
+        adc #0
+        sta te_find_char+1
         clc
+        lda te_find_char
         adc te_browser_scroll
         sta te_find_char
-        lda te_browser_scroll+1
-        adc #0
+        lda te_find_char+1
+        adc te_browser_scroll+1
         sta te_find_char+1
         jsr te_tile_of_char
         bcc _te_tbc_tile
@@ -2893,26 +3350,13 @@ _te_tbc_no:
         rts
 
 te_try_grid_paint:
-        lda te_mouse_cell_x
-        cmp #TE_GRID_X
-        bcc _te_tgp_no
-        sec
-        sbc #TE_GRID_X
-        cmp te_grid_display_w
+        jsr te_mouse_on_grid
         bcs _te_tgp_no
-        sta te_grid_display_x
-        lda te_mouse_cell_y
-        cmp #TE_GRID_Y
-        bcc _te_tgp_no
-        sec
-        sbc #TE_GRID_Y
-        cmp te_grid_display_h
-        bcs _te_tgp_no
-        sta te_grid_display_y
 
         jsr te_display_to_edit_origin
         jsr te_draw_one_grid_cell
         jsr te_write_selected_grid_cell
+        jsr te_refresh_browser_char
         jsr te_position_browser_cursor
         sec
         rts
@@ -2921,23 +3365,38 @@ _te_tgp_no:
         clc
         rts
 
-te_update_grid_hover_char:
+; Carry clear, and te_grid_display_x / _y = the grid pixel, if the mouse is on
+; the grid (a pixel is a logical cell wide, or a physical cell thin).
+te_mouse_on_grid:
+        lda te_wide
+        beq +
+        sec
         lda te_mouse_cell_x
-        cmp #TE_GRID_X
-        bcc _te_ughc_done
-        sec
         sbc #TE_GRID_X
+        bra ++
++       sec
+        lda te_mouse_phys_x
+        sbc #TE_GRID_X * 2
++       bcc _te_mog_no
         cmp te_grid_display_w
-        bcs _te_ughc_done
+        bcs _te_mog_no
         sta te_grid_display_x
-        lda te_mouse_cell_y
-        cmp #TE_GRID_Y
-        bcc _te_ughc_done
         sec
+        lda te_mouse_cell_y
         sbc #TE_GRID_Y
+        bcc _te_mog_no
         cmp te_grid_display_h
-        bcs _te_ughc_done
+        bcs _te_mog_no
         sta te_grid_display_y
+        clc
+        rts
+_te_mog_no:
+        sec
+        rts
+
+te_update_grid_hover_char:
+        jsr te_mouse_on_grid
+        bcs _te_ughc_done
 
         jsr te_display_to_edit_origin
         jsr te_select_active_char_from_grid
@@ -3083,54 +3542,57 @@ te_draw_palette_editor_screen:
         jmp te_draw_palette_editor_exit
 
 te_draw_palette_editor_header:
-        ldx #5
-        ldy #0
-        lda #<TE_TEXT_P
-        jsr te_set_editor_char
-        inx
-        lda #<TE_TEXT_A
-        jsr te_set_editor_char
-        inx
-        lda #<TE_TEXT_L
-        jsr te_set_editor_char
-        inx
-        lda #<TE_TEXT_COLON
-        jsr te_set_editor_char
-        inx
-        inx
+        inx                             ; after "Edit colour " (te_draw_edit_word)
         lda te_selected_color
         sta te_dec_value
         lda #0
         sta te_dec_value+1
+        ldy #0
         jmp te_draw_decimal
 
+; Each slider: its name right-aligned before the bar (thin, on the panel).
 te_draw_palette_editor_sliders:
         lda te_palette_r
         sta te_palette_slider_value
-        lda #<TE_TEXT_R
+        lda #<te_s_red
+        ldx #>te_s_red
         ldy #TE_PAL_R_ROW
         jsr te_draw_palette_slider
 
         lda te_palette_g
         sta te_palette_slider_value
-        lda #<TE_TEXT_G
+        lda #<te_s_green
+        ldx #>te_s_green
         ldy #TE_PAL_G_ROW
         jsr te_draw_palette_slider
 
         lda te_palette_b
         sta te_palette_slider_value
-        lda #<TE_TEXT_B
+        lda #<te_s_blue
+        ldx #>te_s_blue
         ldy #TE_PAL_B_ROW
         jmp te_draw_palette_slider
 
 te_draw_palette_slider:
-        sta te_palette_slider_label
+        sta PTR2
+        stx PTR2+1
         sty te_palette_slider_row
-
-        ldx #2
+        ldy #0                          ; its length -> start column
+-       lda (PTR2),y
+        beq +
+        iny
+        bra -
++       sty te_palette_slider_label
+        sec
+        lda #TE_PAL_SLIDER_X * 2 - 1
+        sbc te_palette_slider_label
+        tax
         ldy te_palette_slider_row
-        lda te_palette_slider_label
-        jsr te_set_editor_char
+        lda #1
+        sta te_thin_style
+        jsr te_thin_text
+        lda #0
+        sta te_thin_style
 
         lda #0
         sta te_i
@@ -3161,9 +3623,18 @@ _te_dps_have_char:
         sta te_dec_value
         lda #0
         sta te_dec_value+1
+        lda #TE_CHAR_PANEL              ; (a shorter number leaves no old digit)
         ldx #TE_PAL_VALUE_X
         ldy te_palette_slider_row
-        jmp te_draw_decimal
+        jsr te_set_editor_char
+        lda #1
+        sta te_thin_style
+        ldx #TE_PAL_VALUE_X * 2
+        ldy te_palette_slider_row
+        jsr te_draw_decimal
+        lda #0
+        sta te_thin_style
+        rts
 
 te_draw_palette_editor_preview:
         lda te_selected_color
@@ -3192,20 +3663,7 @@ te_draw_palette_editor_exit:
         lda #1
         sta te_rect_h
         jsr te_fill_rect
-
-        ldx #0
-        ldy #TE_PAL_EXIT_Y
-        lda #<TE_TEXT_E
-        jsr te_set_editor_char
-        inx
-        lda #<TE_TEXT_X
-        jsr te_set_editor_char
-        inx
-        lda #<TE_TEXT_I
-        jsr te_set_editor_char
-        inx
-        lda #<TE_TEXT_T
-        jsr te_set_editor_char
+        #THIN_AT 2, TE_PAL_EXIT_Y, te_s_exit
         rts
 
 te_load_palette_rgb:
@@ -3282,98 +3740,112 @@ te_draw_one_grid_cell:
         jsr te_color_to_grid_slot
         clc
         adc #<TE_CHAR_GRID_BASE
+        ; fall through
+; Grid colour char A (an editor slot) at grid pixel te_grid_display_x / _y:
+; wide, one logical cell (the doubled char); thin, one physical cell (as drawn).
+te_put_grid_cell:
         pha
-        clc
-        lda #TE_GRID_X
-        adc te_grid_display_x
-        tax
         clc
         lda #TE_GRID_Y
         adc te_grid_display_y
         tay
+        lda te_wide
+        beq +
+        clc
+        lda #TE_GRID_X
+        adc te_grid_display_x
+        tax
         pla
-        jsr te_set_editor_char
-        rts
+        jmp te_set_editor_char
++       pla
+        ora #<TE_ECH_CODE               ; $1480 + slot
+        sta te_code
+        lda #>TE_ECH_CODE
+        sta te_code+1
+        clc
+        lda #TE_GRID_X * 2
+        adc te_grid_display_x
+        jmp te_put_code
 
+; Editor char A (slot) on logical cell X, row Y: its doubled halves on the two
+; physical cells. Preserves X and Y (callers loop on them).
 te_set_editor_char:
-        pha
-        lda #TE_EDITOR_CHAR_HI
-        sta snc_char_hi
-        pla
-        jmp set_fcm_char16
+        sta te_dk
+        sty snc_row
+        txa
+        asl
+        jsr fcm_scr_ptr
+        lda te_dk                       ; TE_EDBL_CODE + 2 * slot
+        asl
+        ldz #0
+        sta [PTR],z
+        inz
+        lda #>TE_EDBL_CODE
+        sta [PTR],z
+        inz
+        lda te_dk
+        asl
+        ora #1
+        sta [PTR],z
+        inz
+        lda #>TE_EDBL_CODE
+        sta [PTR],z
+        rts
 
+; PTR = tileset char A (low) / X (high) in CHAR_DATA (the export reads it).
 te_prepare_char_ptr16:
-        stx te_fill_char_hi
-        sta te_fill_char_lo
-
-        lda te_fill_char_lo
-        sta MULTINA
-        lda te_fill_char_hi
-        sta MULTINA+1
-        lda #0
-        sta MULTINA+2
-        sta MULTINA+3
-
-        lda #64
-        sta MULTINB
-        lda #0
-        sta MULTINB+1
-        sta MULTINB+2
-        sta MULTINB+3
-
-        clc
-        lda MULTOUT
-        adc #<CHAR_DATA
-        sta PTR
-        lda MULTOUT+1
-        adc #>CHAR_DATA
-        sta PTR+1
-        lda MULTOUT+2
-        adc #`CHAR_DATA
-        sta PTR+2
-        lda #0
-        sta PTR+3
+        sta te_active_char_tmp
+        stx te_active_char_tmp+1
+        lda te_active_char
+        pha
+        lda te_active_char+1
+        pha
+        lda te_active_char_tmp
+        sta te_active_char
+        lda te_active_char_tmp+1
+        sta te_active_char+1
+        jsr te_active_char_ptr
+        pla
+        sta te_active_char+1
+        pla
+        sta te_active_char
         rts
+te_active_char_tmp: .word 0
 
+; Editor char A (slot; X ignored) filled with te_fill_color.
 te_fill_solid_char16:
-        jsr te_prepare_char_ptr16
-        ldy #0
-_te_fsc_loop:
-        tya
-        taz
+        pha
+        ldx #63
         lda te_fill_color
-        sta [PTR],z
-        iny
-        cpy #64
-        bne _te_fsc_loop
-        rts
+-       sta te_dbl_in,x
+        dex
+        bpl -
+        pla
+        jmp te_store_echar
 
+; A grid colour char: te_fill_color with a dark line on the top and left.
 te_fill_grid_char16:
-        jsr te_fill_solid_char16
-
-        ldy #0
-_te_fgc_top_loop:
-        tya
-        taz
+        pha
+        ldx #63
+        lda te_fill_color
+-       sta te_dbl_in,x
+        dex
+        bpl -
         lda #$0B
-        sta [PTR],z
-        iny
-        cpy #8
-        bne _te_fgc_top_loop
-
-        ldy #8
-_te_fgc_left_loop:
-        tya
-        taz
+        ldx #7
+-       sta te_dbl_in,x
+        dex
+        bpl -
+        ldx #56
+-       sta te_dbl_in,x
+        txa
+        sec
+        sbc #8
+        tax
         lda #$0B
-        sta [PTR],z
-        tya
-        clc
-        adc #8
-        tay
-        cpy #64
-        bne _te_fgc_left_loop
-        rts
+        bcs -
+        pla
+        jmp te_store_echar
 
 te_mouse_to_cell:
         lda mouse_x+1
@@ -3404,7 +3876,21 @@ _te_mtc_x_high1:
         lda #(VIEW_COLS - 1)
 _te_mtc_x_store:
         sta te_mouse_cell_x
-
+        asl                             ; physical column: x / 4 (cell * 2, +1
+        sta te_mouse_phys_x             ; in the cell's right half)
+        lda mouse_x+1
+        bmi _te_mtc_px_done             ; (off the left: column 0)
+        lda mouse_x
+        and #4
+        beq _te_mtc_px_done
+        lda mouse_x+1                   ; past x = 319 the cell was clamped:
+        beq _te_mtc_px_right            ; stay on the last column
+        lda mouse_x
+        cmp #<320
+        bcs _te_mtc_px_done
+_te_mtc_px_right:
+        inc te_mouse_phys_x
+_te_mtc_px_done:
         lda mouse_y
         lsr
         lsr
@@ -3424,10 +3910,10 @@ te_browser_scroll_up:
 _te_bsu_do:
         sec
         lda te_browser_scroll
-        sbc #<TE_BROWSER_PAGE_STEP
+        sbc te_page
         sta te_browser_scroll
         lda te_browser_scroll+1
-        sbc #>TE_BROWSER_PAGE_STEP
+        sbc te_page+1
         sta te_browser_scroll+1
         bpl _te_bsu_redraw
         lda #0
@@ -3440,33 +3926,21 @@ _te_bsu_redraw:
 
 te_browser_scroll_down:
         lda te_browser_scroll+1
-        cmp #TE_BROWSER_MAX_HI
+        cmp te_bmax+1
         bcc _te_bsd_do
         bne _te_bsd_done
         lda te_browser_scroll
-        cmp #TE_BROWSER_MAX_LO
+        cmp te_bmax
         bcs _te_bsd_done
 _te_bsd_do:
         clc
         lda te_browser_scroll
-        adc #<TE_BROWSER_PAGE_STEP
+        adc te_page
         sta te_browser_scroll
         lda te_browser_scroll+1
-        adc #>TE_BROWSER_PAGE_STEP
+        adc te_page+1
         sta te_browser_scroll+1
-
-        lda te_browser_scroll+1
-        cmp #TE_BROWSER_MAX_HI
-        bcc _te_bsd_redraw
-        bne _te_bsd_clamp
-        lda te_browser_scroll
-        cmp #TE_BROWSER_MAX_LO
-        bcc _te_bsd_redraw
-_te_bsd_clamp:
-        lda #TE_BROWSER_MAX_LO
-        sta te_browser_scroll
-        lda #TE_BROWSER_MAX_HI
-        sta te_browser_scroll+1
+        jsr te_clamp_browser_scroll
 _te_bsd_redraw:
         jsr te_draw_browser_controls
         jsr te_draw_browser
@@ -3616,19 +4090,9 @@ te_recalc_tile_cells:
         lsr
         sta te_tile_cell_rows
 
-        lda #0
-        sta te_grid_scale_shift
-        lda te_grid_w
-        cmp #(TE_GRID_SCREEN_W + 1)
-        bcs _te_rtc_compact
-        lda te_grid_h
-        cmp #(TE_GRID_SCREEN_H + 1)
-        bcc _te_rtc_display_size
-_te_rtc_compact:
-        lda #1
-        sta te_grid_scale_shift
+        lda #0                          ; the view always fits the grid at one
+        sta te_grid_scale_shift         ; cell per pixel (te_fit_view)
 
-_te_rtc_display_size:
         lda te_grid_w
         ldx te_grid_scale_shift
         beq +
@@ -3754,6 +4218,8 @@ te_position_pointer_sprite:
         sta SPRITE0_Y
         rts
 
+; The yellow box on the active char, if the browser page shows it. Sprites are
+; 320-based: a physical column is 4 sprite pixels.
 te_position_browser_cursor:
         sec
         lda te_active_char
@@ -3761,30 +4227,42 @@ te_position_browser_cursor:
         sta te_browser_cursor_index
         lda te_active_char+1
         sbc te_browser_scroll+1
+        sta te_browser_cursor_index+1
+        bcc _te_pbc_hide                ; before the page
+        cmp te_page+1
+        bcc _te_pbc_on
         bne _te_pbc_hide
         lda te_browser_cursor_index
-        cmp #TE_BROWSER_PAGE_STEP
+        cmp te_page
         bcs _te_pbc_hide
-
-        and #$07
+_te_pbc_on:
+        ldx #3                          ; row = index / te_bw (8 or 16)
+        lda te_wide
+        bne +
+        inx
++       lda te_browser_cursor_index
+        sta te_browser_sprite_x         ; (scratch)
+        lda te_browser_cursor_index+1
+-       lsr
+        ror te_browser_sprite_x
+        dex
+        bne -
         clc
-        adc #TE_BROWSER_X
-        sta te_browser_cursor_cell_x
-
-        lda te_browser_cursor_index
-        lsr
-        lsr
-        lsr
-        clc
+        lda te_browser_sprite_x
         adc #TE_BROWSER_Y
         sta te_browser_cursor_cell_y
 
-        lda te_browser_cursor_cell_x
+        lda te_bw                       ; physical column = 64 + col * (2 or 1)
+        dec a
+        and te_browser_cursor_index
+        ldx te_wide
+        beq +
+        asl
++       clc
+        adc #TE_BROWSER_X * 2
         sta te_browser_sprite_x
         lda #0
         sta te_browser_sprite_x+1
-        asl te_browser_sprite_x
-        rol te_browser_sprite_x+1
         asl te_browser_sprite_x
         rol te_browser_sprite_x+1
         asl te_browser_sprite_x
@@ -3867,7 +4345,7 @@ te_show_tile:
         jsr te_resize_grid              ; grid + title
         jmp te_position_browser_cursor
 
-; Page the browser so the tile's first char shows (rows of 8, clamped).
+; Page the browser so the tile's first char shows (rows of te_bw, clamped).
 te_scroll_browser_to_tile:
         sec
         lda te_selected_char
@@ -3875,28 +4353,39 @@ te_scroll_browser_to_tile:
         sta te_off
         lda te_selected_char+1
         sbc te_browser_scroll+1
-        bne _te_sbt_move                ; before the page, or far past it
+        sta te_off+1
+        bcc te_sbt_move                ; before the page
+        cmp te_page+1
+        bcc te_sbt_done
+        bne te_sbt_move
         lda te_off
-        cmp #TE_BROWSER_PAGE_STEP
-        bcc _te_sbt_done
-_te_sbt_move:
-        lda te_selected_char
-        and #$F8
+        cmp te_page
+        bcc te_sbt_done
+te_sbt_move:
+        lda te_bw                       ; start of the char's row
+        dec a
+        eor #$FF
+        and te_selected_char
         sta te_browser_scroll
         lda te_selected_char+1
         sta te_browser_scroll+1
-        cmp #TE_BROWSER_MAX_HI
-        bcc _te_sbt_done
-        bne _te_sbt_clamp
+        ; fall through
+; te_browser_scroll = at most te_bmax (the last full page).
+te_clamp_browser_scroll:
+        lda te_browser_scroll+1
+        cmp te_bmax+1
+        bcc te_sbt_done
+        bne te_sbt_clamp
         lda te_browser_scroll
-        cmp #TE_BROWSER_MAX_LO + 1
-        bcc _te_sbt_done
-_te_sbt_clamp:
-        lda #TE_BROWSER_MAX_LO
+        cmp te_bmax
+        bcc te_sbt_done
+        beq te_sbt_done
+te_sbt_clamp:
+        lda te_bmax
         sta te_browser_scroll
-        lda #TE_BROWSER_MAX_HI
+        lda te_bmax+1
         sta te_browser_scroll+1
-_te_sbt_done:
+te_sbt_done:
         rts
 
 ; No room for that: a short red border flash.
@@ -3993,43 +4482,12 @@ te_build_chars:
         #LOAD_CHAR TE_CHAR_PANEL, te_solid_12
         #LOAD_CHAR TE_CHAR_FRAME, te_solid_11
         #LOAD_CHAR TE_CHAR_TEXT_BG, te_solid_15
-        #LOAD_CHAR TE_CHAR_BROWSER_BG, te_solid_0
-
-        #LOAD_CHAR TE_TEXT_T, te_glyph_t
-        #LOAD_CHAR TE_TEXT_I, te_glyph_i
-        #LOAD_CHAR TE_TEXT_L, te_glyph_l
-        #LOAD_CHAR TE_TEXT_E, te_glyph_e
-        #LOAD_CHAR TE_TEXT_S, te_glyph_s
-        #LOAD_CHAR TE_TEXT_Z, te_glyph_z
-        #LOAD_CHAR TE_TEXT_COLON, te_glyph_colon
-        #LOAD_CHAR TE_TEXT_1, te_glyph_1
-        #LOAD_CHAR TE_TEXT_6, te_glyph_6
-        #LOAD_CHAR TE_TEXT_X, te_glyph_x
-        #LOAD_CHAR TE_TEXT_D, te_glyph_d
-        #LOAD_CHAR TE_TEXT_2, te_glyph_2
-        #LOAD_CHAR TE_TEXT_4, te_glyph_4
-        #LOAD_CHAR TE_TEXT_8, te_glyph_8
-        #LOAD_CHAR TE_TEXT_3, te_glyph_3
-        #LOAD_CHAR TE_TEXT_0, te_glyph_0
-        #LOAD_CHAR TE_TEXT_5, te_glyph_5
-        #LOAD_CHAR TE_TEXT_7, te_glyph_7
-        #LOAD_CHAR TE_TEXT_9, te_glyph_9
-        #LOAD_CHAR TE_TEXT_MINUS, te_glyph_minus
         #LOAD_CHAR TE_CHAR_PAGE_UP, te_button_up
         #LOAD_CHAR TE_CHAR_PAGE_DOWN, te_button_down
-        #LOAD_CHAR TE_TEXT_R, te_glyph_r
-        #LOAD_CHAR TE_TEXT_G, te_glyph_g
-        #LOAD_CHAR TE_TEXT_B, te_glyph_b
-        #LOAD_CHAR TE_TEXT_P, te_glyph_p
-        #LOAD_CHAR TE_TEXT_A, te_glyph_a
         #LOAD_CHAR TE_CHAR_PALETTE_MARKER, te_palette_marker
-        #LOAD_CHAR TE_TEXT_C, te_glyph_c
-        #LOAD_CHAR TE_TEXT_F, te_glyph_f
-        #LOAD_CHAR TE_TEXT_H, te_glyph_h
-        #LOAD_CHAR TE_TEXT_HASH, te_glyph_hash
         #LOAD_CHAR TE_CHAR_VIEW_LEFT, te_button_left
         #LOAD_CHAR TE_CHAR_VIEW_RIGHT, te_button_right
-        rts
+        jmp te_build_thin_font
 
 ;=======================================================================================
 ; Variables.
@@ -4103,6 +4561,18 @@ te_mouse_cell_x:
         .byte 0
 te_mouse_cell_y:
         .byte 0
+te_mouse_phys_x:                ; physical column under the mouse (0..79)
+        .byte 0
+te_wide:                        ; 1 = art doubled (as this game shows it), 0 = thin
+        .byte 1
+te_bw:                          ; browser chars per row (8 wide, 16 thin)
+        .byte 8
+te_page:                        ; browser chars per page
+        .word TE_BROWSER_PAGE_WIDE
+te_bmax:                        ; last page's first char (1024 - te_page)
+        .word 1024 - TE_BROWSER_PAGE_WIDE
+te_view_max_w:                  ; grid view width in chars (3 wide, 6 thin)
+        .byte 3
 te_mouse_left_latch:
         .byte 0
 te_edit_x:
@@ -4224,9 +4694,7 @@ te_mouse_sprite_x:
 te_browser_sprite_x:
         .word 0
 te_browser_cursor_index:
-        .byte 0
-te_browser_cursor_cell_x:
-        .byte 0
+        .word 0
 te_browser_cursor_cell_y:
         .byte 0
 te_sprite_x_fix:
@@ -4280,16 +4748,6 @@ te_palette_blue:
 te_grid_color_cache:
         .fill TE_GRID_SLOTS, 0
 
-te_digit_chars:
-        .byte <TE_TEXT_0, <TE_TEXT_1, <TE_TEXT_2, <TE_TEXT_3, <TE_TEXT_4
-        .byte <TE_TEXT_5, <TE_TEXT_6, <TE_TEXT_7, <TE_TEXT_8, <TE_TEXT_9
-
-te_hex_digit_chars:
-        .byte <TE_TEXT_0, <TE_TEXT_1, <TE_TEXT_2, <TE_TEXT_3
-        .byte <TE_TEXT_4, <TE_TEXT_5, <TE_TEXT_6, <TE_TEXT_7
-        .byte <TE_TEXT_8, <TE_TEXT_9, <TE_TEXT_A, <TE_TEXT_B
-        .byte <TE_TEXT_C, <TE_TEXT_D, <TE_TEXT_E, <TE_TEXT_F
-
 te_hex_ascii_chars:
         .byte $30,$31,$32,$33,$34,$35,$36,$37
         .byte $38,$39,$41,$42,$43,$44,$45,$46
@@ -4333,19 +4791,20 @@ te_browser_cursor_sprite:
         .byte %10000001,%00000000,%00000000
         .byte %10000001,%00000000,%00000000
         .byte %11111111,%00000000,%00000000
-        .byte %00000000,%00000000,%00000000
-        .byte %00000000,%00000000,%00000000
-        .byte %00000000,%00000000,%00000000
-        .byte %00000000,%00000000,%00000000
-        .byte %00000000,%00000000,%00000000
-        .byte %00000000,%00000000,%00000000
-        .byte %00000000,%00000000,%00000000
-        .byte %00000000,%00000000,%00000000
-        .byte %00000000,%00000000,%00000000
-        .byte %00000000,%00000000,%00000000
-        .byte %00000000,%00000000,%00000000
-        .byte %00000000,%00000000,%00000000
-        .byte %00000000,%00000000,%00000000
+        .fill 13 * 3, 0
+        .byte $00
+
+        .align 64
+te_browser_cursor_thin_sprite:  ; half as wide: one physical cell (thin browser)
+        .byte %11110000,%00000000,%00000000
+        .byte %10010000,%00000000,%00000000
+        .byte %10010000,%00000000,%00000000
+        .byte %10010000,%00000000,%00000000
+        .byte %10010000,%00000000,%00000000
+        .byte %10010000,%00000000,%00000000
+        .byte %10010000,%00000000,%00000000
+        .byte %11110000,%00000000,%00000000
+        .fill 13 * 3, 0
         .byte $00
 
 ;=======================================================================================
@@ -4367,70 +4826,6 @@ GRID .macro c
         .byte $0B,\c,\c,\c,\c,\c,\c,\c
 .endmacro
 
-TFF = $00
-TFB = $0F
-
-FONT_00 .macro
-        .byte TFB,TFB,TFB,TFB,TFB,TFB,TFB,TFB
-.endmacro
-FONT_06 .macro
-        .byte TFB,TFB,TFB,TFB,TFB,TFF,TFF,TFB
-.endmacro
-FONT_0C .macro
-        .byte TFB,TFB,TFB,TFB,TFF,TFF,TFB,TFB
-.endmacro
-FONT_0E .macro
-        .byte TFB,TFB,TFB,TFB,TFF,TFF,TFF,TFB
-.endmacro
-FONT_18 .macro
-        .byte TFB,TFB,TFB,TFF,TFF,TFB,TFB,TFB
-.endmacro
-FONT_1C .macro
-        .byte TFB,TFB,TFB,TFF,TFF,TFF,TFB,TFB
-.endmacro
-FONT_1E .macro
-        .byte TFB,TFB,TFB,TFF,TFF,TFF,TFF,TFB
-.endmacro
-FONT_30 .macro
-        .byte TFB,TFB,TFF,TFF,TFB,TFB,TFB,TFB
-.endmacro
-FONT_38 .macro
-        .byte TFB,TFB,TFF,TFF,TFF,TFB,TFB,TFB
-.endmacro
-FONT_3C .macro
-        .byte TFB,TFB,TFF,TFF,TFF,TFF,TFB,TFB
-.endmacro
-FONT_3E .macro
-        .byte TFB,TFB,TFF,TFF,TFF,TFF,TFF,TFB
-.endmacro
-FONT_60 .macro
-        .byte TFB,TFF,TFF,TFB,TFB,TFB,TFB,TFB
-.endmacro
-FONT_66 .macro
-        .byte TFB,TFF,TFF,TFB,TFB,TFF,TFF,TFB
-.endmacro
-FONT_6C .macro
-        .byte TFB,TFF,TFF,TFB,TFF,TFF,TFB,TFB
-.endmacro
-FONT_6E .macro
-        .byte TFB,TFF,TFF,TFB,TFF,TFF,TFF,TFB
-.endmacro
-FONT_76 .macro
-        .byte TFB,TFF,TFF,TFF,TFB,TFF,TFF,TFB
-.endmacro
-FONT_78 .macro
-        .byte TFB,TFF,TFF,TFF,TFF,TFB,TFB,TFB
-.endmacro
-FONT_7C .macro
-        .byte TFB,TFF,TFF,TFF,TFF,TFF,TFB,TFB
-.endmacro
-FONT_7E .macro
-        .byte TFB,TFF,TFF,TFF,TFF,TFF,TFF,TFB
-.endmacro
-FONT_7F .macro
-        .byte TFB,TFF,TFF,TFF,TFF,TFF,TFF,TFF
-.endmacro
-
 te_solid_0:  #SOLID $00
 te_solid_1:  #SOLID $01
 te_solid_2:  #SOLID $02
@@ -4447,7 +4842,6 @@ te_solid_12: #SOLID $0C
 te_solid_13: #SOLID $0D
 te_solid_14: #SOLID $0E
 te_solid_15: #SOLID $0F
-
 te_grid_0:  #GRID $00
 te_grid_1:  #GRID $01
 te_grid_2:  #GRID $02
@@ -4464,269 +4858,6 @@ te_grid_12: #GRID $0C
 te_grid_13: #GRID $0D
 te_grid_14: #GRID $0E
 te_grid_15: #GRID $0F
-
-te_glyph_t:
-        #FONT_7E
-        #FONT_18
-        #FONT_18
-        #FONT_18
-        #FONT_18
-        #FONT_18
-        #FONT_18
-        #FONT_00
-te_glyph_i:
-        #FONT_3C
-        #FONT_18
-        #FONT_18
-        #FONT_18
-        #FONT_18
-        #FONT_18
-        #FONT_3C
-        #FONT_00
-te_glyph_l:
-        #FONT_60
-        #FONT_60
-        #FONT_60
-        #FONT_60
-        #FONT_60
-        #FONT_60
-        #FONT_7E
-        #FONT_00
-te_glyph_e:
-        #FONT_7E
-        #FONT_60
-        #FONT_60
-        #FONT_78
-        #FONT_60
-        #FONT_60
-        #FONT_7E
-        #FONT_00
-te_glyph_s:
-        #FONT_3C
-        #FONT_66
-        #FONT_60
-        #FONT_3C
-        #FONT_06
-        #FONT_66
-        #FONT_3C
-        #FONT_00
-te_glyph_z:
-        #FONT_7E
-        #FONT_06
-        #FONT_0C
-        #FONT_18
-        #FONT_30
-        #FONT_60
-        #FONT_7E
-        #FONT_00
-te_glyph_colon:
-        #FONT_00
-        #FONT_18
-        #FONT_18
-        #FONT_00
-        #FONT_00
-        #FONT_18
-        #FONT_18
-        #FONT_00
-te_glyph_1:
-        #FONT_18
-        #FONT_38
-        #FONT_18
-        #FONT_18
-        #FONT_18
-        #FONT_18
-        #FONT_7E
-        #FONT_00
-te_glyph_6:
-        #FONT_3C
-        #FONT_66
-        #FONT_60
-        #FONT_7C
-        #FONT_66
-        #FONT_66
-        #FONT_3C
-        #FONT_00
-te_glyph_x:
-        #FONT_66
-        #FONT_66
-        #FONT_3C
-        #FONT_18
-        #FONT_3C
-        #FONT_66
-        #FONT_66
-        #FONT_00
-te_glyph_d:
-        #FONT_78
-        #FONT_6C
-        #FONT_66
-        #FONT_66
-        #FONT_66
-        #FONT_6C
-        #FONT_78
-        #FONT_00
-te_glyph_2:
-        #FONT_3C
-        #FONT_66
-        #FONT_06
-        #FONT_0C
-        #FONT_18
-        #FONT_30
-        #FONT_7E
-        #FONT_00
-te_glyph_3:
-        #FONT_3C
-        #FONT_66
-        #FONT_06
-        #FONT_1C
-        #FONT_06
-        #FONT_66
-        #FONT_3C
-        #FONT_00
-te_glyph_4:
-        #FONT_06
-        #FONT_0E
-        #FONT_1E
-        #FONT_66
-        #FONT_7F
-        #FONT_06
-        #FONT_06
-        #FONT_00
-te_glyph_8:
-        #FONT_3C
-        #FONT_66
-        #FONT_66
-        #FONT_3C
-        #FONT_66
-        #FONT_66
-        #FONT_3C
-        #FONT_00
-te_glyph_0:
-        #FONT_3C
-        #FONT_66
-        #FONT_6E
-        #FONT_76
-        #FONT_66
-        #FONT_66
-        #FONT_3C
-        #FONT_00
-te_glyph_5:
-        #FONT_7E
-        #FONT_60
-        #FONT_7C
-        #FONT_06
-        #FONT_06
-        #FONT_66
-        #FONT_3C
-        #FONT_00
-te_glyph_7:
-        #FONT_7E
-        #FONT_66
-        #FONT_0C
-        #FONT_18
-        #FONT_18
-        #FONT_18
-        #FONT_18
-        #FONT_00
-te_glyph_9:
-        #FONT_3C
-        #FONT_66
-        #FONT_66
-        #FONT_3E
-        #FONT_06
-        #FONT_66
-        #FONT_3C
-        #FONT_00
-te_glyph_minus:
-        #FONT_00
-        #FONT_00
-        #FONT_00
-        #FONT_7E
-        #FONT_00
-        #FONT_00
-        #FONT_00
-        #FONT_00
-
-te_glyph_r:
-        #FONT_7C
-        #FONT_66
-        #FONT_66
-        #FONT_7C
-        #FONT_6C
-        #FONT_66
-        #FONT_66
-        #FONT_00
-te_glyph_g:
-        #FONT_3C
-        #FONT_66
-        #FONT_60
-        #FONT_6E
-        #FONT_66
-        #FONT_66
-        #FONT_3C
-        #FONT_00
-te_glyph_b:
-        #FONT_7C
-        #FONT_66
-        #FONT_66
-        #FONT_7C
-        #FONT_66
-        #FONT_66
-        #FONT_7C
-        #FONT_00
-te_glyph_p:
-        #FONT_7C
-        #FONT_66
-        #FONT_66
-        #FONT_7C
-        #FONT_60
-        #FONT_60
-        #FONT_60
-        #FONT_00
-te_glyph_a:
-        #FONT_3C
-        #FONT_66
-        #FONT_66
-        #FONT_7E
-        #FONT_66
-        #FONT_66
-        #FONT_66
-        #FONT_00
-te_glyph_c:
-        #FONT_3C
-        #FONT_66
-        #FONT_60
-        #FONT_60
-        #FONT_60
-        #FONT_66
-        #FONT_3C
-        #FONT_00
-te_glyph_f:
-        #FONT_7E
-        #FONT_60
-        #FONT_60
-        #FONT_78
-        #FONT_60
-        #FONT_60
-        #FONT_60
-        #FONT_00
-te_glyph_h:
-        #FONT_66
-        #FONT_66
-        #FONT_66
-        #FONT_7E
-        #FONT_66
-        #FONT_66
-        #FONT_66
-        #FONT_00
-te_glyph_hash:
-        #FONT_66
-        #FONT_66
-        #FONT_7F
-        #FONT_66
-        #FONT_7F
-        #FONT_66
-        #FONT_66
-        #FONT_00
 
 te_palette_marker:
         .byte $0C,$0C,$0B,$0C,$0C,$0C,$0C,$0C
