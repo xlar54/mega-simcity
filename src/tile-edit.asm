@@ -4208,18 +4208,18 @@ te_position_swatch_box:
         bcc _te_psb_hide
         cmp #16
         bcs _te_psb_hide
-        clc                             ; row TE_PALETTE_Y + i, 2 px above
+        clc                             ; row TE_PALETTE_Y + i
         adc #TE_PALETTE_Y
         asl
         asl
         asl
         clc
-        adc #SPRITE_SCREEN_Y - 2
+        adc #SPRITE_SCREEN_Y
         sta SPRITE2_Y
         lda #%00000100
         trb SPRITE_X_MSB
-        clc                             ; 2 px left of the swatch (logical col 1)
-        lda #<(SPRITE_SCREEN_X + TE_PALETTE_X * 8 - 2)
+        clc                             ; on the swatch (logical col 1)
+        lda #<(SPRITE_SCREEN_X + TE_PALETTE_X * 8)
         adc te_sprite_x_fix
         sta SPRITE2_X
         lda #%00000100
@@ -4229,7 +4229,7 @@ _te_psb_hide:
         lda #%00000100
         trb SPRITE_ENABLE
         rts
-        .cerror SPRITE_SCREEN_X + TE_PALETTE_X * 8 - 2 + SPRITE_X_HW_FIX > 255, "swatch box X needs the MSB"
+        .cerror SPRITE_SCREEN_X + TE_PALETTE_X * 8 + SPRITE_X_HW_FIX > 255, "swatch box X needs the MSB"
 
 ; Every few frames the box takes the next of a run of bright C64 colours.
 te_shimmer:
@@ -4863,20 +4863,16 @@ te_browser_cursor_sprite:
         .byte $00
 
         .align 64
-te_swatch_box_sprite:           ; 20 x 12: a 2-pixel frame around a 16 x 8 swatch
-        .byte %11111111,%11111111,%11110000
-        .byte %11111111,%11111111,%11110000
-        .byte %11000000,%00000000,%00110000
-        .byte %11000000,%00000000,%00110000
-        .byte %11000000,%00000000,%00110000
-        .byte %11000000,%00000000,%00110000
-        .byte %11000000,%00000000,%00110000
-        .byte %11000000,%00000000,%00110000
-        .byte %11000000,%00000000,%00110000
-        .byte %11000000,%00000000,%00110000
-        .byte %11111111,%11111111,%11110000
-        .byte %11111111,%11111111,%11110000
-        .fill 9 * 3, 0
+te_swatch_box_sprite:           ; 16 x 8: a 1-pixel frame just inside a swatch
+        .byte %11111111,%11111111,%00000000
+        .byte %10000000,%00000001,%00000000
+        .byte %10000000,%00000001,%00000000
+        .byte %10000000,%00000001,%00000000
+        .byte %10000000,%00000001,%00000000
+        .byte %10000000,%00000001,%00000000
+        .byte %10000000,%00000001,%00000000
+        .byte %11111111,%11111111,%00000000
+        .fill 13 * 3, 0
         .byte $00
 
         .align 64
